@@ -112,10 +112,12 @@ A STEP is `S01` inside `$MISSION_HANDLE`, `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 | `mission open STEP [RUN] [--go]` | Focus a live run or show its transcript or resume command. `--go` runs the command locally when supported. |
 | `mission attach REPO/SLUG [STEP] --harness H --session-id ID [--session-file PATH]` | Register an existing session for a step. Do not attach a second owner or wrap a running Pi session. |
 
-In Rex the captain uses one `captain <slug>` tab in the repository's existing
-session. `mission run STEP` opens a minimized float in that tab. No other
-session or tab owns that mission. Outside Rex the captain runs detached and
-headless. A captain does not claim steps or edit code; it follows the orders
+Each project has one Rex session, named after the project in `mission project
+list`, or after the repository when no project covers the mission. The captain
+uses one `captain <slug>` tab in it, and the CLI recreates a closed session.
+`mission run STEP` opens a minimized float in that tab, also from outside Rex.
+No other session or tab owns that mission. Without a Rex server the captain runs
+detached and headless. A captain does not claim steps or edit code; it follows the orders
 written by `start`. The general can use the Rex `mission_start_pick` action.
 Use `mission holotable` for the desk and communications (`/missions` in Pi).
 

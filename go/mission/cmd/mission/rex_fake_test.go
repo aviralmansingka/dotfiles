@@ -12,6 +12,7 @@ type rexFake struct {
 	calls    []string
 	log      [][2]any
 	next     int
+	down     bool
 	blocks   map[string]string
 	ids      map[string]string
 	floats   []fakeFloat
@@ -56,6 +57,9 @@ func (f *rexFake) id(kind string) string {
 
 func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) {
 	f.calls = append(f.calls, method)
+	if f.down {
+		return nil, fmt.Errorf("no Rex server")
+	}
 	f.log = append(f.log, [2]any{method, a})
 	switch method {
 	case "session.list":
@@ -64,6 +68,10 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 			out = append(out, map[string]any{"label": label, "session_id": f.sessionID(label)})
 		}
 		return map[string]any{"sessions": out}, nil
+	case "session.create":
+		label := text(a["label"])
+		f.sessions = append(f.sessions, label)
+		return map[string]any{"session_id": f.sessionID(label)}, nil
 	case "session.view":
 		label := f.labelOf(text(a["session_id"]))
 		out := []any{}

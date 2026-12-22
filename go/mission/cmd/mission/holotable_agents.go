@@ -54,7 +54,24 @@ func (c holotableAgents) Open(t holotable.AgentTarget, acting string) (holotable
 	if v.Action == runs.ActRemote && v.Machine != "" {
 		return c.remote(s, v, acting, from), nil
 	}
-	return holotable.AgentResult{Flash: agentFlash(v) + from, Copy: copyFor(v)}, nil
+	return holotable.AgentResult{Flash: agentFlash(v) + from + show(s, v, here), Copy: copyFor(v)}, nil
+}
+
+func show(s *app, v runs.AgentView, here *mission.Seat) string {
+	if v.Session == "" {
+		return ""
+	}
+	if session, e := s.seats().SessionOf(here); e != nil || session == v.Session {
+		return ""
+	}
+	argv := []string{"rex", "do", "session.select", "session_id=" + v.Session}
+	if v.Window != "" {
+		argv = append(argv, "window_id="+v.Window)
+	}
+	if _, e := runQuiet(s, argv); e != nil {
+		return " · switch to its project's Rex session to see it"
+	}
+	return ""
 }
 
 func labelledActor(s *app, t holotable.AgentTarget) (string, error) {

@@ -39,8 +39,10 @@ Write a brief, define the mission from it, start its crew, and watch it run.
    mission steps REPO/SLUG
    ```
 
-4. Start it. Inside Rex the captain opens as a tab in the repository's session.
-   Outside Rex it runs headless and logs to
+4. Start it. The captain opens as a tab in its project's Rex session, also when you
+   start it from outside Rex. The session is named after the project in
+   `mission project list`, or after the repository when no project covers the mission.
+   Without a Rex server on the machine the captain runs headless and logs to
    `$MISSION_STATE/missions/REPO/SLUG/artifacts/sortie-1/captain.log`.
 
    ```sh
@@ -63,4 +65,4 @@ Write a brief, define the mission from it, start its crew, and watch it run.
 If it fails: `repo_not_registered` means step 1 was skipped. `invalid_mission`
 names the missing brief field. `forbidden` means `MISSION_ACTOR` or `--as` is set
 to a crew profile; only the general (no profile) starts a mission. A captain that
-dies outside Rex leaves its reason in `captain.log`.
+dies without Rex leaves its reason in `captain.log`.

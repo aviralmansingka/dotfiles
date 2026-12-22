@@ -29,7 +29,7 @@ type Rex interface {
 }
 
 type Seats struct {
-	Rex   Rex
+	Homes
 	Procs proc.Starter
 	Files artifacts.Files
 	Exe   string
@@ -37,17 +37,8 @@ type Seats struct {
 
 func (s *Seats) SessionOf(seat *mission.Seat) (string, error) {
 	if seat.Block != "" {
-		v, e := s.Rex.Call("target.resolve", map[string]any{"kinds": []any{"session"}, "queries": []any{seat.Block}})
-		if e != nil {
-			return "", rexProblem("target.resolve", e)
-		}
-		results, _ := v["results"].([]any)
-		if len(results) == 1 {
-			r, _ := results[0].(map[string]any)
-			t, _ := r["target"].(map[string]any)
-			if id := text(t["session_id"]); id != "" {
-				return id, nil
-			}
+		if id, e := s.holding(seat.Block); e != nil || id != "" {
+			return id, e
 		}
 	}
 	if seat.Session != "" {

@@ -95,8 +95,17 @@ func (s *Runs) runFromLabels(h string, in harness.Run) (any, error) {
 	}
 	req := labeledRun(r, step)
 	req.Model, req.Agent, req.Cwd = cmp.Or(in.Model, req.Model), cmp.Or(in.Agent, req.Agent), in.Cwd
-	req.Headless, req.Fresh, req.Take = in.Headless || harness.SeatFromEnv() == nil && !s.Terminal, in.Fresh, in.Take
+	req.Headless, req.Fresh, req.Take = in.Headless || s.anchor(r) == nil && !s.Terminal, in.Fresh, in.Take
 	return s.runHarness(h, req)
+}
+
+func (s *Runs) anchor(r mission.Record) *mission.Seat {
+	if n := r.State.Sortie; n >= 1 && n <= len(r.State.Sorties) {
+		if at := r.State.Sorties[n-1].Seat; at != nil && at.Mux == "rex" && s.Seats.Seated(at) {
+			return at
+		}
+	}
+	return harness.SeatFromEnv()
 }
 
 func labeledRun(r mission.Record, step string) harness.Run {
@@ -108,8 +117,14 @@ func (s *Runs) runHarness(h string, req harness.Run) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	if !req.Headless && !req.Here && harness.SeatFromEnv() != nil {
-		return s.openRunWindow(h, req)
+	if !req.Headless && !req.Here {
+		r, e := s.Ledger.Load(h)
+		if e != nil {
+			return nil, e
+		}
+		if anchor := s.anchor(r); anchor != nil {
+			return s.openRunWindow(h, req, anchor)
+		}
 	}
 	var c mission.Claim
 	if id := os.Getenv("MISSION_RUN"); req.Here && id != "" {
@@ -237,13 +252,13 @@ func (s *Runs) harnessArgv(c mission.Claim, hs harness.Harness, headless, resume
 	return harness.Expand(template, vars), nil
 }
 
-func (s *Runs) openRunWindow(h string, req harness.Run) (any, error) {
+func (s *Runs) openRunWindow(h string, req harness.Run, anchor *mission.Seat) (any, error) {
 	hs, _ := harness.Named(req.Harness)
 	c, e := s.prepareRun(h, hs, req)
 	if e != nil {
 		return nil, e
 	}
-	return s.launchFloat(c, req, harness.SeatFromEnv())
+	return s.launchFloat(c, req, anchor)
 }
 
 func (s *Runs) launchFloat(c mission.Claim, req harness.Run, anchor *mission.Seat) (mission.Claim, error) {

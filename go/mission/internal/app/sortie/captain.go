@@ -132,17 +132,12 @@ func (s *Captains) Seat(h string, resume bool) (CaptainView, error) {
 	if !resume || session == "" {
 		session, resume = pi.NewSession(cwd), false
 	}
-	anchor := so.Seat
-	if anchor == nil && n > 1 {
-		anchor = r.State.Sorties[n-2].Seat
+	home, e := s.Seats.Project(r)
+	headless := e != nil
+	if headless && harness.SeatFromEnv() != nil {
+		return CaptainView{}, e
 	}
-	if anchor == nil {
-		anchor = harness.SeatFromEnv()
-	}
-	if anchor != nil && anchor.Mux != "rex" {
-		anchor = nil
-	}
-	v := CaptainView{Handle: h, Status: r.State.Status, Sortie: n, Captain: ledger.CaptainName(r), SessionFile: session, Brief: brief, Headless: anchor == nil, Action: "started"}
+	v := CaptainView{Handle: h, Status: r.State.Status, Sortie: n, Captain: ledger.CaptainName(r), SessionFile: session, Brief: brief, Headless: headless, Action: "started"}
 	if r, e = s.Ledger.Update(h, func(r *mission.Record) error {
 		r.State.SeatCaptain(n, ledger.CaptainName(*r), session, s.Host.Machine())
 		return nil
@@ -152,11 +147,11 @@ func (s *Captains) Seat(h string, resume bool) (CaptainView, error) {
 	if resume {
 		args = append(args, "--resume")
 	}
-	if anchor == nil {
+	if headless {
 		env := append([]string{"MISSION_ACTOR=" + ledger.CaptainName(r)}, ledger.StateEnv(s.Files.Root())...)
 		return v, s.Seats.Detach(r, filepath.Join("artifacts", fmt.Sprintf("sortie-%d", n), "captain.log"), env, append(args, "--headless")...)
 	}
-	seat, e := s.captainTab(r, anchor, cwd, args)
+	seat, e := s.captainTab(r, home, cwd, args)
 	if e != nil {
 		return v, e
 	}
@@ -168,11 +163,7 @@ func (s *Captains) Seat(h string, resume bool) (CaptainView, error) {
 	return v, e
 }
 
-func (s *Captains) captainTab(r mission.Record, anchor *mission.Seat, cwd string, args []string) (mission.Seat, error) {
-	session, e := s.Seats.SessionOf(anchor)
-	if e != nil {
-		return mission.Seat{}, e
-	}
+func (s *Captains) captainTab(r mission.Record, session, cwd string, args []string) (mission.Seat, error) {
 	label := "captain " + r.Mission.Slug
 	window, block, e := s.Seats.Tab(session, label, cwd, captainLine(r, ledger.StateEnv(s.Files.Root()), s.Exe, args))
 	if e != nil {
