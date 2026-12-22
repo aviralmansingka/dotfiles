@@ -614,8 +614,8 @@ Enable it with `systemctl --user enable --now mission-dispatch`;
 
 `mission usage [--since 24h|7d|all] [--actor ID] [--mission HANDLE] [--limit N]` lists agent
 turns with their tokens, time and cost. `mission dispatch` records the turns it runs.
-`mission usage sync` records crew turns whose transcripts are on this machine; nothing runs it on
-a schedule yet (#877).
+`mission dispatch` and an open holotable also record the crew turns whose transcripts are on their
+machine, every minute. `mission usage sync` does one such pass by hand.
 
 Prices are in dollars per million tokens, from the file `$MISSION_RATES` names, else
 `mission/rates.yaml` in your config directory (`~/.config` on Linux, `~/Library/Application Support`
@@ -740,8 +740,7 @@ Missions, decisions and agents:
   placeholders and change nothing yet (#879).
 - **Clones** (`g l`) shows each agent session as a lane, with its turns, tokens and cost.
   `[` and `]` step through turns, `h`/`l` pan, `-`/`+` zoom, `0` refits, and `w` cycles
-  today, 7 days and all. `mission dispatch` records its own turns; crew turns appear after
-  `mission usage sync` (see Usage and cost).
+  today, 7 days and all. Turns appear within a minute (see Usage and cost).
 - **Projects** group mission channels in the sidebar; the Projects row lists each one's scope
   and channels. `A` on a channel row archives or restores it, and `.` shows archived channels.
 - `O` opens the agent behind the selected message in Rex: it focuses or maximizes a live pane,

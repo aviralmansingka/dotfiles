@@ -28,7 +28,8 @@ const usageHelp = `Usage and cost (the same bus store):
   mission usage sync
       Record the turns of every ledger attempt whose harness transcript is on
       this machine; a running attempt's last turn is marked open and grows on
-      the next sync. mission dispatch records each turn it runs by itself.
+      the next sync. mission dispatch and an open holotable do this by
+      themselves every minute, for the attempts on their machine.
 `
 
 type usageRow struct {
@@ -200,6 +201,10 @@ func transcriptFile(name, cwd, session string) string {
 		return ""
 	}
 	return h.TranscriptPattern(cwd, session)
+}
+
+func followUsage(ctx context.Context, s *app, store usage.Store, report func(error)) {
+	collector(store).Follow(ctx, s.ledger().List, transcriptFile, time.Minute, report)
 }
 
 func recordDispatched(store dispatchBus, machine string) func(context.Context, dispatchapp.Ran) {

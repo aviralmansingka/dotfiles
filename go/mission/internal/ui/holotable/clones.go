@@ -532,7 +532,7 @@ func (m *Model) groupTitle(g *laneGroup) string {
 func (m *Model) clonesLines(w int) ([]string, []int, int, int) {
 	muted := m.pal.fg(m.pal.muted)
 	if m.clones.src == nil {
-		return []string{fit(" "+muted.Render("This holotable has no usage store; mission dispatch and mission usage sync record turns."), w)}, nil, 0, 1
+		return []string{fit(" "+muted.Render("This holotable has no usage store; mission dispatch and holotable record turns."), w)}, nil, 0, 1
 	}
 	if m.clones.err != nil && !m.clones.loaded {
 		return []string{fit(" "+m.pal.fg(m.pal.alert).Render("✗ "+m.clones.err.Error()), w)}, nil, 0, 1
