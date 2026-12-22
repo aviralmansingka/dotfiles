@@ -181,7 +181,7 @@ func TestPhoneSendTap(t *testing.T) {
 	if m.mode != ModeInsert {
 		t.Fatal("a tap on the composer did not focus it")
 	}
-	x, y := cellOf(t, m, "Reminder")
+	x, y := cellOf(t, m, "Weekly")
 	touch(t, m, tapSteps(x, y)...)
 	if m.mode != ModeNormal || !m.threadOpen {
 		t.Fatalf("a tap on a message while writing: mode %v, thread %v", m.mode, m.threadOpen)

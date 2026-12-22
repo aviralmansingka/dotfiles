@@ -29,6 +29,7 @@ sleep 0.2
 type typed in the holotable
 key Enter
 wait /typed in the holotable/
+sleep 1
 run mission read general --json
 expect-run /"text": "typed in the holotable"/
 capture remote-bus-posted

@@ -1,0 +1,36 @@
+# Instant send: the server is frozen mid-send, and the message is on screen
+# already. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/instant-send.drive
+size 100x30
+
+run MISSION_BUS_TOKENS='{"aviral":"drive-token"}' mission serve --listen 127.0.0.1:18788 >"$MISSION_STATE/serve.log" 2>&1 &
+run for i in $(seq 100); do curl -sf http://127.0.0.1:18788/healthz && exit 0; sleep 0.1; done; exit 1
+env MISSION_BUS=http://127.0.0.1:18788
+env MISSION_BUS_TOKEN=drive-token
+
+run mission post general "Morning. Is the lab up?" --as commander
+start holotable
+wait /Message #general/
+key Enter
+sleep 0.3
+wait /Is the lab up\?/
+
+run pkill -STOP -f 'serve --listen 127.0.0.1:18788'
+key i
+sleep 0.2
+type Yes, and sending is instant now
+key Enter
+wait /Yes, and sending is instant now +sending…/
+capture instant-send-pending
+
+run pkill -CONT -f 'serve --listen 127.0.0.1:18788'
+wait /2 threads/
+sleep 1
+expect /Yes, and sending is instant now/
+run mission read general --json
+expect-run /"text": "Yes, and sending is instant now"/
+capture instant-send-stored
+key q
+sleep 0.3
+key q
+wait-exit
