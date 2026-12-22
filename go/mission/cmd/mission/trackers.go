@@ -64,7 +64,10 @@ func linearKey(ctx context.Context) (string, error) {
 type commands struct{ s *app }
 
 func (c commands) Adopt(m mission.Mission, t mission.Ticket, closed []string, event mission.PendingSync) error {
-	_, err := c.s.Store.Adopt(m, t, closed, event)
+	if err := mission.Validate(m); err != nil {
+		return err
+	}
+	_, err := c.s.Store.CreateQueued(m, []mission.PendingSync{event}, func(st *mission.State) { st.Adopt(t, closed) })
 	return err
 }
 

@@ -207,7 +207,7 @@ func (fakeRecords) Update(string, string, func(*mission.Record) error) (mission.
 func (fakeRecords) UpdatePending(string, string, func(*mission.Record) error) (mission.Record, error) {
 	return mission.Record{}, mission.ErrNoWrite
 }
-func (fakeRecords) CreateQueued(mission.Mission, []mission.PendingSync) (mission.Record, error) {
+func (fakeRecords) CreateQueued(mission.Mission, []mission.PendingSync, ...func(*mission.State)) (mission.Record, error) {
 	return mission.Record{}, mission.ErrNoWrite
 }
 
