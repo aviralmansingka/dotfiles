@@ -306,7 +306,12 @@ export class MissionBridge {
     this.presence = undefined;
     return this.busCall(["presence", "--off"]).catch(() => {});
   }
-  quietAfter() { return this.env.MISSION_REVIVED ? 1000 * (Number(this.env.MISSION_QUIET_EXIT) || 0) : 0; }
+  quietAfter() { return 1000 * (Number(this.env.MISSION_QUIET_EXIT) || 0); }
+  async finished() {
+    if (this.env.MISSION_REVIVED) return true;
+    const { state } = await this.call(["steps", this.env.MISSION_HANDLE, "--record"]);
+    return state.status === "succeeded";
+  }
   async crewAwake() {
     const mission = /^captain-(.+)$/.exec(this.env.MISSION_ACTOR || "")?.[1];
     if (!mission) return false;

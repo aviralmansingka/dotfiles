@@ -325,3 +325,14 @@ test("a commander tab answers only what is handed to it, and holds no presence",
   const actors = (await human(root, "actors")).data.actors.find(a => a.id === `${USER}/commander`);
   assert.equal(actors.live_until, undefined);
 });
+
+test("a seated captain closes when quiet only once its mission has succeeded", async () => {
+  const { MissionBridge } = await import("./core.mjs");
+  let status = "waiting";
+  const run = async () => JSON.stringify({ ok: true, data: { state: { status } } });
+  const captain = new MissionBridge({ env: { MISSION_ACTOR: "captain-demo", MISSION_HANDLE: "dotfiles/demo", MISSION_QUIET_EXIT: "1800" }, run });
+  assert.equal(captain.quietAfter(), 1_800_000);
+  assert.equal(await captain.finished(), false);
+  status = "succeeded";
+  assert.equal(await captain.finished(), true);
+});

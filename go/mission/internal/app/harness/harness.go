@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -173,6 +174,8 @@ func (h Harness) DiscoverSession(cwd string, since time.Time) (id, file string) 
 
 const mtimeSlack = time.Second
 
+const quietExit = 30 * time.Minute
+
 type sessionMeta struct{ ID, Cwd string }
 
 func rolloutMeta(path string) sessionMeta {
@@ -235,6 +238,10 @@ func Persona(text string) string {
 		}
 	}
 	return text
+}
+
+func QuietExit() string {
+	return "MISSION_QUIET_EXIT=" + strconv.Itoa(int(quietExit.Seconds()))
 }
 
 func newUUID() string {

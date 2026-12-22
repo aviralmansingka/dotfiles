@@ -4,15 +4,12 @@ import (
 	"cmp"
 	"os"
 	"strings"
-	"time"
 
 	"mission.local/prototype/internal/app/harness"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/domain/mission"
 )
-
-const QuietExit = 30 * time.Minute
 
 type Waker struct{ *Agents }
 

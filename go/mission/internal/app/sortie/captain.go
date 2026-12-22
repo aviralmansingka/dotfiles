@@ -222,6 +222,7 @@ func (s *Captains) SuperviseCaptain(h string, n int, headless, resume bool) (any
 		"MISSION_RUN=", "MISSION_ATTEMPT=", "MISSION_STEP=", "MISSION_BRIEF=", "MISSION_ARTIFACT=",
 	)
 	if !headless {
+		spec.Env = append(spec.Env, harness.QuietExit())
 		spec.Stdin = os.Stdin
 	}
 	sigs := make(chan os.Signal, 1)
