@@ -1,0 +1,78 @@
+package dispatch
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"mission.local/prototype/internal/ports/bus"
+)
+
+type handoff struct {
+	*Dispatcher
+	job bus.DispatchJob
+}
+
+func (d handoff) seat(ctx context.Context, channel string, w Wake) error {
+	if waiting, err := d.unread(ctx); err != nil || !waiting {
+		return err
+	}
+	rctx, stop := d.beating(ctx, d.job, channel)
+	defer stop()
+	if err := d.Panes.Wake(d.job.Actor, w); err != nil {
+		return err
+	}
+	return d.pickedUp(rctx, func() (bool, error) { return d.unread(ctx) })
+}
+
+func (d handoff) unread(ctx context.Context) (bool, error) {
+	got, err := d.store.Inbox(ctx, bus.InboxQuery{Actor: d.job.Actor, UnreadOnly: true, After: d.job.Message - 1, Limit: 1})
+	return len(got) == 1 && got[0].Message.ID == d.job.Message, err
+}
+
+func (d handoff) pickedUp(ctx context.Context, waiting func() (bool, error)) error {
+	for deadline := time.Now().Add(d.pickup); time.Now().Before(deadline); sleep(ctx, d.tick) {
+		if still, err := waiting(); err == nil && !still {
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+	return fmt.Errorf("its Rex pane did not pick up the message within %s", d.pickup)
+}
+
+func (d handoff) hail(ctx context.Context, thread []bus.Message, m bus.Message, cwd string) error {
+	if waiting, err := d.unread(ctx); err != nil || !waiting {
+		return err
+	}
+	rctx, stop := d.beating(ctx, d.job, m.Channel)
+	defer stop()
+	tab, err := d.Cody.Hail(m.Channel, cwd)
+	if err != nil {
+		return err
+	}
+	sess, err := d.store.DispatchSession(ctx, d.job.Actor, d.job.Thread)
+	if err != nil || sess.Session != tab.Session {
+		sess.LastMessage = 0
+	}
+	file := filepath.Join(tab.Spool, strconv.FormatInt(m.ID, 10)+".json")
+	if err := post(file, Letter{Message: m, Context: soFar(d.job, thread, m, sess.LastMessage)}); err != nil {
+		return err
+	}
+	err = d.pickedUp(rctx, func() (bool, error) {
+		_, err := os.Stat(file)
+		return !errors.Is(err, os.ErrNotExist), nil
+	})
+	if err != nil {
+		os.Remove(file)
+		return err
+	}
+	return d.insist(d.job, "session", func(ctx context.Context) error {
+		return d.store.SetDispatchSession(ctx, bus.DispatchSession{Actor: d.job.Actor, Thread: d.job.Thread, Harness: "pi", Session: tab.Session, LastMessage: m.ID})
+	})
+}

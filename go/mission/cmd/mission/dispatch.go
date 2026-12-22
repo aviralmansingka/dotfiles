@@ -51,7 +51,11 @@ const dispatchHelp = `Cold wake (the same bus store):
       resumes live in its project's Rex session: the captain in its mission's
       tab, a trooper, scout or judge in a minimized float over that tab. It
       answers from there, takes later tags, and closes after 30 idle minutes.
-      Other harnesses answer headless. Once its attempt has ended it works
+      Other harnesses answer headless. The commander on pi has one tab,
+      commander, first in each project's session, with one conversation for the
+      project: a tag in m/REPO/SLUG goes to that mission's project, any other to
+      the project of the commander's cwd. The tab takes its model from pi's
+      settings and stays open; if it is gone, the next message opens it. Once its attempt has ended it works
       in a detached copy of the mission worktree (<worktree>-<step>-revive),
       so it never shares files with the live step; a copy with no changes is
       removed after the turn. When the worktree is gone it replies
@@ -102,6 +106,8 @@ func cmdDispatch(a Args, parseErr error) int {
 		d.Crew = crew
 		if _, err := s.Procs.LookPath("rex"); err == nil {
 			d.Panes = crew
+			s.Dispatches = func() bool { return true }
+			d.Cody = &dispatchapp.Tabs{Ledger: s.ledger(), Repos: s.Store.Repos, Seats: s.seats(), Commander: s.commander(), Machine: s.Git.Machine()}
 		}
 	} else {
 		fmt.Fprintf(os.Stderr, "mission dispatch: no ledger, so crew tags stay queued: %v\n", err)

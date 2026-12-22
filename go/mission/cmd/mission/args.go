@@ -123,6 +123,8 @@ func busOption(verb, key string) (value, isSwitch bool) {
 		return false, key == "remove"
 	case "typing":
 		return key == "thread", false
+	case "revive":
+		return key == "project", false
 	case "label":
 		return false, key == "off"
 	case "read":

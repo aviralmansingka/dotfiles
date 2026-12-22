@@ -12,7 +12,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   let watch: AbortController | undefined;
   const pauseBus = () => { watch?.abort(); watch = undefined; };
   const watchBus = (ctx: any) => {
-    if (watch || !bridge.busSession?.active || !ctx.isIdle()) return;
+    if (watch || !bridge.busSession?.active || bridge.env.MISSION_SPOOL || !ctx.isIdle()) return;
     const w = watch = new AbortController();
     bridge.watchBus(pi, ctx, w.signal).finally(() => { if (watch === w) watch = undefined; });
   };
@@ -32,6 +32,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   const stopBus = () => {
     pauseBus();
     bridge.stopTyping();
+    clearInterval(bridge.spool);
     const presence = bridge.stopPresence();
     if (bridge.busSession) bridge.busSession.active = false;
     return presence;
@@ -54,6 +55,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     await bridge.registerBus(ctx);
     await bridge.startPresence();
     watchBus(ctx);
+    bridge.watchSpool(pi, ctx);
     closeWhenQuiet(ctx);
     await bridge.restore(ctx);
     if (bridge.hint) await bridge.record(ctx, {type:"session-start",summary:"Pi session bound to the mission run"});

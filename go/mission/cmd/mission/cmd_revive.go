@@ -13,12 +13,15 @@ import (
 	"mission.local/prototype/internal/app/runs"
 	"mission.local/prototype/internal/app/spend"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/proc"
 )
 
 const (
 	revivePresence = 30 * time.Second
 	reviveBeat     = 10 * time.Second
+
+	recordRevivedEvery = 5 * time.Minute
 )
 
 func cmdOpenActor(a Args, s *app) (any, error) {
@@ -35,7 +38,13 @@ func cmdRevive(a Args, s *app) (any, error) {
 		return nil, mission.Problem("usage", "revive needs a crew member and its folder: mission revive NAME --cwd DIR")
 	}
 	agents, tagged := s.agents(), a.Has("tagged")
-	woken, e := agents.Revival(profile, cwd)
+	commander := profile == bus.CommanderProfile
+	woken, e := runs.Revived{}, error(nil)
+	if commander {
+		woken, e = runs.Waker{Agents: agents}.Commander(cwd, a.Get("project"))
+	} else {
+		woken, e = agents.Revival(profile, cwd)
+	}
 	if e != nil {
 		return nil, e
 	}
@@ -48,7 +57,7 @@ func cmdRevive(a Args, s *app) (any, error) {
 	stopPresence, env := func() {}, append(os.Environ(), woken.Env...)
 	if tagged {
 		env = append(env, "MISSION_QUIET_EXIT="+strconv.Itoa(int(runs.QuietExit.Seconds())))
-	} else {
+	} else if !commander {
 		stopPresence = holdPresence(ctx, actor)
 	}
 	p, e := s.Procs.Start(ctx, proc.Spec{Argv: woken.Argv, Dir: cwd, Env: env, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr})
@@ -56,10 +65,12 @@ func cmdRevive(a Args, s *app) (any, error) {
 		stopPresence()
 		return nil, mission.Problem("process_start_failed", "%v", e)
 	}
+	record := func() { recordRevived(ctx, actor, s.Git.Machine(), cwd, woken) }
+	go every(ctx, recordRevivedEvery, record)
 	waitErr := p.Wait()
 	stopPresence()
 	out := map[string]any{"actor": profile, "cwd": cwd, "exited": waitErr == nil}
-	recordRevived(ctx, actor, s.Git.Machine(), cwd, woken)
+	record()
 	if runs.IsReviveCopy(cwd) && !(runs.Waker{Agents: agents}).CopyInUse(profile) {
 		dropped, e := s.Worktrees.DropIfClean(cwd)
 		out["removed"] = dropped
@@ -68,6 +79,19 @@ func cmdRevive(a Args, s *app) (any, error) {
 		}
 	}
 	return out, nil
+}
+
+func every(ctx context.Context, d time.Duration, do func()) {
+	tick := time.NewTicker(d)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			do()
+		}
+	}
 }
 
 func recordRevived(ctx context.Context, actor, machine, cwd string, w runs.Revived) {

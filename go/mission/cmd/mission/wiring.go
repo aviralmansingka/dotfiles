@@ -33,23 +33,25 @@ import (
 var beatInterval = 30 * time.Second
 
 type app struct {
-	Store     *missionstore.Store
-	Git       gitworktree.Catalog
-	Worktrees gitworktree.Workspace
-	Sessions  pisession.Headers
-	Checks    mission.Checker
-	Beats     bus.Heartbeats
-	Bus       func() (bus.Store, error)
-	Tracked   func(mission.Repo) bool
-	Push      func(string) error
-	Rex       seat.Rex
-	Procs     proc.Starter
-	Exe       string
-	Terminal  bool
-	BeatEvery time.Duration
-	Version   func() string
-	Writer    string
-	Projects  missions.Projects
+	Store      *missionstore.Store
+	Git        gitworktree.Catalog
+	Worktrees  gitworktree.Workspace
+	Sessions   pisession.Headers
+	Checks     mission.Checker
+	Beats      bus.Heartbeats
+	Bus        func() (bus.Store, error)
+	Tracked    func(mission.Repo) bool
+	Push       func(string) error
+	Rex        seat.Rex
+	Procs      proc.Starter
+	Exe        string
+	Terminal   bool
+	BeatEvery  time.Duration
+	Version    func() string
+	Writer     string
+	Projects   missions.Projects
+	Dispatches func() bool
+	First      func(session, window string) error
 }
 
 func loadApp(vault, writer string) (*app, error) {
@@ -90,7 +92,11 @@ func newApp(store *missionstore.Store, writer string) *app {
 		Store: store, Checks: checks.New(), Beats: beats, Bus: beats.bus, Tracked: tracked,
 		Rex: rex.CLI{}, Procs: osproc.Starter{}, Exe: exe, Terminal: terminal(), BeatEvery: beatInterval,
 		Version: func() string { return versionSummary(rexVersionRead()) },
-		Writer:  writer,
+		Writer:  writer, Dispatches: func() bool { return osproc.UnitEnabled(runs.DispatchUnit) },
+		First: func(session, window string) error {
+			_, e := rex.CLI{}.Run("window", "move", "-s", session, window, "--index", "1")
+			return e
+		},
 	}
 	a.Push = a.push
 	return a
@@ -116,7 +122,26 @@ func (s *app) reports() *claims.Reports {
 }
 
 func (s *app) seats() *seat.Seats {
-	return &seat.Seats{Homes: seat.Homes{Rex: s.Rex, Projects: s.projects}, Procs: s.Procs, Files: s.Store, Exe: s.Exe}
+	seats := &seat.Seats{Homes: seat.Homes{Rex: s.Rex, Projects: s.projects}, Procs: s.Procs, Files: s.Store, Exe: s.Exe}
+	seats.Opening = func(session, project, repo string) error {
+		if !s.Dispatches() {
+			return nil
+		}
+		return seats.OpenCommander(s.commander(), session, project, repo)
+	}
+	return seats
+}
+
+func (s *app) commander() seat.Commander {
+	return seat.Commander{First: s.First, Checkout: func(slug string) string {
+		if repo, e := s.Store.Repo(slug); e == nil {
+			if cwd, e := s.worktree().CheckoutDir(repo, ""); e == nil {
+				return cwd
+			}
+		}
+		home, _ := os.UserHomeDir()
+		return home
+	}}
 }
 
 func (s *app) projects() ([]mission.Project, error) {
@@ -168,7 +193,7 @@ func (s *app) agents() *runs.Agents {
 		Reseat: func(h string) error {
 			_, e := s.captains().Seat(h, true)
 			return e
-		}, CaptainArgv: s.captains().Argv, Dispatcher: func() bool { return osproc.UnitEnabled(runs.DispatchUnit) }}
+		}, CaptainArgv: s.captains().Argv, Dispatcher: s.Dispatches}
 }
 
 func (s *app) views() *views.Views {

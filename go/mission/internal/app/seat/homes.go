@@ -9,6 +9,7 @@ import (
 type Homes struct {
 	Rex      Rex
 	Projects func() ([]mission.Project, error)
+	Opening  func(session, project, repo string) error
 }
 
 func (s *Homes) Home(r mission.Record, at *mission.Seat) (string, error) {
@@ -21,18 +22,27 @@ func (s *Homes) Home(r mission.Record, at *mission.Seat) (string, error) {
 }
 
 func (s *Homes) Project(r mission.Record) (string, error) {
-	name, id, e := s.project(r)
-	if e != nil || id != "" {
-		return id, e
-	}
-	if _, e := s.Rex.Call("session.create", map[string]any{"label": name}); e != nil {
-		return "", rexProblem("session.create", e)
-	}
-	id, e = s.labelled(name)
-	if e == nil && id == "" {
-		e = mission.Problem("rex_error", "rex created session %q but does not list it", name)
-	}
+	_, id, e := s.Named(r)
 	return id, e
+}
+
+func (s *Homes) Named(r mission.Record) (name, id string, err error) {
+	if name, id, err = s.project(r); err != nil || id != "" {
+		return name, id, err
+	}
+	if _, err = s.Rex.Call("session.create", map[string]any{"label": name}); err != nil {
+		return "", "", rexProblem("session.create", err)
+	}
+	if id, err = s.labelled(name); err != nil {
+		return "", "", err
+	}
+	if id == "" {
+		return "", "", mission.Problem("rex_error", "rex created session %q but does not list it", name)
+	}
+	if s.Opening != nil {
+		err = s.Opening(id, name, r.Mission.Repo)
+	}
+	return name, id, err
 }
 
 func (s *Homes) Opened(r mission.Record) (string, error) {

@@ -38,7 +38,7 @@ func newCodyWorld(t *testing.T) *codyWorld {
 	t.Helper()
 	bin, logs := t.TempDir(), t.TempDir()
 	must(t, os.WriteFile(filepath.Join(bin, "pi"), []byte(fakeCodyPi), 0o755))
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	t.Setenv("PATH", bin+":"+pathWithoutRex())
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("FAKE_LOG", logs)
 	t.Setenv("MISSION_ACTOR", "")

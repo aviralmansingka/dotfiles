@@ -45,6 +45,7 @@ type dispatchFixture struct {
 	cfg    Config
 	crew   Crew
 	panes  Panes
+	cody   Cody
 	github grant.Issuer
 	linear grant.Issuer
 	ran    func(context.Context, Ran)
@@ -149,7 +150,7 @@ func (f *dispatchFixture) once() []bus.DispatchJob {
 	if f.crew != nil {
 		d.Crew = f.crew
 	}
-	d.Panes, d.pickup = f.panes, 300*time.Millisecond
+	d.Panes, d.Cody, d.pickup = f.panes, f.cody, 300*time.Millisecond
 	d.GitHub, d.Linear, d.Ran = f.github, f.linear, f.ran
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
