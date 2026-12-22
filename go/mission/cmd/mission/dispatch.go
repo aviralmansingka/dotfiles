@@ -44,7 +44,8 @@ const dispatchHelp = `Cold wake (the same bus store):
       a Linear access token (LINEAR_API_KEY); the rotating refresh token stays
       sealed in the bus database.
       Each turn's token usage is read from the harness transcript and
-      recorded: see mission usage.
+      recorded, as are the turns of ledger attempts on this machine, every
+      minute: see mission usage.
       A crew member (captain-, trooper-, scout- or judge-) is claimed only on
       the machine its latest ledger attempt ran on, and resumes that harness
       session with its harness and model. Where rex is installed, a pi session
@@ -108,6 +109,9 @@ func cmdDispatch(a Args, parseErr error) int {
 			d.Panes = crew
 			s.Dispatches = func() bool { return true }
 			d.Cody = &dispatchapp.Tabs{Ledger: s.ledger(), Repos: s.Store.Repos, Seats: s.seats(), Commander: s.commander(), Machine: s.Git.Machine()}
+		}
+		if !a.Has("once") {
+			go followUsage(ctx, s, store, func(err error) { fmt.Fprintln(os.Stderr, "mission dispatch:", err) })
 		}
 	} else {
 		fmt.Fprintf(os.Stderr, "mission dispatch: no ledger, so crew tags stay queued: %v\n", err)

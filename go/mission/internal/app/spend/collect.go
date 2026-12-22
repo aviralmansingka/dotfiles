@@ -1,6 +1,7 @@
 package spend
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -39,6 +40,9 @@ func (c Collector) Collect(ctx context.Context, src Source) ([]usage.Turn, error
 	if err != nil {
 		return nil, err
 	}
+	if src, err = c.attributed(ctx, src, turns); err != nil {
+		return nil, err
+	}
 	for i := range turns {
 		t := &turns[i]
 		t.Actor, t.Machine, t.Thread = src.Actor, src.Machine, src.Thread
@@ -59,15 +63,35 @@ func (c Collector) Collect(ctx context.Context, src Source) ([]usage.Turn, error
 	return turns, nil
 }
 
-func (c Collector) read(src Source) ([]usage.Turn, error) {
-	file := src.File
-	if strings.Contains(file, "*") {
-		matches, _ := filepath.Glob(file)
-		if len(matches) == 0 {
-			return nil, fmt.Errorf("%w: %s", ErrNoTranscript, file)
-		}
-		file = matches[len(matches)-1]
+func (c Collector) attributed(ctx context.Context, src Source, turns []usage.Turn) (Source, error) {
+	if src.Mission != "" || len(turns) == 0 {
+		return src, nil
 	}
+	session := cmp.Or(turns[0].Session, src.Session)
+	known, err := c.Store.Usage(ctx, usage.Filter{Actor: src.Actor, Since: turns[0].Started})
+	if err != nil {
+		return src, err
+	}
+	for _, t := range known {
+		if t.Mission != "" && t.Harness == src.Harness && t.Session == session {
+			src.Mission, src.Step, src.Attempt, src.Thread = t.Mission, t.Step, t.Attempt, t.Thread
+		}
+	}
+	return src, nil
+}
+
+func newest(file string) string {
+	if !strings.Contains(file, "*") {
+		return file
+	}
+	if matches, _ := filepath.Glob(file); len(matches) > 0 {
+		return matches[len(matches)-1]
+	}
+	return file
+}
+
+func (c Collector) read(src Source) ([]usage.Turn, error) {
+	file := newest(src.File)
 	if file == "" {
 		return nil, fmt.Errorf("%w for %s session %s", ErrNoTranscript, src.Harness, src.Session)
 	}

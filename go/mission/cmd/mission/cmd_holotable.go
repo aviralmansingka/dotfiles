@@ -205,6 +205,9 @@ func cmdHolotable(a Args, parseErr error) int {
 			opts = append(opts, projects)
 		}
 		opts = append(opts, holotableMissions(statePath(a), s)...)
+		if st, err := storeOn(statePath(a), s); err == nil {
+			go followUsage(ctx, newApp(st, "mission holotable"), s, func(error) {})
+		}
 	}
 	rates, err := spend.LoadRates(spend.RatesPath())
 	if err != nil {
