@@ -160,3 +160,17 @@ func TestACopyStaysWhileAnotherRevivedPaneUsesIt(t *testing.T) {
 		t.Fatalf("the last pane leaves a clean copy behind: %+v", out)
 	}
 }
+
+func TestATagAfterARexRestartReplacesTheShellsItLeft(t *testing.T) {
+	d, crew := newPaneDesk(t)
+	d.ledger(t, func(r *mission.Record) { r.State.Status = mission.StatusSucceeded })
+	d.rex.windows["dotfiles"], d.rex.floats = nil, nil
+	d.wake(t, crew, wokenActor)
+	d.rex.restart()
+	d.wake(t, crew, wokenActor)
+	d.wake(t, crew, wokenActor)
+	windows, layers := d.rex.args("session.new_window"), d.rex.args("session.new_layer")
+	if len(windows) != 2 || len(layers) != 2 || len(d.rex.windows["dotfiles"]) != 1 || len(d.rex.floats) != 1 {
+		t.Fatalf("windows = %+v, floats = %+v", windows, d.rex.floats)
+	}
+}

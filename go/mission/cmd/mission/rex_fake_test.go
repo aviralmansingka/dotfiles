@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -20,6 +21,7 @@ type rexFake struct {
 	splits   map[string][]string
 	zoomed   string
 	active   string
+	shells   map[string]bool
 	spawn    func(block string, options map[string]any)
 }
 
@@ -147,6 +149,15 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		return map[string]any{"window_id": text(a["window_id"])}, nil
 	case "session.focus_block":
 		return map[string]any{"block_id": text(a["block_id"])}, nil
+	case "block.method":
+		child := map[string]any{"pid": 7.0, "argv0": "/bin/mission"}
+		if f.shells[text(a["block_id"])] {
+			child["argv0"] = "-zsh"
+		}
+		return map[string]any{"child": child, "foreground": child}, nil
+	case "block.close":
+		f.close(text(a["block_id"]))
+		return map[string]any{"block_id": a["block_id"]}, nil
 	case "target.resolve":
 		q, _ := a["queries"].([]any)
 		if kinds, _ := a["kinds"].([]any); len(kinds) == 1 && kinds[0] != "session" {
@@ -167,6 +178,29 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		return map[string]any{"results": []any{map[string]any{"status": "not_found"}}}, nil
 	}
 	return nil, fmt.Errorf("unexpected Rex method %q", method)
+}
+
+func (f *rexFake) restart() {
+	f.shells = map[string]bool{}
+	for label, wins := range f.windows {
+		for _, win := range wins {
+			f.shells[f.rootBlock(label, win)] = true
+			for _, b := range f.splits[f.windowID(label, win)] {
+				f.shells[b] = true
+			}
+		}
+	}
+	for _, l := range f.floats {
+		f.shells[l.block] = true
+	}
+}
+
+func (f *rexFake) close(block string) {
+	f.floats = slices.DeleteFunc(f.floats, func(l fakeFloat) bool { return l.block == block })
+	for label, wins := range f.windows {
+		f.windows[label] = slices.DeleteFunc(wins, func(win string) bool { return f.rootBlock(label, win) == block })
+	}
+	maps.DeleteFunc(f.labels, func(_, b string) bool { return b == block })
 }
 
 func (f *rexFake) named(block string, a map[string]any) {

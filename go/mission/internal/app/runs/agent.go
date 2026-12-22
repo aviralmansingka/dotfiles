@@ -349,6 +349,7 @@ func captainSeat(r mission.Record, a mission.Attempt) *mission.Seat {
 }
 
 func (s *Agents) captainWindow(session string, r mission.Record, anchor *mission.Seat) (string, error) {
+	(Waker{s}).seated(session, anchor, ledger.CaptainName(r))
 	view, e := s.Seats.Layout(session)
 	if e != nil {
 		return "", e
