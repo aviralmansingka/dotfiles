@@ -72,15 +72,15 @@ func TestFailedSendStaysInInsertWithTheDraft(t *testing.T) {
 	}
 }
 
-func TestDraftTypedDuringTheSendKeepsInsert(t *testing.T) {
+func TestDraftTypedDuringTheSendIsKept(t *testing.T) {
 	t.Parallel()
 	s, _, _ := composeStore(t)
 	m := openBusStore(t, s)
 	press(m, "i", "first")
 	cmd := m.send()
-	press(m, " ", "more")
+	press(m, "i", "more")
 	drain(m, cmd)
-	if m.mode != ModeInsert || m.composer.Value() != "first more" {
+	if m.mode != ModeInsert || m.composer.Value() != "more" {
 		t.Fatalf("mode %s, draft %q", m.mode, m.composer.Value())
 	}
 }

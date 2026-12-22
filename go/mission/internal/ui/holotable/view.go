@@ -863,6 +863,7 @@ type look struct {
 	tail     []string // muted context after the time
 	quote    string   // a quoted message, above the body
 	summary  string   // the thread summary line, under the body
+	mark     string
 }
 
 // gutter is the avatar column's width: a cell of margin, the role badge
@@ -894,7 +895,11 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 	body := m.revisionMarks(msg, m.collapse(msg, textW, l), textW)
 	// The labels follow the text two cells on, and wrap tag by tag, one
 	// cell apart, so none is cut where the pane is narrow.
-	if tags := m.labels(msg); len(tags) > 0 {
+	tags := m.labels(msg)
+	if l.mark != "" {
+		tags = append(tags, l.mark)
+	}
+	if len(tags) > 0 {
 		last, sep := len(body)-1, "  "
 		if lg.Width(body[last])+2+lg.Width(tags[0]) > textW {
 			body, last, sep = append(body, ""), last+1, ""
@@ -1105,18 +1110,29 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Loading…"), w)}, nil, 0, 1
 	case len(m.items) == 0 && m.view.kind == entryScheduled:
 		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Nothing scheduled. In a channel: /later 30m TEXT"), w)}, nil, 0, 1
-	case len(m.items) == 0:
-		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("No messages yet."), w)}, nil, 0, 1
 	}
 	inChannel := m.view.kind == entryChannel
+	items := m.items
+	var marks []string
+	if inChannel {
+		var sending []bus.Message
+		sending, marks = m.outgoingRows(m.mainKey)
+		items = slices.Clip(items)
+		for _, msg := range sending {
+			items = append(items, item{msg: msg})
+		}
+	}
+	if len(items) == 0 {
+		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("No messages yet."), w)}, nil, 0, 1
+	}
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	var lines []string
 	heads := make([]int, 0, len(m.items))
 	start, end := 0, 0
 	newShown := false
 	var prev *bus.Message
-	for i := range m.items {
-		it := m.items[i]
+	for i := range items {
+		it := items[i]
 		span := len(lines)
 		fresh := prev == nil
 		if prev == nil || !sameDay(prev.CreatedAt, it.msg.CreatedAt) {
@@ -1132,12 +1148,12 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 		}
 		// A root under a thread summary starts a new group, so it never
 		// reads as part of that thread.
-		grouped := inChannel && !fresh && prev.Author == it.msg.Author && m.items[i-1].replies == 0 &&
+		grouped := inChannel && !fresh && prev.Author == it.msg.Author && items[i-1].replies == 0 &&
 			it.msg.CreatedAt.Sub(prev.CreatedAt) < groupWindow && !it.msg.CreatedAt.Before(prev.CreatedAt)
 		if !fresh && !grouped {
 			lines = append(lines, "")
 		}
-		l := look{grouped: grouped, selected: i == m.mainCur, focused: focused}
+		l := look{grouped: grouped, selected: i == m.mainCur && i < len(m.items), focused: focused}
 		if inChannel {
 			l.summary = m.summary(it, m.newReplies(it), max(1, w-gutter(w)-1))
 		} else {
@@ -1166,14 +1182,19 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 		if it.watched {
 			l.tail = append(l.tail, m.pal.fg(m.pal.accent).Render("★"))
 		}
-		heads = append(heads, len(lines))
+		landed := i < len(m.items)
+		if landed {
+			heads = append(heads, len(lines))
+		} else {
+			l.mark = marks[i-len(m.items)]
+		}
 		lines = append(lines, m.cachedMessage(it.msg, w, l)...)
-		if i == m.mainCur {
+		if landed && i == m.mainCur || !landed && m.sentFrom == m.mainKey {
 			start, end = span, len(lines)
 		}
-		prev = &m.items[i].msg
+		prev = &items[i].msg
 	}
-	m.mainRowLines = max(1, len(lines)/len(m.items))
+	m.mainRowLines = max(1, len(lines)/len(items))
 	return lines, heads, start, end
 }
 
@@ -1194,25 +1215,27 @@ func (m *Model) threadLines(w int) ([]string, []int, int, int, int) {
 		byID[msg.ID] = msg
 	}
 	focused := m.focus == PaneThread
+	sending, marks := m.outgoingRows(m.threadKey)
+	thread := append(slices.Clip(m.thread), sending...)
 	var lines []string
 	heads := make([]int, 0, len(m.thread))
 	start, end, rootEnd := 0, 0, 0
-	for i, msg := range m.thread {
+	for i, msg := range thread {
 		span := len(lines)
 		grouped := false
-		newDay := i == 0 || !sameDay(m.thread[i-1].CreatedAt, msg.CreatedAt)
+		newDay := i == 0 || !sameDay(thread[i-1].CreatedAt, msg.CreatedAt)
 		switch {
 		case i == 0:
 			lines = append(lines, m.dayRule(msg.CreatedAt, w))
 		case i == 1:
-			lines = append(lines, "", m.repliesRule(len(m.thread)-1, w))
+			lines = append(lines, "", m.repliesRule(len(thread)-1, w))
 			if newDay {
 				lines = append(lines, m.dayRule(msg.CreatedAt, w))
 			}
 		case newDay:
 			lines = append(lines, "", m.dayRule(msg.CreatedAt, w))
 		default:
-			prev := m.thread[i-1]
+			prev := thread[i-1]
 			grouped = prev.Author == msg.Author && msg.CreatedAt.Sub(prev.CreatedAt) < groupWindow && !msg.CreatedAt.Before(prev.CreatedAt)
 			if !grouped {
 				lines = append(lines, "")
@@ -1222,12 +1245,17 @@ func (m *Model) threadLines(w int) ([]string, []int, int, int, int) {
 		if msg.ReplyTo != 0 {
 			l.quote = m.quote(msg.ReplyTo, byID, max(1, w-gutter(w)-1))
 		}
-		heads = append(heads, len(lines))
+		landed := i < len(m.thread)
+		if landed {
+			heads = append(heads, len(lines))
+		} else {
+			l.mark = marks[i-len(m.thread)]
+		}
 		lines = append(lines, m.cachedMessage(msg, w, l)...)
 		if i == 0 {
 			rootEnd = len(lines)
 		}
-		if i == m.threadCur {
+		if landed && i == m.threadCur || !landed && m.sentFrom == m.threadKey {
 			start, end = span, len(lines)
 		}
 	}

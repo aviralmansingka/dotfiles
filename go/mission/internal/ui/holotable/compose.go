@@ -75,12 +75,6 @@ func (d *draft) idle() bool {
 
 // Composer results.
 type (
-	sentMsg struct {
-		key  string // the draft
-		text string // the text posted
-		id   int64
-		err  error
-	}
 	createdMsg struct {
 		key, path string
 		err       error
@@ -348,12 +342,10 @@ func (m *Model) send() tea.Cmd {
 	} else {
 		in.Channel = m.view.path
 	}
-	d.sending, d.err = true, nil
-	ctx, s := m.ctx, m.store
-	return func() tea.Msg {
-		id, err := postResolved(ctx, s, in)
-		return sentMsg{key: name, text: in.Text, id: id, err: err}
-	}
+	m.setDraftText(name, "")
+	d.labels, d.files, d.replyTo, d.err, d.idem = nil, nil, 0, nil, newIdem()
+	m.leaveSent(name)
+	return m.enqueue(name, in)
 }
 
 // postResolved resolves in's mentions over the actors seen and posts it.
@@ -367,40 +359,6 @@ func postResolved(ctx context.Context, s bus.Store, in bus.PostInput) (int64, er
 	}
 	res, err := s.Post(ctx, in)
 	return res.Message.ID, err
-}
-
-// applySent settles a send. On success the draft clears, unless it was
-// edited while the post was in flight, and gets a new key; the post is
-// selected once it shows. An error stays under the composer with the
-// draft and its key, so sending again cannot post twice.
-func (m *Model) applySent(v sentMsg) tea.Cmd {
-	d := m.drafts[v.key]
-	if d == nil {
-		return nil
-	}
-	d.sending = false
-	var conflict *bus.IdempotencyConflict
-	switch {
-	case errors.As(v.err, &conflict):
-		// An earlier try was stored though its answer was lost, and the
-		// draft changed since: say so, and let enter post the change.
-		d.err = fmt.Errorf("already posted as message %d before this edit; enter posts the edited draft", conflict.OriginalID)
-		d.idem = newIdem()
-		return nil
-	case v.err != nil:
-		d.err = v.err
-		return nil
-	}
-	if strings.TrimRight(m.draftText(v.key), " \t\n") == v.text {
-		m.setDraftText(v.key, "")
-		d.labels, d.files, d.replyTo = nil, nil, 0
-		m.leaveSent(v.key)
-	}
-	d.err, d.idem = nil, newIdem()
-	m.comp = nil
-	m.posted = v.id
-	m.tidy(v.key)
-	return nil
 }
 
 func (m *Model) leaveSent(name string) {

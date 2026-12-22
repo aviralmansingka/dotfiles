@@ -333,6 +333,9 @@ type Model struct {
 	// token esc closed it on, and actors the actors it completes over.
 	drafts             map[string]*draft
 	mainKey, threadKey string
+	out                []*outgoing
+	sentFrom           string
+	quitting           bool
 	rendered           map[renderKey][]string
 	// mainFit and replyFit are what each composer was last sized for.
 	mainFit, replyFit string
@@ -506,7 +509,7 @@ func Run(ctx context.Context, s bus.Store, actor string, opts ...Option) error {
 	defer cancel() // ends the pending Wait before the caller closes the store
 	opts = append([]Option{WithGraphics(os.Getenv, tmuxClientTerm)}, opts...)
 	m := New(ctx, s, actor, opts...)
-	_, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
+	_, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithFilter(holdQuit)).Run()
 	if clean := m.KittyCleanup(); clean != "" {
 		os.Stdout.WriteString(clean)
 	}
@@ -953,6 +956,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if v, ok := msg.(tea.MouseMotionMsg); ok && !m.gest.down && (m.mode != ModeNormal || m.help || m.actions != nil || !m.hovers(m.hitAt(v.X, v.Y))) {
 		return m, nil // the pointer moved over nothing that changes
 	}
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg:
+		m.sentFrom = ""
+	}
 	cmd := m.update(msg)
 	m.settleFound()
 	switch msg.(type) {
@@ -960,6 +967,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, m.richLoads())
 	}
 	m.syncDrafts()
+	m.settleOutgoing()
 	m.followPosted()
 	m.keepFocusVisible()
 	m.aim()
@@ -1048,6 +1056,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.errs[srcLive] = v.err
 		m.head, m.rev = v.head, v.rev
 		return tea.Batch(m.loadSidebar(), m.loadTypers(), m.loadSchedules(), m.watch(v.rev))
+	case heldQuitMsg:
+		m.quitting = true
+		m.flash = "sending your last message; quit again to drop it"
 	case liveMsg:
 		return m.applyLive(v)
 	case decisionsMsg:
