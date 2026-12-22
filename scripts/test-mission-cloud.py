@@ -165,6 +165,13 @@ class MissionCloud(unittest.TestCase):
         self.assertIn("Enter keeps the current value", err)
         second = self.store()["shared/mission-cloud"]
         self.assertEqual(second, dict(first, MISSION_R2_SECRET_ACCESS_KEY="r2-rotated-secret-12"))
+
+    def test_init_without_a_database_keeps_the_bus_on_the_lab(self):
+        r2 = {k: v for k, v in ANSWERS.items() if k != "MISSION_BUS"}
+        code, out, err = self.init(r2)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.store()["shared/mission-cloud"], r2)
+
     def test_refusals_write_nothing(self):
         cases = {
             "MISSION_R2_BUCKET is required": {k: v for k, v in ANSWERS.items() if k != "MISSION_R2_BUCKET"},

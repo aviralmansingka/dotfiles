@@ -68,6 +68,12 @@ mission-remote:
 mission-lab-init:
     scripts/mission-lab init
 
+mission-lab-backup:
+    scripts/mission-lab backup
+
+mission-lab-restore *time:
+    scripts/mission-lab restore {{time}}
+
 mission-lab-move:
     scripts/mission-lab move
 

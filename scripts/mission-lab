@@ -13,7 +13,7 @@ die() {
 }
 
 usage() {
-  echo "usage: mission-lab {init|move}" >&2
+  echo "usage: mission-lab {init|backup|restore [TIME]|move}" >&2
   exit 64
 }
 
@@ -21,7 +21,7 @@ new_token() {
   od -An -tx1 -N32 /dev/urandom | tr -d ' \n'
 }
 
-[ "$#" -eq 1 ] || usage
+[ "$#" -eq 1 ] || { [ "$#" -eq 2 ] && [ "$1" = restore ]; } || usage
 command -v openbao-hosts >/dev/null 2>&1 || die "run this on the lab; openbao-hosts is not here"
 
 cmd_init() {
@@ -44,6 +44,55 @@ print(json.dumps({user: os.environ["MISSION_LAB_USER_TOKEN"], user + "/commander
 }
 
 writers=(mission-slack.service mission-dispatch-commander.service mission-serve.service)
+
+backups=(mission-backup.service mission-backup-files.timer)
+marker="${XDG_CONFIG_HOME:-$HOME/.config}/mission/backup"
+
+in_r2() {
+  env -u MISSION_BUS bao-exec "$store_path" -- mission-backup "$@"
+}
+
+start_backup() {
+  mkdir -p "$(dirname "$marker")"
+  touch "$marker"
+  systemctl --user restart "${backups[@]}"
+}
+
+cmd_backup() {
+  local tries
+  command -v mission-backup >/dev/null 2>&1 || die "mission-backup is not installed; run just switch first"
+  in_r2 claim
+  start_backup
+  for tries in 1 2 3 4 5 6; do
+    sleep "${MISSION_LAB_PAUSE:-10}"
+    if in_r2 files && in_r2 check; then
+      echo "mission-lab: the bus is backed up to R2 within seconds, and its files every five minutes"
+      return
+    fi
+    [ "$tries" = 6 ] || echo "mission-lab: not there yet; trying again"
+  done
+  die "the backup does not restore: journalctl --user -u mission-backup"
+}
+
+cmd_restore() {
+  local bus="${MISSION_OLD_BUS:-$HOME/.local/state/mission/bus.db}" aside name
+  command -v mission-backup >/dev/null 2>&1 || die "mission-backup is not installed; run just switch first"
+  aside="$bus.before-restore-$(date -u +%Y%m%dT%H%M%SZ)"
+  rm -rf "$bus.restoring" "$bus.restoring.files"
+  mkdir -p "$(dirname "$bus")"
+  in_r2 restore "$bus.restoring" "$@"
+  systemctl --user stop "${writers[@]}" "${backups[@]}" 2>/dev/null || true
+  mkdir "$aside"
+  for name in "$bus" "$bus-wal" "$bus-shm" "$bus.files" "$(dirname "$bus")/.$(basename "$bus")-litestream"; do
+    [ ! -e "$name" ] || mv "$name" "$aside/"
+  done
+  mv "$bus.restoring" "$bus"
+  mv "$bus.restoring.files" "$bus.files"
+  systemctl --user start "${writers[@]}" 2>/dev/null || true
+  start_backup
+  echo "mission-lab: restored $bus from R2; the bus it replaced is in $aside"
+  echo "check: mission doctor"
+}
 
 on_postgres() {
   env -u MISSION_BUS bao-exec "$store_path" -- "$mission" "$@"
@@ -95,6 +144,8 @@ check_bus() {
 
 case "$1" in
   init) cmd_init ;;
+  backup) cmd_backup ;;
+  restore) cmd_restore "${@:2}" ;;
   move) cmd_move ;;
   *) usage ;;
 esac
