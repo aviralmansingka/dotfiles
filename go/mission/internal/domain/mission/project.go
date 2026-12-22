@@ -50,6 +50,13 @@ func (p Project) Matches(repo string, labels Labels) bool {
 	return ok && labels[k] == v
 }
 
+func ProjectName(ps []Project, repo string, labels Labels) string {
+	if p, ok := ProjectFor(ps, repo, labels); ok {
+		return p.Name
+	}
+	return repo
+}
+
 func ProjectFor(ps []Project, repo string, labels Labels) (Project, bool) {
 	var hits []Project
 	for _, p := range ps {

@@ -162,6 +162,20 @@ func TestOpenActorRevivesInADetachedCopyWhileAnotherStepHoldsTheWorktree(t *test
 	}
 }
 
+func TestOpenActorRecreatesAClosedProjectSession(t *testing.T) {
+	d := newOpenDesk(t)
+	d.finish(t)
+	d.rex.sessions, d.rex.windows, d.rex.floats = nil, map[string][]string{}, nil
+	v := d.open(t, openTrooper, "aviral")
+	created, windows, layers := d.rex.args("session.create"), d.rex.args("session.new_window"), d.rex.args("session.new_layer")
+	if len(created) != 1 || created[0]["label"] != "dotfiles" || len(windows) != 1 || windows[0]["window_label"] != "captain test-mission" {
+		t.Fatalf("the project's session and the mission's tab come back: %+v %+v", created, windows)
+	}
+	if v.Action != runs.ActRevived || len(layers) != 1 || layers[0]["window_id"] != v.Window {
+		t.Fatalf("the trooper floats over the mission's tab: %+v %+v", v, layers)
+	}
+}
+
 func TestOpenActorJudgeRevivesAtTheCommitItVerified(t *testing.T) {
 	d := newOpenDesk(t)
 	d.ledger(t, func(r *mission.Record) {

@@ -57,6 +57,14 @@ func TestMain(m *testing.M) {
 	if err := os.WriteFile(stubExe, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		panic(err)
 	}
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "rex"), []byte("#!/bin/sh\necho 'no Rex server' >&2\nexit 4\n"), 0o755); err != nil {
+		panic(err)
+	}
+	os.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -157,7 +165,7 @@ func (s *testApp) wire() {
 	s.Worktree = &claims.Worktree{Ledger: s.Ledger, Repos: s.Repos, Checkouts: s.Checkouts, Refs: s.Refs, Worktrees: s.Worktrees, Branches: s.Branches, Changes: s.Changes, Files: s.Files, Host: s.Host}
 	s.Claims = &claims.Claims{Ledger: s.Ledger, Worktree: s.Worktree, Repos: s.Repos, Checkouts: s.Checkouts, Beats: s.Beats, Host: s.Host, Files: s.Files, Sessions: s.Sessions, Exe: s.Exe, Version: s.Version}
 	s.Reports = &claims.Reports{Ledger: s.Ledger, Files: s.Files}
-	s.Seats = &seat.Seats{Rex: s.Rex, Procs: s.Procs, Files: s.Files, Exe: s.Exe}
+	s.Seats = &seat.Seats{Homes: seat.Homes{Rex: s.Rex}, Procs: s.Procs, Files: s.Files, Exe: s.Exe}
 	s.Watcher = &watch.Watcher{Ledger: s.Ledger, Beats: s.Beats, Host: s.Host, Bus: s.Bus}
 	s.Captains = &sortie.Captains{Ledger: s.Ledger, Worktree: s.Worktree, Seats: s.Seats, Files: s.Files, Repos: s.Repos, Host: s.Host, Procs: s.Procs, Watcher: s.Watcher, Exe: s.Exe, BeatEvery: s.BeatEvery}
 	s.Sorties = &sortie.Sorties{Ledger: s.Ledger, Captains: s.Captains, Claims: s.Claims, Worktree: s.Worktree, Seats: s.Seats, Files: s.Files, Host: s.Host}
