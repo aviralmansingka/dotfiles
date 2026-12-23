@@ -249,6 +249,36 @@ func TestTheServerFollowsTheTracker(t *testing.T) {
 	appears("dotfiles/added-later-" + two.ID)
 }
 
+func TestLinkingARepoReadsItsOlderTickets(t *testing.T) {
+	s, gh := liveFixture(t)
+	gh.Open("Already there", "One.")
+	syncOnce(t, s)
+	lin := linearfake.New(t)
+	t.Setenv("MISSION_LINEAR_API_URL", lin.URL)
+	t.Setenv("LINEAR_API_KEY", "lin_api_test")
+	lin.Open("Opened long ago", "**Mission handle:** `work/old-ticket`")
+	b, e := openBus(t.Context())
+	must(t, e)
+	defer b.Close()
+	pass := func() {
+		t.Helper()
+		must(t, b.SetSyncCursor(t.Context(), trackerSystem, trackerCursor, time.Now().Add(time.Hour).Format(time.RFC3339Nano)))
+		_, e := s.refresh(t.Context(), b, false)
+		must(t, e)
+	}
+	_, e = generalCLI(t, s, "repo", "add", "work", "--checkout", t.TempDir(), "--tracker", "linear", "--linear-team", linearfake.TeamKey)
+	must(t, e)
+	pass()
+	if got := handles(t, s); !slices.Contains(got, "work/old-ticket") {
+		t.Fatalf("missions %v", got)
+	}
+	before := lin.Ops("MissionChanged")
+	pass()
+	if got := lin.Ops("MissionChanged") - before; got != 1 {
+		t.Fatalf("an unchanged link was read in full again: %d reads", got)
+	}
+}
+
 func TestListReadsAStaleTrackerFirst(t *testing.T) {
 	s, gh := liveFixture(t)
 	one := gh.Open("Seen on list", "One.")

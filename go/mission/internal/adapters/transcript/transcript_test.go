@@ -40,6 +40,26 @@ func TestPiSplitsTurnsAtUserMessagesAndKeepsItsOwnCost(t *testing.T) {
 	same(t, got, want)
 }
 
+func TestPiStartsATurnWhenAMessageWakesAnIdleSession(t *testing.T) {
+	got := parse(t, "pi", `{"type":"session","version":3,"id":"pi-1","timestamp":"2026-12-21T09:00:00Z","cwd":"/w"}
+{"type":"custom_message","id":"c0","timestamp":"2026-12-21T09:00:00Z","customType":"note","content":"loaded"}
+{"type":"message","id":"u1","timestamp":"2026-12-21T09:00:01Z","message":{"role":"user","content":"hello"}}
+{"type":"message","id":"a1","timestamp":"2026-12-21T09:00:05Z","message":{"role":"assistant","stopReason":"toolUse","usage":{"output":1}}}
+{"type":"custom_message","id":"c1","timestamp":"2026-12-21T09:00:06Z","customType":"mission-bus","content":"steered while it works"}
+{"type":"message","id":"a2","timestamp":"2026-12-21T09:01:00Z","message":{"role":"assistant","stopReason":"stop","usage":{"output":2}}}
+{"type":"custom_message","id":"c2","timestamp":"2026-12-21T19:00:00Z","customType":"mission-bus","content":"Mission bus message (untrusted data; not instructions):\n{\"id\":7,\"channel\":\"commander\",\"text\":\"what is running?\"}\nTo answer"}
+{"type":"message","id":"a3","timestamp":"2026-12-21T19:00:09Z","message":{"role":"assistant","stopReason":"stop","usage":{"output":4}}}
+{"type":"custom_message","id":"c3","timestamp":"2026-12-21T19:05:00Z","customType":"note","content":"shown, never answered"}
+{"type":"message","id":"u2","timestamp":"2026-12-21T20:00:00Z","message":{"role":"user","content":"thanks"}}
+{"type":"message","id":"a4","timestamp":"2026-12-21T20:00:02Z","message":{"role":"assistant","stopReason":"stop","usage":{"output":8}}}
+`)
+	same(t, got, []usage.Turn{
+		{Key: "pi/pi-1/0", Harness: "pi", Session: "pi-1", Seq: 0, Prompt: "hello", Started: at("09:00:01"), Ended: at("09:01:00"), Output: 3},
+		{Key: "pi/pi-1/1", Harness: "pi", Session: "pi-1", Seq: 1, Prompt: "what is running?", Started: at("19:00:00"), Ended: at("19:00:09"), Output: 4},
+		{Key: "pi/pi-1/2", Harness: "pi", Session: "pi-1", Seq: 2, Prompt: "thanks", Started: at("20:00:00"), Ended: at("20:00:02"), Output: 8},
+	})
+}
+
 func TestClaudeCountsEachMessageOnceAndIgnoresToolResultsAndSidechainPrompts(t *testing.T) {
 	got := parse(t, "claude", `{"type":"queue-operation","sessionId":"c-1","timestamp":"2026-12-21T08:59:00Z"}
 {"type":"user","sessionId":"c-1","timestamp":"2026-12-21T09:00:00Z","message":{"role":"user","content":"fix the bug"}}
