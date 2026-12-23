@@ -190,6 +190,27 @@ func (s *Server) Close(t mission.Ticket, key, reason string) error {
 	return nil
 }
 
+func (s *Server) Move(t mission.Ticket, key, state string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	it, err := s.find(t, key)
+	if err == nil {
+		it.State, it.UpdatedAt = state, s.tick()
+	}
+	return err
+}
+
+func (s *Server) StateOf(tb testing.TB, t mission.Ticket, key string) string {
+	tb.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	it, err := s.find(t, key)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return it.State
+}
+
 func (s *Server) Comment(t mission.Ticket, key, author, body string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

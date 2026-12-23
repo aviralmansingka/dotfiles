@@ -170,6 +170,51 @@ func TestLinearTicketsAreMissions(t *testing.T) {
 	}
 }
 
+func TestAdoptingATicketLeavesItsWorkflowStateAlone(t *testing.T) {
+	t.Setenv("MISSION_ACTOR", "")
+	lin := linearfake.New(t)
+	t.Setenv("MISSION_LINEAR_API_URL", lin.URL)
+	t.Setenv("LINEAR_API_KEY", "lin_api_test")
+	s, e := openApp(t, t.TempDir())
+	must(t, e)
+	_, e = generalCLI(t, s, "repo", "add", "work", "--checkout", t.TempDir(), "--tracker", "linear", "--linear-team", linearfake.TeamKey)
+	must(t, e)
+	tk := lin.Open("Move the stacks", "## Goal\n\nNo old cloud.\n\n## Brief\n\n**Mission handle:** `work/move-stacks`. Checks look for it.")
+	must(t, lin.AddItem(tk, "S01 · Plan it", "Do it."))
+	must(t, lin.AddItem(tk, "C01 · Is the plan right?", "After: S01"))
+	want := map[string]string{"": "st-progress", "S01": "st-backlog", "C01": "st-todo"}
+	for key, state := range want {
+		must(t, lin.Move(tk, key, state))
+	}
+	unmoved := func() {
+		t.Helper()
+		for key, state := range want {
+			if got := lin.StateOf(t, tk, key); got != state {
+				t.Fatalf("%q moved to %s, want %s", key, got, state)
+			}
+		}
+	}
+	syncOnce(t, s)
+	h := "work/move-stacks"
+	if got := handles(t, s); !slices.Equal(got, []string{h}) || len(lin.Notes(tk, "")) != 1 {
+		t.Fatalf("missions %v, notes %q", got, lin.Notes(tk, ""))
+	}
+	unmoved()
+	want[""], want["S01"] = "st-backlog", "st-review"
+	must(t, lin.Move(tk, "", want[""]))
+	must(t, lin.Move(tk, "S01", want["S01"]))
+	m := load(t, s, h).Mission
+	m.Goal = "No old cloud by spring."
+	must(t, commands{s}.Redefine(h, m))
+	must(t, s.push(h))
+	unmoved()
+	must(t, lin.Move(tk, "", "st-todo"))
+	claimTest(t, s, research(t, s, h))
+	if top, step := lin.StateOf(t, tk, ""), lin.StateOf(t, tk, "S01"); top != "st-progress" || step != "st-progress" {
+		t.Fatalf("claimed ticket is %s and its step %s", top, step)
+	}
+}
+
 func TestTheServerFollowsTheTracker(t *testing.T) {
 	s, gh := liveFixture(t)
 	one := gh.Open("Already there", "One.")
