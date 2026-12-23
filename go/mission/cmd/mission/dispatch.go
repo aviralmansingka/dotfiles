@@ -44,7 +44,7 @@ const dispatchHelp = `Cold wake (the same bus store):
       a Linear access token (LINEAR_API_KEY); the rotating refresh token stays
       sealed in the bus database.
       Each turn's token usage is read from the harness transcript and
-      recorded, as are the turns of ledger attempts on this machine, every
+      recorded, as are those of crew and commander tabs on this machine, every
       minute: see mission usage.
       A crew member (captain-, trooper-, scout- or judge-) is claimed only on
       the machine its latest ledger attempt ran on, and resumes that harness

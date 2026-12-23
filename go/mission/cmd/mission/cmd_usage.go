@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	dispatchapp "mission.local/prototype/internal/app/dispatch"
 	"mission.local/prototype/internal/app/harness"
 	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/app/spend"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/usage"
@@ -26,10 +28,10 @@ const usageHelp = `Usage and cost (the same bus store):
       million tokens), else the harness's own cost (pi), else "-". --since
       takes a duration (90m, 24h) or days (7d); the default is 24h.
   mission usage sync
-      Record the turns of every ledger attempt whose harness transcript is on
-      this machine; a running attempt's last turn is marked open and grows on
+      Record the turns of every trooper, captain and commander session whose
+      harness transcript is on this machine; a running attempt's last turn is marked open and grows on
       the next sync. mission dispatch and an open holotable do this by
-      themselves every minute, for the attempts on their machine.
+      themselves every minute, for the sessions on their machine.
 `
 
 type usageRow struct {
@@ -66,11 +68,11 @@ func cmdUsage(a Args, parseErr error) int {
 		if err != nil {
 			return emit(nil, err)
 		}
-		records, err := s.ledger().List()
+		sources, err := s.usageSources()
 		if err != nil {
 			return emit(nil, err)
 		}
-		synced, err := collector(store).SyncAttempts(ctx, records, transcriptFile)
+		synced, err := collector(store).Sync(ctx, sources)
 		return emit(synced, err)
 	case "":
 	default:
@@ -203,8 +205,34 @@ func transcriptFile(name, cwd, session string) string {
 	return h.TranscriptPattern(cwd, session)
 }
 
+func (s *app) usageSources() ([]spend.Source, error) {
+	records, err := s.ledger().List()
+	if err != nil {
+		return nil, err
+	}
+	repos, err := s.Store.Repos()
+	if err != nil {
+		return nil, err
+	}
+	out := spend.CrewSources(records, ledger.User(), transcriptFile)
+	checkout, machine := s.commander().Checkout, s.Git.Machine()
+	folders := []string{checkout("")}
+	for _, r := range repos {
+		if r.Bindings[machine] != "" {
+			folders = append(folders, checkout(r.Slug))
+		}
+	}
+	slices.Sort(folders)
+	for _, cwd := range slices.Compact(folders) {
+		for _, file := range seat.CommanderSessions(cwd) {
+			out = append(out, spend.Source{Actor: ledger.User() + "/commander", Harness: "pi", Session: file, Machine: machine, File: file})
+		}
+	}
+	return out, nil
+}
+
 func followUsage(ctx context.Context, s *app, store usage.Store, report func(error)) {
-	collector(store).Follow(ctx, s.ledger().List, transcriptFile, time.Minute, report)
+	collector(store).Follow(ctx, s.usageSources, time.Minute, report)
 }
 
 func recordDispatched(store dispatchBus, machine string) func(context.Context, dispatchapp.Ran) {

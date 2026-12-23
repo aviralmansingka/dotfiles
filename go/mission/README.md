@@ -616,7 +616,7 @@ Enable it with `systemctl --user enable --now mission-dispatch`;
 
 `mission usage [--since 24h|7d|all] [--actor ID] [--mission HANDLE] [--limit N]` lists agent
 turns with their tokens, time and cost. `mission dispatch` records the turns it runs.
-`mission dispatch` and an open holotable also record the crew turns whose transcripts are on their
+`mission dispatch` and an open holotable also record the turns of troopers, captains and the commander whose transcripts are on their
 machine, every minute. `mission usage sync` does one such pass by hand.
 
 Prices are in dollars per million tokens, from the file `$MISSION_RATES` names, else
