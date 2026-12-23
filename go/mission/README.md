@@ -65,9 +65,10 @@ attempts, statuses and decisions. Neither side writes the other's fields.
 - Any open issue or ticket labeled `mission` in a registered repo or team is a
   mission: nobody writes a brief or runs `define`. Its sub-issues are the steps;
   without sub-issues it is one step that does the whole issue. Its handle is
-  `REPO/<title>-<number>`, unless its body names one. An issue that can't run,
-  such as one with an unknown check, gets a comment saying why. Without
-  sub-issues to number, its text is left as written.
+  `REPO/<title>-<number>`, unless its body names one, as in ``**Mission handle:**
+  `REPO/SLUG` ``. An issue that can't run, such as one with an unknown check, gets
+  a comment saying why. Without sub-issues to number, its text is left as written.
+  A Linear ticket keeps its workflow state until the mission's own state changes.
 - `mission serve` reads GitHub and Linear when it starts and every minute after.
   Holotable on a local bus does the same, and there `mission list`, `steps` and
   `start` read first when the last look is over two minutes old. `mission
@@ -615,7 +616,7 @@ Enable it with `systemctl --user enable --now mission-dispatch`;
 
 `mission usage [--since 24h|7d|all] [--actor ID] [--mission HANDLE] [--limit N]` lists agent
 turns with their tokens, time and cost. `mission dispatch` records the turns it runs.
-`mission dispatch` and an open holotable also record the crew turns whose transcripts are on their
+`mission dispatch` and an open holotable also record the turns of troopers, captains and the commander whose transcripts are on their
 machine, every minute. `mission usage sync` does one such pass by hand.
 
 Prices are in dollars per million tokens, from the file `$MISSION_RATES` names, else

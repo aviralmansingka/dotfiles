@@ -339,6 +339,11 @@ func (s *Sync) adopt(ctx context.Context, specs missions.Specs, repo mission.Rep
 	top, _ := snap.Item("")
 	ticket.URL = top.URL
 	from := snap.Spec.Mission
+	if named := handleRE.FindStringSubmatch(from.Goal + "\n" + from.Body); from.Slug == "" && named != nil {
+		if from.Repo, from.Slug, err = mission.SplitHandle(named[1]); err != nil {
+			return s.refuse(ctx, specs, ticket, err)
+		}
+	}
 	if from.Slug == "" {
 		from.Repo, from.Slug = repo.Slug, slugFor(from.Title, snap.Name)
 	} else if owner, err := s.Repos.MissionRepo(ctx, from.Repo); err != nil || target(owner) != target(repo) {
@@ -511,6 +516,8 @@ func mustReload(ctx context.Context, s *Sync, handle string, fallback mission.Mi
 	}
 	return r.Mission
 }
+
+var handleRE = regexp.MustCompile("(?m)^\\**Mission handle:\\**[ \t]*`([^`\n]+)`")
 
 var commandRE = regexp.MustCompile(`^\s*(/accept|/revise|/cancel)\b[ \t]*(.*)`)
 

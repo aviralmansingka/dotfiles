@@ -25,6 +25,11 @@ func CommanderSession(cwd, project string) string {
 	return filepath.Join(filepath.Dir(pi.NewSession(cwd)), "commander-"+url.PathEscape(strings.ToLower(project))+".jsonl")
 }
 
+func CommanderSessions(cwd string) []string {
+	files, _ := filepath.Glob(filepath.Join(filepath.Dir(CommanderSession(cwd, "")), "commander-*.jsonl"))
+	return files
+}
+
 func (s *Seats) OpenCommander(c Commander, session, project, repo string) error {
 	if _, alive := s.Find(session, "block", CommanderTab); alive {
 		return nil

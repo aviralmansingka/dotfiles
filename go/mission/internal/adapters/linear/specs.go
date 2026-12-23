@@ -334,6 +334,16 @@ func (s *session) stateFor(v missions.ItemView) string {
 	}
 }
 
+var untouched = []string{string(mission.StatusReady), string(mission.StepPending), string(mission.CheckpointNotReached)}
+
+func (s *session) leave(v missions.ItemView, it linIssue, adopted bool) bool {
+	if closed, _ := closedReason(it.State); closed || v.Closed {
+		return false
+	}
+	shown := s.item(v.Key, it).State
+	return shown == v.State || adopted && shown == "" && !v.Assign && slices.Contains(untouched, v.State)
+}
+
 func closedReason(st workflowState) (bool, string) {
 	switch st.Type {
 	case "completed":
@@ -557,7 +567,7 @@ func (g *Specs) Project(ctx context.Context, t mission.Ticket, v missions.View) 
 			return fmt.Errorf("linear: %s has no issue for %s", t.URL, view.Key)
 		}
 		in := fields{}
-		if st := s.stateFor(view); st != "" && st != it.State.ID {
+		if st := s.stateFor(view); st != "" && st != it.State.ID && !s.leave(view, it, t.Adopted) {
 			in["stateId"] = st
 		}
 		var ids []string

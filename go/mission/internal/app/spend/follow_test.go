@@ -35,11 +35,11 @@ func write(t *testing.T, file, text string) {
 	}
 }
 
-func crewRecord(file string, status mission.AttemptStatus) []mission.Record {
-	return []mission.Record{{Handle: "dotfiles/demo", State: mission.State{Attempts: []mission.Attempt{
-		{ID: "A0", Agent: "ana/trooper-bad-01", Harness: "pi", SessionFile: filepath.Join(filepath.Dir(file), "bad"), Status: mission.AttemptSucceeded},
-		{ID: "A1", Agent: "ana/trooper-demo-01", Step: "S01", Harness: "pi", SessionID: "s1", SessionFile: file, Status: status},
-	}}}}
+func crewRecord(file string, status mission.AttemptStatus) []Source {
+	return CrewSources([]mission.Record{{Handle: "dotfiles/demo", State: mission.State{Attempts: []mission.Attempt{
+		{ID: "A0", Agent: "trooper-bad-01", Harness: "pi", SessionFile: filepath.Join(filepath.Dir(file), "bad"), Status: mission.AttemptSucceeded},
+		{ID: "A1", Agent: "trooper-demo-01", Step: "S01", Harness: "pi", SessionID: "s1", SessionFile: file, Status: status},
+	}}}}, "ana", func(_, _, session string) string { return session })
 }
 
 func TestAPassReadsOnlyWhatChanged(t *testing.T) {
@@ -51,16 +51,16 @@ func TestAPassReadsOnlyWhatChanged(t *testing.T) {
 	c, seen := Collector{Store: store, Parse: parseCount}, map[string]reading{}
 	pass := func(status mission.AttemptStatus) Synced {
 		t.Helper()
-		got, err := c.syncAttempts(t.Context(), crewRecord(file, status), nil, seen)
+		got, err := c.sync(t.Context(), crewRecord(file, status), seen)
 		if err == nil {
 			t.Fatal("the unreadable transcript is reported")
 		}
 		return got
 	}
-	if got := pass(mission.AttemptRunning); got.Attempts != 1 || got.Turns != 1 {
+	if got := pass(mission.AttemptRunning); got.Sessions != 1 || got.Turns != 1 {
 		t.Fatalf("one bad transcript stopped the rest: %+v", got)
 	}
-	if got := pass(mission.AttemptRunning); got.Attempts != 0 {
+	if got := pass(mission.AttemptRunning); got.Sessions != 0 {
 		t.Fatalf("an unchanged transcript was read again: %+v", got)
 	}
 	write(t, file, "2 ")
@@ -79,7 +79,7 @@ func TestADispatchedTurnKeepsItsMission(t *testing.T) {
 	write(t, file, "1")
 	store := usagetest.NewFake()
 	c := Collector{Store: store, Parse: parseCount}
-	if _, err := c.SyncAttempts(t.Context(), crewRecord(file, mission.AttemptSucceeded), nil); err != nil {
+	if _, err := c.Sync(t.Context(), crewRecord(file, mission.AttemptSucceeded)); err != nil {
 		t.Fatal(err)
 	}
 	write(t, file, "2")
@@ -102,7 +102,7 @@ func TestFollowRecordsNewTurnsAndReportsAnErrorOnce(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		Collector{Store: store, Parse: parseCount}.Follow(ctx, func() ([]mission.Record, error) {
+		Collector{Store: store, Parse: parseCount}.Follow(ctx, func() ([]Source, error) {
 			calls++
 			if calls <= 3 {
 				return nil, errors.New("bus is down")
@@ -111,7 +111,7 @@ func TestFollowRecordsNewTurnsAndReportsAnErrorOnce(t *testing.T) {
 				cancel()
 			}
 			return crewRecord(file, mission.AttemptRunning), nil
-		}, nil, time.Millisecond, func(error) { reports++ })
+		}, time.Millisecond, func(error) { reports++ })
 	}()
 	<-done
 	turns, _ := store.Usage(t.Context(), usage.Filter{})

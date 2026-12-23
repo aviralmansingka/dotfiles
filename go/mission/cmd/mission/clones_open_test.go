@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/usage"
 	"mission.local/prototype/internal/ports/usage/usagetest"
 	"mission.local/prototype/internal/ui/holotable"
@@ -24,14 +26,14 @@ func (d *openDesk) writeTranscript(t *testing.T) {
 func (d *openDesk) syncedLaneActor(t *testing.T) string {
 	t.Helper()
 	d.writeTranscript(t)
-	records, err := d.s.ledger().List()
+	sources, err := d.s.usageSources()
 	must(t, err)
 	store := usagetest.NewFake()
-	synced, err := collector(store).SyncAttempts(context.Background(), records, transcriptFile)
+	synced, err := collector(store).Sync(context.Background(), sources)
 	must(t, err)
 	turns, err := store.Usage(context.Background(), usage.Filter{})
 	must(t, err)
-	if synced.Attempts != 1 || len(turns) != 1 {
+	if synced.Sessions != 1 || len(turns) != 1 {
 		t.Fatalf("the trooper's attempt syncs one turn: %+v %+v", synced, turns)
 	}
 	return turns[0].Actor
@@ -72,11 +74,45 @@ func TestCrewUsageIsRecordedWithNoCommand(t *testing.T) {
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		turns, err := store.Usage(ctx, usage.Filter{})
 		must(t, err)
-		if len(turns) == 1 && turns[0].Mission != "" {
+		if len(turns) == 1 && turns[0].Mission != "" && turns[0].Actor == ledger.User()+"/"+openTrooper {
 			return
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("turns %+v", turns)
 		}
+	}
+}
+
+func TestUsageCoversTheCaptainAndTheCommandersTab(t *testing.T) {
+	d, tabs, _ := newCommanderDesk(t)
+	tab, err := tabs.Hail("m/"+d.h, "/elsewhere")
+	must(t, err)
+	captain := filepath.Join(t.TempDir(), "captain.jsonl")
+	_, err = d.s.Store.Update(d.h, "test", func(r *mission.Record) error {
+		r.State.Sorties = []mission.Sortie{{Number: 1, Session: captain, Machine: d.s.Git.Machine()}}
+		return nil
+	})
+	must(t, err)
+	for _, file := range []string{captain, tab.Session} {
+		must(t, os.MkdirAll(filepath.Dir(file), 0o755))
+		must(t, os.WriteFile(file, []byte(`{"type":"session","id":"`+filepath.Base(file)+`","timestamp":"2026-12-23T10:00:00Z"}
+{"type":"message","timestamp":"2026-12-23T10:00:01Z","message":{"role":"user","content":"status?"}}
+{"type":"message","timestamp":"2026-12-23T10:00:05Z","message":{"role":"assistant","model":"m","usage":{"input":3,"output":2,"cacheRead":0,"cacheWrite":0}}}
+`), 0o600))
+	}
+	sources, err := d.s.usageSources()
+	must(t, err)
+	store := usagetest.NewFake()
+	_, err = collector(store).Sync(t.Context(), sources)
+	must(t, err)
+	turns, err := store.Usage(t.Context(), usage.Filter{})
+	must(t, err)
+	got := map[string]string{}
+	for _, turn := range turns {
+		got[turn.Actor] = turn.Mission
+	}
+	user := ledger.User()
+	if len(got) != 2 || got[user+"/captain-test-mission"] != d.h || got[user+"/commander"] != "" {
+		t.Fatalf("recorded %v", got)
 	}
 }

@@ -186,8 +186,8 @@ func TestJourneyLedgerSyncRecordsCrewAttemptsAndGrowsTheRunningTurn(t *testing.T
 		}
 		return env.Data
 	}
-	if got := sync(); got["attempts"] != 2 || got["turns"] != 3 || got["missing"] != 1 {
-		t.Fatalf("two attempts synced, one missing its file: %v", got)
+	if got := sync(); got["sessions"] != 2 || got["turns"] != 3 || got["missing"] != 1 {
+		t.Fatalf("two sessions synced, one missing its file: %v", got)
 	}
 	_, r, out := e.report("--since", "all", "--mission", handle)
 	if len(r.Turns) != 3 {
