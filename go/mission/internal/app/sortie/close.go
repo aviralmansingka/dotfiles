@@ -44,6 +44,17 @@ func (s *Sorties) Succeed(h, note string) (ClosedView, error) {
 	return s.end(h, note, (*mission.Record).Complete)
 }
 
+func (s *Sorties) PassClosed(h string, closed []string) error {
+	_, e := s.Ledger.Update(h, func(r *mission.Record) error {
+		changed, e := r.PassClosed(closed)
+		if e == nil && !changed {
+			return mission.ErrNoWrite
+		}
+		return e
+	})
+	return e
+}
+
 func (s *Sorties) end(h, note string, end func(*mission.Record, string, string) error) (ClosedView, error) {
 	var out ClosedView
 	_, e := s.Ledger.Update(h, func(r *mission.Record) error {

@@ -76,7 +76,8 @@ attempts, statuses and decisions. Neither side writes the other's fields.
   bus's own.
 - A changed goal, brief or step becomes a `define`; a new sub-issue becomes the
   next step; an edit to a merged or running step is
-  reverted with a comment saying why. Closing a pending checkpoint accepts it,
+  reverted with a comment saying why. Closing a step as completed passes it once
+  the steps before it have passed, closing a pending checkpoint accepts it,
   closing the mission as completed ends it as succeeded, and closing it as not
   planned cancels it. A comment that starts with
   `/accept`, `/revise` or `/cancel` acts as the mapped actor.

@@ -71,6 +71,10 @@ func (c commands) Adopt(m mission.Mission, t mission.Ticket, closed []string, ev
 	return err
 }
 
+func (c commands) PassClosed(h string, closed []string) error {
+	return c.s.sorties().PassClosed(h, closed)
+}
+
 func (c commands) Complete(h, note string) error {
 	_, err := c.s.sorties().Succeed(h, note)
 	return err
@@ -105,7 +109,7 @@ func trackerActors() map[string]string {
 func (s *app) tracker() *trackersync.Sync {
 	actors := trackerActors()
 	return &trackersync.Sync{Missions: s.Store.Runtime, Outbox: s.Store.Queue, Repos: s.Store.Registry, Specs: specsFor,
-		Commands: commands{s}, Owner: os.Getenv("MISSION_TRACKER_OWNER_ACTOR"), Blobs: s.Store.Blobs,
+		Commands: commands{s}, Closer: commands{s}, Owner: os.Getenv("MISSION_TRACKER_OWNER_ACTOR"), Blobs: s.Store.Blobs,
 		Actor:  func(_, login string) string { return actors[strings.ToLower(login)] },
 		Report: func(err error) { fmt.Fprintln(os.Stderr, "mission tracker:", err) }}
 }

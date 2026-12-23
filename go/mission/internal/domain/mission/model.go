@@ -294,6 +294,10 @@ func StateFor(m Mission, hash string) State {
 
 func (s *State) Adopt(t Ticket, closed []string) {
 	s.Ticket = &t
+	s.pass(closed)
+}
+
+func (s *State) pass(closed []string) {
 	for _, id := range closed {
 		if ss, ok := s.Steps[id]; ok {
 			ss.Status = StepPassed
