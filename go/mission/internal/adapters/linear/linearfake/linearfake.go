@@ -49,7 +49,8 @@ type Comment struct {
 }
 
 type Server struct {
-	URL string
+	URL     string
+	Rewrite func(string) string
 
 	mu       sync.Mutex
 	now      time.Time
@@ -198,6 +199,17 @@ func (s *Server) Move(t mission.Ticket, key, state string) error {
 		it.State, it.UpdatedAt = state, s.tick()
 	}
 	return err
+}
+
+func (s *Server) Text(tb testing.TB, t mission.Ticket, key string) string {
+	tb.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	it, err := s.find(t, key)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return it.Description
 }
 
 func (s *Server) StateOf(tb testing.TB, t mission.Ticket, key string) string {
@@ -481,6 +493,9 @@ func (s *Server) serve(op string, req request) (object, error) {
 		}
 		if _, ok := in["description"]; ok {
 			it.Description = str("description")
+			if s.Rewrite != nil {
+				it.Description = s.Rewrite(it.Description)
+			}
 		}
 		if _, ok := in["stateId"]; ok {
 			if s.state(str("stateId")).ID == "" {

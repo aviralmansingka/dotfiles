@@ -301,6 +301,8 @@ type liveTracker interface {
 	Open(title, body string) mission.Ticket
 	AddItem(t mission.Ticket, title, body string) error
 	Close(t mission.Ticket, key, reason string) error
+	Edit(t mission.Ticket, key, title, body string) error
+	Notes(t mission.Ticket, key string) []string
 }
 
 func onEachTracker(t *testing.T, run func(t *testing.T, s *app, tr liveTracker, closed func(tk mission.Ticket, key string) bool)) {
@@ -412,4 +414,62 @@ func TestStartingOverReopensWhatTheMissionClosed(t *testing.T) {
 			t.Fatal("a step the mission has to run again stayed closed")
 		}
 	})
+}
+
+func TestAFinishedMissionLeavesItsTicketAlone(t *testing.T) {
+	onEachTracker(t, func(t *testing.T, s *app, tr liveTracker, closed func(mission.Ticket, string) bool) {
+		tk, h := threeSteps(t, s, tr)
+		must(t, tr.Close(tk, "", missions.Completed))
+		syncOnce(t, s)
+		if got := load(t, s, h).State.Status; got != mission.StatusSucceeded {
+			t.Fatalf("mission is %s", got)
+		}
+		must(t, tr.Edit(tk, "", "", "Only what the audit needs."))
+		must(t, tr.Edit(tk, "S03", "", "Left out."))
+		must(t, tr.Close(tk, "S03", missions.NotPlanned))
+		notes := len(tr.Notes(tk, ""))
+		syncOnce(t, s)
+		syncOnce(t, s)
+		repos, e := s.Store.Repos()
+		must(t, e)
+		specs, e := specsFor(repos[0])
+		must(t, e)
+		snap, e := specs.Fetch(t.Context(), tk, time.Time{})
+		must(t, e)
+		dropped, _ := snap.Item("S03")
+		if !strings.Contains(snap.Spec.Mission.Goal+snap.Spec.Mission.Body, "Only what the audit needs.") || !dropped.Closed || dropped.Reason != missions.NotPlanned {
+			t.Fatalf("the ticket was rewritten: %+v, S03 %+v", snap.Spec, dropped)
+		}
+		if got := tr.Notes(tk, ""); len(got) != notes {
+			t.Fatalf("notes %q", got)
+		}
+	})
+}
+
+func TestARefusedEditIsPutBackOnce(t *testing.T) {
+	t.Setenv("MISSION_ACTOR", "")
+	lin := linearfake.New(t)
+	lin.Rewrite = func(text string) string { return strings.ReplaceAll(text, "- ", "* ") }
+	t.Setenv("MISSION_LINEAR_API_URL", lin.URL)
+	t.Setenv("LINEAR_API_KEY", "lin_api_test")
+	s, e := openApp(t, t.TempDir())
+	must(t, e)
+	_, e = generalCLI(t, s, "repo", "add", "work", "--checkout", t.TempDir(), "--tracker", "linear", "--linear-team", linearfake.TeamKey)
+	must(t, e)
+	tk := lin.Open("Ship it", "")
+	must(t, lin.AddItem(tk, "S01 · Draw it", "- one\n- two"))
+	syncOnce(t, s)
+	claimTest(t, s, research(t, s, handles(t, s)[0]))
+	syncOnce(t, s)
+	must(t, lin.Edit(tk, "S01", "", "Something else."))
+	syncOnce(t, s)
+	if got := lin.Text(t, tk, "S01"); !strings.Contains(got, "* one") {
+		t.Fatalf("a running step kept the edit: %q", got)
+	}
+	writes, notes := lin.Ops("MissionIssueUpdate"), len(lin.Notes(tk, ""))
+	syncOnce(t, s)
+	syncOnce(t, s)
+	if lin.Ops("MissionIssueUpdate") != writes || len(lin.Notes(tk, "")) != notes {
+		t.Fatalf("%d more writes, notes %q", lin.Ops("MissionIssueUpdate")-writes, lin.Notes(tk, ""))
+	}
 }

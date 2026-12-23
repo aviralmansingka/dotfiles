@@ -436,12 +436,11 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 	if err != nil {
 		return err
 	}
-	next := read(snap, r.Mission)
-	renamed := assignIDs(&next)
-	keepUnchanged(&next, r.Mission)
-	mission.NormalizeMission(&next)
-	theirs, ours := specmd.Hash(next), specmd.Hash(r.Mission)
-	if theirs != ours {
+	next, renamed := edited(snap, r.Mission)
+	theirs, ours, shown := specmd.Hash(next), specmd.Hash(r.Mission), ""
+	if theirs == ticket.BlockHash {
+		shown = theirs
+	} else if theirs != ours && !r.State.Status.Finished() {
 		if err := s.Commands.Redefine(handle, next); err != nil {
 			s.report(fmt.Errorf("%s: refused a tracker edit: %w", handle, err))
 			if _, perr := specs.Publish(ctx, missions.Spec{Handle: handle, Mission: r.Mission}, &ticket); perr != nil {
@@ -452,6 +451,12 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 			if perr := specs.Project(ctx, ticket, missions.View{Notes: []missions.Note{note}}); perr != nil {
 				return perr
 			}
+			restored, perr := specs.Fetch(ctx, ticket, time.Time{})
+			if perr != nil {
+				return perr
+			}
+			back, _ := edited(restored, r.Mission)
+			shown = specmd.Hash(back)
 		} else if renamed {
 			t, err := specs.Publish(ctx, missions.Spec{Handle: handle, Mission: next}, &ticket)
 			if err != nil {
@@ -498,11 +503,19 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 			s.report(s.Commands.Decide(handle, c.Item, mission.RulingRevise, note, actor))
 		}
 	}
-	ticket.BlockHash = specmd.Hash(mustReload(ctx, s, handle, next))
+	ticket.BlockHash = cmp.Or(shown, specmd.Hash(mustReload(ctx, s, handle, next)))
 	if err := s.Outbox.AckOutbox(ctx, handle, "", &ticket); err != nil {
 		return err
 	}
 	return s.Push(ctx, handle)
+}
+
+func edited(snap missions.Snapshot, ours mission.Mission) (next mission.Mission, renamed bool) {
+	next = read(snap, ours)
+	renamed = assignIDs(&next)
+	keepUnchanged(&next, ours)
+	mission.NormalizeMission(&next)
+	return next, renamed
 }
 
 func mustReload(ctx context.Context, s *Sync, handle string, fallback mission.Mission) mission.Mission {
