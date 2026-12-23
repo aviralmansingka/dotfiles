@@ -5,17 +5,22 @@ import (
 	"strings"
 )
 
-type pi struct{}
+type pi struct {
+	idle      bool
+	delivered *piLine
+}
 
 type piLine struct {
-	Type      string `json:"type"`
-	ID        string `json:"id"`
-	Timestamp string `json:"timestamp"`
+	Type      string          `json:"type"`
+	ID        string          `json:"id"`
+	Timestamp string          `json:"timestamp"`
+	Content   json.RawMessage `json:"content"`
 	Message   *struct {
-		Role    string          `json:"role"`
-		Model   string          `json:"model"`
-		Content json.RawMessage `json:"content"`
-		Usage   *struct {
+		Role       string          `json:"role"`
+		Model      string          `json:"model"`
+		Content    json.RawMessage `json:"content"`
+		StopReason string          `json:"stopReason"`
+		Usage      *struct {
 			Input      int64 `json:"input"`
 			Output     int64 `json:"output"`
 			CacheRead  int64 `json:"cacheRead"`
@@ -27,7 +32,7 @@ type piLine struct {
 	} `json:"message"`
 }
 
-func (pi) line(b *builder, raw []byte) {
+func (p *pi) line(b *builder, raw []byte) {
 	var l piLine
 	if json.Unmarshal(raw, &l) != nil {
 		return
@@ -37,14 +42,22 @@ func (pi) line(b *builder, raw []byte) {
 		b.session = l.ID
 		return
 	}
+	if l.Type == "custom_message" && p.idle && p.delivered == nil {
+		p.delivered = &l
+	}
 	if l.Message == nil {
 		return
 	}
 	m := l.Message
 	switch m.Role {
 	case "user":
+		p.idle, p.delivered = false, nil
 		b.begin(at, textOf(m.Content))
 	case "assistant":
+		if p.delivered != nil {
+			b.begin(stamp(p.delivered.Timestamp), delivery(p.delivered.Content))
+		}
+		p.idle, p.delivered = m.StopReason != "" && m.StopReason != "toolUse", nil
 		t := b.turn(at)
 		if m.Model != "" {
 			b.model, t.Model = m.Model, m.Model
@@ -60,7 +73,20 @@ func (pi) line(b *builder, raw []byte) {
 	b.seen(at)
 }
 
-func (pi) close(*builder) {}
+func (*pi) close(*builder) {}
+
+func delivery(raw json.RawMessage) string {
+	text := textOf(raw)
+	for line := range strings.Lines(text) {
+		var post struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal([]byte(line), &post) == nil && post.Text != "" {
+			return post.Text
+		}
+	}
+	return text
+}
 
 type claudeUsage struct {
 	Input      int64 `json:"input_tokens"`

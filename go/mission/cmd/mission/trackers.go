@@ -124,6 +124,7 @@ const (
 	trackerSystem  = "mission-tracker"
 	trackerCursor  = "pulled_at"
 	trackerTried   = "tried_at"
+	trackerLinks   = "links"
 	refreshEvery   = time.Minute
 	refreshLate    = 2 * time.Minute
 	refreshPatient = 10 * time.Second
@@ -180,6 +181,11 @@ func (s *app) refresh(ctx context.Context, b bus.Links, full bool) (trackerPass,
 	if err != nil {
 		return out, errors.Join(append(errs, err)...)
 	}
+	links, linked, err := s.trackerLinks(ctx, b)
+	if err != nil {
+		return out, errors.Join(append(errs, err)...)
+	}
+	full = full || links != linked
 	out.Since = pulled.Add(-time.Minute)
 	if pulled.IsZero() {
 		out.Since, full = out.Next.Add(-24*time.Hour), true
@@ -188,7 +194,29 @@ func (s *app) refresh(ctx context.Context, b bus.Links, full bool) (trackerPass,
 		return out, errors.Join(append(errs, err)...)
 	}
 	errs = append(errs, b.SetSyncCursor(ctx, trackerSystem, trackerCursor, out.Next.Format(time.RFC3339Nano)))
+	if links != linked {
+		errs = append(errs, b.SetSyncCursor(ctx, trackerSystem, trackerLinks, links))
+	}
 	return out, errors.Join(errs...)
+}
+
+func (s *app) trackerLinks(ctx context.Context, b bus.Links) (links, linked string, err error) {
+	repos, err := s.Store.Registry.MissionRepos(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	var parts []string
+	for _, r := range repos {
+		if tracked(r) {
+			parts = append(parts, strings.Join([]string{r.Slug, r.Tracker, r.GitHubRepo, r.LinearTeam, r.LinearProject}, " "))
+		}
+	}
+	slices.Sort(parts)
+	linked, err = b.SyncCursor(ctx, trackerSystem, trackerLinks)
+	if errors.Is(err, bus.ErrNotFound) {
+		err = nil
+	}
+	return strings.Join(parts, "\n"), linked, err
 }
 
 func (s *app) refreshIfOlder(ctx context.Context, b bus.Links, age time.Duration) error {
