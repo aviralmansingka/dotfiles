@@ -249,6 +249,19 @@ func (r *Record) advance(force bool) error {
 	return e
 }
 
+func (r *Record) PassClosed(closed []string) (bool, error) {
+	s := &r.State
+	behind := slices.ContainsFunc(closed, func(id string) bool {
+		_, step := s.Steps[id]
+		return step && !s.Passed(id)
+	})
+	if !behind || s.Status.Finished() || s.Active != "" || s.Pending != "" {
+		return false, nil
+	}
+	s.pass(closed)
+	return true, r.advance(false)
+}
+
 func (r *Record) CompleteRun(a *Attempt, note, heartbeat string) error {
 	r.State.EndRun(a, AttemptSucceeded, note, heartbeat)
 	ss := r.State.Steps[a.Step]

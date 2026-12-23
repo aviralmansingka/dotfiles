@@ -23,9 +23,13 @@ import (
 
 type Commands interface {
 	Adopt(m mission.Mission, t mission.Ticket, closed []string, event mission.PendingSync) error
-	Complete(handle, note string) error
 	Redefine(handle string, next mission.Mission) error
 	Decide(handle, checkpoint string, ruling mission.Ruling, note, actor string) error
+}
+
+type Closer interface {
+	PassClosed(handle string, closed []string) error
+	Complete(handle, note string) error
 	Cancel(handle, note string) error
 }
 
@@ -35,6 +39,7 @@ type Sync struct {
 	Repos    missions.Repos
 	Specs    func(mission.Repo) (missions.Specs, error)
 	Commands Commands
+	Closer   Closer
 	Actor    func(tracker, login string) string
 	Owner    string
 	Lease    time.Duration
@@ -182,10 +187,29 @@ func (s *Sync) push(ctx context.Context, handle string) error {
 		}
 		ticket = &t
 	}
-	if err := specs.Project(ctx, *ticket, View(r, s.brief(ctx))); err != nil {
+	now, err := specs.Fetch(ctx, *ticket, time.Time{})
+	if err != nil {
+		return err
+	}
+	view := View(r, s.brief(ctx))
+	view.Items = slices.DeleteFunc(view.Items, func(v missions.ItemView) bool { return !v.Closed && closedByHand(now, v.Key) })
+	if err := specs.Project(ctx, *ticket, view); err != nil {
 		return err
 	}
 	return s.ack(ctx, handle, q, ticket)
+}
+
+func closedByHand(snap missions.Snapshot, key string) bool {
+	it, ok := snap.Item(key)
+	if !ok || !it.Closed {
+		return false
+	}
+	switch it.State {
+	case string(mission.StepPassed), string(mission.CheckpointAccepted),
+		string(mission.StatusSucceeded), string(mission.StatusCanceled), string(mission.StatusFailed):
+		return false
+	}
+	return true
 }
 
 func (s *Sync) ack(ctx context.Context, handle string, q []missions.Outbound, ticket *mission.Ticket) error {
@@ -431,15 +455,18 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 			ticket = t
 		}
 	}
+	if closed := finished(next, snap); len(closed) > 0 {
+		s.report(s.Closer.PassClosed(handle, closed))
+	}
 	for _, it := range snap.Items {
 		if !it.Closed {
 			continue
 		}
 		switch {
 		case it.Key == "" && it.Reason == missions.NotPlanned && !r.State.Status.Finished():
-			s.report(s.Commands.Cancel(handle, "closed as not planned in "+ticket.Tracker))
+			s.report(s.Closer.Cancel(handle, "closed as not planned in "+ticket.Tracker))
 		case it.Key == "" && it.Reason == missions.Completed && !r.State.Status.Finished():
-			s.report(s.Commands.Complete(handle, "closed as completed in "+ticket.Tracker))
+			s.report(s.Closer.Complete(handle, "closed as completed in "+ticket.Tracker))
 		case strings.HasPrefix(it.Key, "C") && it.Reason == missions.Completed && r.State.Checkpoints[it.Key].Status == mission.CheckpointPending:
 			s.report(s.Commands.Decide(handle, it.Key, mission.RulingAccept, "closed in "+ticket.Tracker, s.Owner))
 		}
@@ -459,7 +486,7 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 		}
 		switch {
 		case verb == "/cancel" && c.Item == "":
-			s.report(s.Commands.Cancel(handle, note))
+			s.report(s.Closer.Cancel(handle, note))
 		case verb == "/accept" && strings.HasPrefix(c.Item, "C"):
 			s.report(s.Commands.Decide(handle, c.Item, mission.RulingAccept, note, actor))
 		case verb == "/revise" && strings.HasPrefix(c.Item, "C"):

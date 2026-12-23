@@ -221,3 +221,120 @@ func TestListReadsAStaleTrackerFirst(t *testing.T) {
 		t.Fatalf("a fresh list read the tracker again: %v", got)
 	}
 }
+
+type liveTracker interface {
+	Open(title, body string) mission.Ticket
+	AddItem(t mission.Ticket, title, body string) error
+	Close(t mission.Ticket, key, reason string) error
+}
+
+func onEachTracker(t *testing.T, run func(t *testing.T, s *app, tr liveTracker, closed func(tk mission.Ticket, key string) bool)) {
+	closed := func(t *testing.T, s *app) func(mission.Ticket, string) bool {
+		return func(tk mission.Ticket, key string) bool {
+			t.Helper()
+			repos, e := s.Store.Repos()
+			must(t, e)
+			specs, e := specsFor(repos[0])
+			must(t, e)
+			snap, e := specs.Fetch(t.Context(), tk, time.Time{})
+			must(t, e)
+			it, ok := snap.Item(key)
+			if !ok {
+				t.Fatalf("no item %q in %+v", key, snap.Items)
+			}
+			return it.Closed && it.Reason == missions.Completed
+		}
+	}
+	t.Run("github", func(t *testing.T) {
+		s, gh := liveFixture(t)
+		run(t, s, gh, closed(t, s))
+	})
+	t.Run("linear", func(t *testing.T) {
+		t.Setenv("MISSION_ACTOR", "")
+		lin := linearfake.New(t)
+		t.Setenv("MISSION_LINEAR_API_URL", lin.URL)
+		t.Setenv("LINEAR_API_KEY", "lin_api_test")
+		s, e := openApp(t, t.TempDir())
+		must(t, e)
+		_, e = generalCLI(t, s, "repo", "add", "dotfiles", "--checkout", t.TempDir(), "--tracker", "linear", "--linear-team", linearfake.TeamKey)
+		must(t, e)
+		run(t, s, lin, closed(t, s))
+	})
+}
+
+func threeSteps(t *testing.T, s *app, tr liveTracker) (mission.Ticket, string) {
+	t.Helper()
+	tk := tr.Open("Ship the board", "")
+	for _, title := range []string{"Draw it", "Build it", "Ship it"} {
+		must(t, tr.AddItem(tk, title, "Do it."))
+	}
+	syncOnce(t, s)
+	h := handles(t, s)[0]
+	return *load(t, s, h).State.Ticket, research(t, s, h)
+}
+
+func TestAStepClosedByHandStaysClosedAndPasses(t *testing.T) {
+	onEachTracker(t, func(t *testing.T, s *app, tr liveTracker, closed func(mission.Ticket, string) bool) {
+		tk, h := threeSteps(t, s, tr)
+		must(t, tr.Close(tk, "S01", missions.Completed))
+		must(t, tr.Close(tk, "S03", missions.Completed))
+		m := load(t, s, h).Mission
+		m.Goal = "Ship it sooner"
+		must(t, commands{s}.Redefine(h, m))
+		must(t, s.push(h))
+		if !closed(tk, "S01") || !closed(tk, "S03") {
+			t.Fatal("posting progress reopened a step that was closed by hand")
+		}
+		syncOnce(t, s)
+		r := load(t, s, h)
+		if r.State.Steps["S01"].Status != mission.StepPassed || r.State.Steps["S02"].Status != mission.StepPending || r.State.Current != "S02" {
+			t.Fatalf("steps %+v, current %s", r.State.Steps, r.State.Current)
+		}
+		c := claimTest(t, s, h)
+		result(t, s, c, "done\n")
+		_, e := s.verifier().Finish(h, c.Attempt.ID, false, "")
+		must(t, e)
+		syncOnce(t, s)
+		if r = load(t, s, h); c.Step.ID != "S02" || r.State.Status != mission.StatusSucceeded || !closed(tk, "") || !closed(tk, "S03") {
+			t.Fatalf("ran %s, mission %s %+v", c.Step.ID, r.State.Status, r.State.Steps)
+		}
+	})
+}
+
+func TestAnIssueClosedByHandKeepsItsStepsClosed(t *testing.T) {
+	onEachTracker(t, func(t *testing.T, s *app, tr liveTracker, closed func(mission.Ticket, string) bool) {
+		tk, h := threeSteps(t, s, tr)
+		for _, key := range []string{"S01", "S02", ""} {
+			must(t, tr.Close(tk, key, missions.Completed))
+		}
+		syncOnce(t, s)
+		syncOnce(t, s)
+		r := load(t, s, h)
+		if r.State.Status != mission.StatusSucceeded || !r.State.Passed("S01") || !r.State.Passed("S02") || r.State.Passed("S03") {
+			t.Fatalf("mission %s %+v", r.State.Status, r.State.Steps)
+		}
+		if !closed(tk, "") || !closed(tk, "S01") || !closed(tk, "S02") || closed(tk, "S03") {
+			t.Fatal("the tracker no longer shows what was closed by hand")
+		}
+	})
+}
+
+func TestStartingOverReopensWhatTheMissionClosed(t *testing.T) {
+	onEachTracker(t, func(t *testing.T, s *app, tr liveTracker, closed func(mission.Ticket, string) bool) {
+		tk, h := threeSteps(t, s, tr)
+		must(t, tr.Close(tk, "S01", missions.Completed))
+		syncOnce(t, s)
+		_, e := s.Store.Update(h, "test", func(r *mission.Record) error {
+			ss := r.State.Steps["S01"]
+			ss.Status = mission.StepPending
+			r.State.Steps["S01"] = ss
+			r.State.Outbox = append(r.State.Outbox, mission.PendingSync{ID: "start-over", Kind: "update"})
+			return nil
+		})
+		must(t, e)
+		must(t, s.push(h))
+		if closed(tk, "S01") {
+			t.Fatal("a step the mission has to run again stayed closed")
+		}
+	})
+}
