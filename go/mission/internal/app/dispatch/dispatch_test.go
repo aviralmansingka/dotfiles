@@ -22,7 +22,7 @@ import (
 )
 
 const fakeDispatchHarness = `#!/bin/sh
-run="$FAKE_LOG/run.$(date +%s%N)"
+run="$FAKE_LOG/run.$(date +%s%N).$$"
 printf '%s\037' "$@" > "$run.argv"
 pwd -P > "$run.cwd"
 basename "$0" > "$run.bin"
