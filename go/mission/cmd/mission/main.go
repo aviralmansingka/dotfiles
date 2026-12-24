@@ -58,6 +58,7 @@ Setup and demo:
   mission repo add REPO --checkout DIR --tracker github --github-repo OWNER/REPO
   mission repo add REPO --checkout DIR --tracker linear --linear-team KEY_OR_UUID
       [--linear-state STATUS=NAME]...    Example: --linear-state 'waiting=In Review'
+      [--read-only yes|no]               yes reads tickets and never writes to them
   mission project add NAME --repo REPO [--label KEY:VALUE] | project list | project rm NAME
   mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE --workspace ID --pane ID

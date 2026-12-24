@@ -117,6 +117,7 @@ type TrackerSettings struct {
 	LinearTeam    string            `yaml:"linear_team,omitempty" json:"linear_team,omitempty"`
 	LinearProject string            `yaml:"linear_project,omitempty" json:"linear_project,omitempty"`
 	LinearStates  map[string]string `yaml:"linear_states,omitempty" json:"linear_states,omitempty"`
+	ReadOnly      bool              `yaml:"read_only,omitempty" json:"read_only,omitempty"`
 }
 
 type Repo struct {

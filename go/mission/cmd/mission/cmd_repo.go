@@ -21,18 +21,42 @@ func cmdRepo(a Args, s *app) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if settings.Tracker == "" {
-			if _, err := s.Store.Repo(a.At(2)); err != nil {
-				if settings, err = inferTracker(a.At(2), a.Get("remote")); err != nil {
-					return nil, err
-				}
+		current, missing := s.Store.Repo(a.At(2))
+		if settings.Tracker == "" && missing != nil {
+			if settings, err = inferTracker(a.At(2), a.Get("remote")); err != nil {
+				return nil, err
 			}
+		}
+		if settings, err = readOnly(a, settings, current.TrackerSettings); err != nil {
+			return nil, err
 		}
 		return s.Store.AddRepo(a.At(2), a.Get("checkout"), a.Get("remote"), settings)
 	case "list":
 		return s.Store.Repos()
 	}
 	return nil, mission.Problem("usage", "use repo add or repo list")
+}
+
+func readOnly(a Args, next, current mission.TrackerSettings) (mission.TrackerSettings, error) {
+	if a.Flags["read-only"] == nil {
+		next.ReadOnly = current.ReadOnly && next.Tracker != "none"
+		return next, nil
+	}
+	if next.Tracker == "" {
+		next = current
+	}
+	if next.Tracker != "github" && next.Tracker != "linear" {
+		return next, mission.Problem("usage", "--read-only requires a repo tracked in GitHub or Linear")
+	}
+	switch a.Get("read-only") {
+	case "yes":
+		next.ReadOnly = true
+	case "no":
+		next.ReadOnly = false
+	default:
+		return next, mission.Problem("usage", "--read-only must be yes or no")
+	}
+	return next, nil
 }
 
 func trackerSettings(a Args) (mission.TrackerSettings, error) {
