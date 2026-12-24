@@ -143,7 +143,7 @@ func TestTrackerSwitchRefused(t *testing.T) {
 
 func TestTrackerOptions(t *testing.T) {
 	s, checkout, _ := soloFixture(t)
-	for _, flags := range [][]string{{"--tracker", "other"}, {"--tracker", "github"}, {"--tracker", "github", "--github-repo", "a/.."}, {"--tracker", "linear"}, {"--tracker", "linear", "--linear-team", "OPS", "--linear-state", "typo=Done"}, {"--tracker", "none", "--linear-team", "OPS"}, {"--tracker", "vault"}} {
+	for _, flags := range [][]string{{"--tracker", "other"}, {"--tracker", "github"}, {"--tracker", "github", "--github-repo", "a/.."}, {"--tracker", "linear"}, {"--tracker", "linear", "--linear-team", "OPS", "--linear-state", "typo=Done"}, {"--tracker", "none", "--linear-team", "OPS"}, {"--tracker", "vault"}, {"--tracker", "none", "--read-only", "yes"}, {"--tracker", "github", "--github-repo", "a/b", "--read-only", "maybe"}} {
 		wantCode(t, setTracker(t, s, checkout, flags...), "usage")
 	}
 	_, err := parseArgs([]string{"claim", "--tracker", "github"})

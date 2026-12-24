@@ -473,3 +473,73 @@ func TestARefusedEditIsPutBackOnce(t *testing.T) {
 		t.Fatalf("%d more writes, notes %q", lin.Ops("MissionIssueUpdate")-writes, lin.Notes(tk, ""))
 	}
 }
+
+func writes(lin *linearfake.Server) int {
+	n := 0
+	for _, op := range []string{"MissionIssueCreate", "MissionIssueUpdate", "MissionCommentCreate", "MissionCommentUpdate", "Label"} {
+		n += lin.Ops(op)
+	}
+	return n
+}
+
+func TestAReadOnlyRepoNeverWritesToItsTracker(t *testing.T) {
+	t.Setenv("MISSION_ACTOR", "")
+	lin := linearfake.New(t)
+	t.Setenv("MISSION_LINEAR_API_URL", lin.URL)
+	t.Setenv("LINEAR_API_KEY", "lin_api_test")
+	t.Setenv("MISSION_TRACKER_OWNER_ACTOR", "general")
+	s, e := openApp(t, t.TempDir())
+	must(t, e)
+	add := func(flags ...string) {
+		t.Helper()
+		_, e := generalCLI(t, s, append([]string{"repo", "add", "work", "--checkout", t.TempDir()}, flags...)...)
+		must(t, e)
+	}
+	linear := []string{"--tracker", "linear", "--linear-team", linearfake.TeamKey}
+	add(linear...)
+	tk := lin.Open("Ship it", "Before.")
+	must(t, lin.AddItem(tk, "S01 · Draw it", "One."))
+	must(t, lin.AddItem(tk, "S02 · Build it", "Two."))
+	syncOnce(t, s)
+	h := research(t, s, handles(t, s)[0])
+	syncOnce(t, s)
+	before := writes(lin)
+	if before == 0 {
+		t.Fatal("a linked repo should have written to its ticket")
+	}
+	add("--read-only", "yes")
+	add(linear...)
+	add()
+
+	must(t, lin.Edit(tk, "", "", "After."))
+	other := lin.Open("Draw the map", "")
+	must(t, lin.AddItem(other, "No number", "Do it."))
+	broken := lin.Open("Broken", "")
+	must(t, lin.AddItem(broken, "S01 · Check it", "## Checks\n- `no-such-check`\n"))
+	syncOnce(t, s)
+	if r := load(t, s, h); r.Mission.Goal != "After." {
+		t.Fatalf("the edit did not arrive: %+v", r.Mission)
+	}
+	if got := handles(t, s); len(got) != 2 {
+		t.Fatalf("missions %v", got)
+	}
+	c := claimTest(t, s, h)
+	must(t, lin.Edit(tk, "S01", "", "Something else."))
+	syncOnce(t, s)
+	syncOnce(t, s)
+	if got := lin.Text(t, tk, "S01"); !strings.Contains(got, "Something else.") {
+		t.Fatalf("the edit was put back: %q", got)
+	}
+	result(t, s, c, "done\n")
+	_, e = s.verifier().Finish(h, c.Attempt.ID, false, "")
+	must(t, e)
+	must(t, lin.Close(tk, "", missions.Completed))
+	syncOnce(t, s)
+	r := load(t, s, h)
+	if r.State.Status != mission.StatusSucceeded || len(r.State.Outbox) != 0 || r.State.Ticket == nil || r.State.Ticket.ID != tk.ID {
+		t.Fatalf("state %+v", r.State)
+	}
+	if n := writes(lin) - before; n != 0 {
+		t.Fatalf("%d writes to a read-only tracker", n)
+	}
+}

@@ -104,7 +104,7 @@ func busOption(verb, key string) (value, isSwitch bool) {
 	case "project":
 		return key == "label", false
 	case "repo":
-		return key == "tracker" || key == "github-repo" || key == "linear-team" || key == "linear-state", false
+		return key == "tracker" || key == "github-repo" || key == "linear-team" || key == "linear-state" || key == "read-only", false
 	case "complete", "fail":
 		return key == "brief", false
 	case "reopen", "import":

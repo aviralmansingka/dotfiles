@@ -34,7 +34,8 @@ The bus is the store. A new repo names its tracker: `github`, `linear`, or `none
 (scratch work that never leaves the bus). A `--remote` under `MISSION_GITHUB_OWNER`
 infers GitHub. `define` refuses a repo whose tracker was never chosen, such as one
 `mission migrate` brought over from the vault. Use `mission repo add` again to change
-the tracker; omit `--tracker` to keep it. `mission repo list` shows the settings.
+the tracker; omit `--tracker` to keep it. `--read-only yes` reads a repo's tickets and
+never writes to its GitHub repo or Linear team; it stays on until `--read-only no`. `mission repo list` shows the settings.
 
 ```sh
 mission repo add personal --checkout ~/personal --tracker github --github-repo OWNER/REPO

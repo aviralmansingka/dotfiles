@@ -103,8 +103,31 @@ func (s *Sync) tracker(ctx context.Context, slug string) (mission.Repo, missions
 	if repo.Tracker != "github" && repo.Tracker != "linear" {
 		return repo, nil, nil
 	}
-	specs, err := s.Specs(repo)
+	specs, err := s.specs(ctx, repo)
 	return repo, specs, err
+}
+
+type readOnly struct{ missions.Specs }
+
+func (readOnly) Publish(_ context.Context, s missions.Spec, t *mission.Ticket) (mission.Ticket, error) {
+	if t == nil {
+		return mission.Ticket{}, fmt.Errorf("%s: its tracker is read-only", s.Handle)
+	}
+	return *t, nil
+}
+
+func (readOnly) Project(context.Context, mission.Ticket, missions.View) error { return nil }
+
+func (s *Sync) specs(ctx context.Context, repo mission.Repo) (missions.Specs, error) {
+	repos, err := s.Repos.MissionRepos(ctx)
+	if err != nil {
+		return nil, err
+	}
+	specs, err := s.Specs(repo)
+	if err == nil && specs != nil && slices.ContainsFunc(repos, func(r mission.Repo) bool { return r.ReadOnly && target(r) == target(repo) }) {
+		return readOnly{specs}, nil
+	}
+	return specs, err
 }
 
 func backoff(tries int) time.Duration {
@@ -162,7 +185,7 @@ func (s *Sync) push(ctx context.Context, handle string) error {
 	if err != nil {
 		return err
 	}
-	if specs == nil {
+	if _, quiet := specs.(readOnly); quiet || specs == nil {
 		return s.ack(ctx, handle, q, nil)
 	}
 	ticket := d.Ticket
@@ -258,7 +281,7 @@ func (s *Sync) Pull(ctx context.Context, since time.Time, full bool) error {
 	changes := map[string][]string{}
 	for _, repo := range repos {
 		at := target(repo)
-		specs, err := s.Specs(repo)
+		specs, err := s.specs(ctx, repo)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", at, err))
 			continue
