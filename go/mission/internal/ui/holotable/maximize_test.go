@@ -75,7 +75,7 @@ func TestMaximizeEasesOutAndBack(t *testing.T) {
 	t.Parallel()
 	for _, size := range [][2]int{{160, 45}, {72, 30}} {
 		w, h := size[0], size[1]
-		m, still := longThread(t, w, h, 5), longThread(t, w, h, 5)
+		m, still := longThreadTwice(t, w, h, 5)
 		ticks := moving(m)
 		side0, _, thread0 := m.columns()
 		for _, grow := range []bool{true, false} {
@@ -112,7 +112,7 @@ func TestMaximizeEasesOutAndBack(t *testing.T) {
 
 func TestMaximizeReversesFromWhereItIs(t *testing.T) {
 	t.Parallel()
-	m, still := longThread(t, 160, 45, 5), longThread(t, 160, 45, 5)
+	m, still := longThreadTwice(t, 160, 45, 5)
 	ticks := moving(m)
 	_, _, thread0 := m.columns()
 	press(m, "m")
@@ -141,7 +141,7 @@ func TestMaximizeReversesFromWhereItIs(t *testing.T) {
 
 func TestKeysWorkWhileMaximizing(t *testing.T) {
 	t.Parallel()
-	m, still := longThread(t, 160, 45, 5), longThread(t, 160, 45, 5)
+	m, still := longThreadTwice(t, 160, 45, 5)
 	ticks := moving(m)
 	press(m, "m")
 	m.Update(frameMsg{})

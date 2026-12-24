@@ -2,21 +2,61 @@ package holotable
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
 
+	"mission.local/prototype/internal/adapters/blobstore"
+	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/ports/bus"
 )
 
 func longThread(t *testing.T, w, h, replies int) *Model {
 	t.Helper()
 	s := tempStore(t)
+	seedThread(t, s, replies)
+	return openThread(t, s, w, h, replies)
+}
+
+func longThreadTwice(t *testing.T, w, h, replies int) (*Model, *Model) {
+	t.Helper()
+	reopen := func(path string) bus.Store {
+		s, err := sqlitebus.Open(t.Context(), path, blobstore.Dir(t.TempDir()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		return s
+	}
+	first, second := filepath.Join(t.TempDir(), "bus.db"), filepath.Join(t.TempDir(), "bus.db")
+	seed := reopen(first)
+	seedThread(t, seed, replies)
+	if err := seed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return openThread(t, reopen(first), w, h, replies), openThread(t, reopen(second), w, h, replies)
+}
+
+func seedThread(t *testing.T, s bus.Store, replies int) {
+	t.Helper()
 	root := post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain-x", Text: "pinned root message"})
 	for i := 1; i <= replies; i++ {
 		post(t, s, bus.PostInput{Re: root.ID, Author: "aviral/trooper-1", Text: fmt.Sprintf("reply number %02d", i)})
 	}
+}
+
+func openThread(t *testing.T, s bus.Store, w, h, replies int) *Model {
+	t.Helper()
 	m := open(t, s, "aviral", w, h)
 	if m.drawer() {
 		press(m, "G", "enter")
