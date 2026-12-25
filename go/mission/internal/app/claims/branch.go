@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/git"
 )
 
 func stepBranch(r mission.Record, step string) string {
@@ -73,7 +74,7 @@ func (s *Worktree) CutStep(r *mission.Record, a *mission.Attempt) error {
 	return nil
 }
 
-func justCut(refs Refs, cwd, actual, want, from string) bool {
+func justCut(refs git.Refs, cwd, actual, want, from string) bool {
 	cut, e := refs.Ref(cwd, want)
 	base, be := refs.Ref(cwd, from)
 	return actual == want && e == nil && be == nil && cut == base
