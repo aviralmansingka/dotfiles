@@ -122,10 +122,8 @@ func runToOpen(r mission.Record, stepID, runID string) (mission.Attempt, error) 
 func (s *Opener) reopenCommand(r mission.Record, a mission.Attempt) (string, bool) {
 	if hs, e := harness.Named(a.Harness); e == nil && hs.CanResume() && a.SessionID != "" {
 		argv := []string{}
-		for _, part := range harness.Expand(hs.Resume, map[string]string{"session": a.SessionID, "message": ""}) {
-			if part != "" {
-				argv = append(argv, shellWord(part))
-			}
+		for _, part := range hs.Reopen(a.SessionID) {
+			argv = append(argv, shellWord(part))
 		}
 		return strings.Join(argv, " "), false
 	}
