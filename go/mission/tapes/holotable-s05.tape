@@ -32,14 +32,14 @@ Show
 Sleep 1s
 
 # Jump across channels: the fuzzy list ranks as you type.
-Ctrl+K
+Type "/"
 Sleep 400ms
 Type "bus"
 Sleep 700ms
 Screenshot tapes/out/holotable-s05-jump.png
 Enter
 Sleep 900ms
-Ctrl+K
+Type "/"
 Type "ops"
 Sleep 500ms
 Enter
@@ -63,7 +63,7 @@ Escape
 Sleep 500ms
 
 # Switch to the commander profile: its unread counts and inbox follow.
-Ctrl+A
+Type "ga"
 Sleep 400ms
 Type "commander"
 Sleep 600ms
@@ -75,9 +75,9 @@ Sleep 900ms
 Screenshot tapes/out/holotable-s05-commander-inbox.png
 
 # Yank the selected message's mission read command (OSC 52).
-Type "yy"
+Type " yc"
 Sleep 700ms
 Screenshot tapes/out/holotable-s05-yank.png
-Type "q"
+Ctrl+C
 Wait+Screen@10s /S05-clean-exit/
 Sleep 500ms

@@ -59,7 +59,7 @@ func (t AgentTarget) who() string {
 func (m *Model) startOpenAgent() tea.Cmd {
 	msg, ok := m.selectedMsg()
 	if !ok {
-		m.flash = "select a message first; O opens the agent behind it"
+		m.flash = "select a message first, to open the agent behind it"
 		return nil
 	}
 	if m.agents == nil {
@@ -68,7 +68,7 @@ func (m *Model) startOpenAgent() tea.Cmd {
 	}
 	t, ok := agentTarget(msg)
 	if !ok {
-		m.flash = "O opens an agent: this message is from " + msg.Author
+		m.flash = "no agent to open: this message is from " + msg.Author
 		return nil
 	}
 	m.flash = "opening " + t.who() + "…"

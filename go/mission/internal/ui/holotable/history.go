@@ -2,10 +2,10 @@ package holotable
 
 import tea "charm.land/bubbletea/v2"
 
-// historyMost caps the ctrl+o history; the oldest place goes first.
+// historyMost caps the g o history; the oldest place goes first.
 const historyMost = 100
 
-// place is one location in the ctrl+o history: the view, whether its right
+// place is one location in the g o history: the view, whether its right
 // pane was open and on what, and the selection and scroll to restore.
 type place struct {
 	ok      bool // a view was open: the frame was past loading
@@ -58,18 +58,12 @@ func (p place) same(q place) bool {
 	return p.root == q.root
 }
 
-// historyAct reports whether act changes location by the actor's choice,
-// so the place it leaves goes on the history: a channel or the tasks view
-// opened, a thread or card opened or closed, a ] or [ jump, o. Moving the
-// sidebar cursor counts too, as it previews another view.
 func (m *Model) historyAct(act action) bool {
 	switch act {
-	case actOpen, actToggleThread, actBack, actGoInbox, actGoTasks, actGoChannel, actNextUnread, actPrevUnread, actGoLink:
-		return true
 	case actDown, actUp, actTop, actBottom, actHalfDown, actHalfUp:
 		return m.focus == PaneSidebar
 	}
-	return false
+	return true
 }
 
 // remember pushes from, the place a key left, once the key settled
@@ -91,14 +85,14 @@ func (m *Model) remember(from place) {
 	}
 }
 
-// goBack is ctrl+o: it pops the last place and goes there, restoring its
+// goBack is g o: it pops the last place and goes there, restoring its
 // selection and scroll where they are still valid. There is no forward
 // key: ctrl+i is tab. Going back opens the place (it marks what is seen)
 // only if it was opened when it was left; a preview comes back a preview.
 func (m *Model) goBack() tea.Cmd {
 	n := len(m.history)
 	if n == 0 {
-		m.flash = "no earlier place: ctrl+o goes back through places you opened"
+		m.flash = "no earlier place to go back to"
 		return nil
 	}
 	p := m.history[n-1]

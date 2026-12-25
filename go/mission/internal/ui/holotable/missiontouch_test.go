@@ -77,7 +77,7 @@ func TestPhoneMissionFinderTaps(t *testing.T) {
 
 func TestMissionFinderTapAfterScrolling(t *testing.T) {
 	m := missionsModel(t, 48, 30, manyMissions{NewDemoMissions(time.Now()), 20})
-	press(m, "f", "down", "down", "down", "down", "down", "down", "down")
+	press(m, "/", "down", "down", "down", "down", "down", "down", "down")
 	touch(t, m, tapSteps(cellOf(t, m, "○ Mission 06"))...)
 	if m.msn.open != "dotfiles/m06" {
 		t.Fatalf("tap on a scrolled row opened %q", m.msn.open)
@@ -171,7 +171,7 @@ func TestDoneKeyAndTallyToggleOnlyBoardCards(t *testing.T) {
 		}
 		press(m, "d")
 		hidden("✓ done 2")
-		press(m, "a")
+		press(m, " a")
 		hidden("✓ done 3")
 		x, y := cellOf(t, m, "your call")
 		toggle := func() {
@@ -256,7 +256,7 @@ func TestAPhoneShowsWhatAMissionKeyAsks(t *testing.T) {
 func TestAPhoneSaysWhenARepoHasNoMissions(t *testing.T) {
 	m := missionsModel(t, 48, 40, NewDemoMissions(time.Now()))
 	m.msn.repo = "vault"
-	seesAll(t, m, "No missions in vault. a shows every repo.")
+	seesAll(t, m, "No missions in vault. space a shows every repo.")
 }
 
 func TestAPhoneShowsWhyATrackerIsBehind(t *testing.T) {

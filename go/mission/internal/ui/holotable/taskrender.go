@@ -452,7 +452,7 @@ func (m *Model) chipsLines(chips []chip, w int) []string {
 //
 // It spans the main pane and the thread pane or card beside it, as Slack's
 // channel header does. When the card covers the main pane, the box's title
-// row is the card's, "task" and "q close", over the tasks view's tabs.
+// row is the card's, "task" and "esc close", over the tasks view's tabs.
 func (m *Model) mainHeadLines(w int) []string {
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	inner := w - 2
@@ -618,7 +618,7 @@ func (m *Model) detailLines(w int) []string {
 		var primary []string
 		for _, o := range offers {
 			if o.primary {
-				primary = append(primary, m.tag(m.pal.bright, m.pal.pillText, true, binding(o.act).Help().Key+" "+o.label))
+				primary = append(primary, m.tag(m.pal.bright, m.pal.pillText, true, o.keyHint()+" "+o.label))
 			}
 		}
 		if row := strings.Join(primary, " "); lg.Width(row) <= textW {
@@ -639,7 +639,7 @@ func (m *Model) detailLines(w int) []string {
 				add(m.pal.fg(m.pal.line).Render(strings.Repeat("─", min(textW, 20))))
 				st = m.pal.fg(m.pal.warn)
 			}
-			add(m.pal.fg(m.pal.insert).Render(fmt.Sprintf("%-2s", binding(o.act).Help().Key)) + " " + st.Render(o.label))
+			add(m.pal.fg(m.pal.insert).Render(fmt.Sprintf("%-7s", o.keyHint())) + " " + st.Render(o.label))
 		}
 	}
 
@@ -674,7 +674,7 @@ func (m *Model) detailLines(w int) []string {
 	// The link to the step's thread.
 	blank()
 	if t.Thread != 0 {
-		add(m.pal.fg(m.pal.insert).Render("o") + " " + m.pal.fg(m.pal.link).Bold(true).Render("open thread") +
+		add(m.pal.fg(m.pal.insert).Render("space o") + " " + m.pal.fg(m.pal.link).Bold(true).Render("open thread") +
 			m.bFaint().Render(" in #"+channelName(t.Channel)))
 	} else {
 		add(m.bFaint().Render("no thread yet"))
@@ -692,7 +692,7 @@ func (m *Model) cardNote() string {
 }
 
 // taskPane is board's thread pane for a task under the shared header box,
-// w columns: a "task" title row with "q close", then the card and the
+// w columns: a "task" title row with "esc close", then the card and the
 // history. It has no composer: o opens the step's thread, where a reply
 // goes. A card covering the main pane takes its title row from the header
 // box instead.

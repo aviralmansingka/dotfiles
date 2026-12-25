@@ -79,7 +79,7 @@ func TestAttachmentViewerFrames(t *testing.T) {
 		m := open(t, s, DemoUser, size[0], size[1], WithGraphics(env("COLORTERM", "truecolor"), nil))
 		selectText(t, m, "every kind of file")
 		for i, f := range files {
-			press(m, "gv")
+			press(m, " v")
 			if !strings.Contains(statusRow(m), "view:") {
 				t.Fatalf("%v: gv shows no picker: %q", size, statusRow(m))
 			}
@@ -101,7 +101,7 @@ func TestAttachmentViewerFrames(t *testing.T) {
 			if size[0] < 60 && !strings.HasPrefix(plain(m)[0], " ‹ "+f.Name) {
 				t.Errorf("%v %s: a phone shows the viewer as a sheet under ‹: %q", size, f.Name, plain(m)[0])
 			}
-			press(m, "q")
+			press(m, "esc")
 			if m.viewer != nil {
 				t.Fatalf("%v: q left the viewer open", size)
 			}
@@ -117,7 +117,7 @@ func TestViewerScrollsLongFiles(t *testing.T) {
 	}
 	post(t, s, bus.PostInput{Channel: "general", Author: DemoUser, Text: "long", Attachments: []bus.AttachmentInput{{Name: "long.txt", Data: []byte(b.String())}}})
 	m := open(t, s, DemoUser, 100, 30)
-	press(m, "gv")
+	press(m, " v")
 	text := strings.Join(plain(m), "\n")
 	if !strings.Contains(text, "1–28 of 200") || strings.Contains(text, "line 29\n") {
 		t.Fatalf("first page:\n%s", text)
@@ -242,7 +242,7 @@ func TestRemovePreviewPersists(t *testing.T) {
 	msg := post(t, s, bus.PostInput{Channel: "general", Author: DemoUser, Text: "and " + pageURL})
 	m := open(t, s, DemoUser, 120, 40, WithUnfurler(demoCards()))
 	selectText(t, m, "and "+pageURL)
-	press(m, "x")
+	press(m, " x")
 	text := strings.Join(plain(m), "\n")
 	if strings.Contains(text, "┃ Charm") || !strings.Contains(text, "┃ GitHub") || !strings.Contains(statusRow(m), "preview removed") {
 		t.Fatalf("x removed the wrong previews:\n%s", text)
@@ -256,7 +256,7 @@ func TestRemovePreviewPersists(t *testing.T) {
 		t.Fatalf("a removed preview came back:\n%s", text)
 	}
 	selectText(t, m, "review")
-	press(m, "x")
+	press(m, " x")
 	if strings.Contains(strings.Join(plain(m), "\n"), "┃ GitHub") {
 		t.Fatal("x on the second message kept its card")
 	}

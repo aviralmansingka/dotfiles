@@ -244,18 +244,15 @@ func TestLongMessageCollapses(t *testing.T) {
 	if start, end := m.mainStarts[m.mainCur], m.mainStarts[m.mainCur+1]-1; end-start != 22 || start < m.mainVP.YOffset() || end > m.mainVP.YOffset()+m.mainVP.Height() {
 		t.Fatalf("the selected message is not wholly in view: %d..%d in %d+%d", start, end, m.mainVP.YOffset(), m.mainVP.Height())
 	}
-	// space pins it collapsed while selected, and again pins it open after
+	// space z pins it collapsed while selected, and again pins it open after
 	// the cursor leaves.
-	press(m, " ")
+	press(m, " z")
 	if main = mainColumn(m); strings.Contains(main, "row 07") || !strings.Contains(main, "▸ 14 more lines") {
 		t.Fatalf("e did not collapse it:\n%s", main)
 	}
-	press(m, " ", "j")
+	press(m, " z", "j")
 	if main = mainColumn(m); !strings.Contains(main, "row 20") || !strings.Contains(main, "▾ collapse") {
 		t.Fatalf("pinned open, it collapsed when the cursor left:\n%s", main)
 	}
-	// The help overlay lists the key, from the keymap.
-	if body, _ := m.helpBody(); !strings.Contains(ansi.Strip(strings.Join(body, "\n")), "expand or collapse a long message") {
-		t.Fatal("the help lacks e")
-	}
+
 }

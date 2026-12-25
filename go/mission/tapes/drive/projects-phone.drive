@@ -14,16 +14,16 @@ run mission channels archive m/dotfiles/nix-profiles
 
 start holotable
 wait /≡.*# general/
-key \\
+key g c
 wait /▾ dotfiles.*# bus-store/
 expect-not /nix-profiles/
 capture phone-drawer
 key j j
-key A
+key Space A
 wait /Archive #bus-store\?/
 expect /hidden from the sidebar/
 capture phone-archive-confirm
 key n
-key .
+key Space .
 wait /◌ nix-profiles/
 capture phone-archived-shown

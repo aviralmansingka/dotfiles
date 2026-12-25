@@ -51,7 +51,7 @@ func TestBreakpointTable(t *testing.T) {
 			if side, main, thread := m.columns(); !c.sheet && [3]int{side, main, thread} != c.thread {
 				t.Fatalf("columns %d/%d/%d, want %v", side, main, thread, c.thread)
 			}
-			press(m, "q")
+			press(m, "esc")
 			assertFrame(t, m, c.w, c.h)
 		})
 	}

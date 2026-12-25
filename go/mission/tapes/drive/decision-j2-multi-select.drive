@@ -26,11 +26,10 @@ key Escape
 sleep 0.3
 key h
 key j
-key l
 wait /\[ \] 1  go test/
 key 1
 key 3
-type #
+key Space \#
 type Skip the slow one here; CI runs it.
 wait /❯ 1 3 # Skip the slow one here; CI runs it\./
 expect /\[x\] 1  go test/

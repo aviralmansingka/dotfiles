@@ -45,60 +45,36 @@ func (m *Model) missionMoves(c MissionCard) []missionMove {
 	add("resume", missionMove{key: "u", hint: "resume", argv: []string{"resume", h}, done: h + " resumed"})
 	if open, ok := m.openMission(); ok && open.Handle == h && m.msn.step < len(c.Steps) && c.Steps[m.msn.step].Retry {
 		step := c.Steps[m.msn.step].ID
-		out = append(out, missionMove{key: "R", hint: "retry " + step, needs: "retry", argv: []string{"retry", h, step}, flag: "--note", ask: "what to do differently", done: step + " started over"})
+		out = append(out, missionMove{key: "r", hint: "retry " + step, needs: "retry", argv: []string{"retry", h, step}, flag: "--note", ask: "what to do differently", done: step + " started over"})
 	}
 	add("reopen", missionMove{key: "R", hint: "reopen", argv: []string{"reopen", h}, flag: "--from", ask: "enter keeps the branch; scratch cuts a new one", blank: true, done: h + " reopened"})
 	add("cancel", missionMove{key: "X", hint: "cancel", argv: []string{"cancel", h}, flag: "--note", ask: "why; this ends all of " + h, done: h + " canceled"})
 	return out
 }
 
-func (m *Model) lifecycleHints(c MissionCard) []string {
-	if c.Handle == "" {
-		return nil
-	}
-	var out []string
-	for _, mv := range m.missionMoves(c) {
-		if mission.Allow(actingProfile(m.actor), mv.needs) == nil {
-			out = append(out, mv.key, mv.hint)
+func (m *Model) nextMove(c MissionCard) (missionMove, bool) {
+	moves := m.missionMoves(c)
+	for _, event := range []mission.Action{"start", "resume", "retry", "reopen"} {
+		if i := slices.IndexFunc(moves, func(mv missionMove) bool { return mv.needs == event }); i >= 0 {
+			return moves[i], true
 		}
 	}
-	if !mission.MissionStatus(c.Status).Finished() {
-		out = append(out, "D", "brief")
-	}
-	return out
+	return missionMove{}, false
 }
 
-func (m *Model) lifecycleKey(k string) (tea.Cmd, bool) {
-	c, opened := m.openMission()
-	if !opened {
-		c, _, _ = m.selectedCard()
-	}
-	switch k {
-	case "n":
-		if opened {
-			return nil, false
-		}
-		return m.newMission(), true
-	case "D":
-		if mission.MissionStatus(c.Status).Finished() {
-			m.flash = c.Handle + " is " + c.Status + "; its brief is closed"
-			return nil, true
-		}
-		return m.openBrief(c.Handle), true
-	case "s", "S", "u", "R", "X":
-	default:
-		return nil, false
-	}
-	moves := m.missionMoves(c)
-	i := slices.IndexFunc(moves, func(mv missionMove) bool { return mv.key == k })
-	if i < 0 {
-		m.flash = k + " does nothing here"
+func (m *Model) advanceMission(c MissionCard) tea.Cmd {
+	mv, ok := m.nextMove(c)
+	if !ok {
+		m.flash = "select a mission to run"
 		if c.Handle != "" {
-			m.flash += ": " + c.Handle + " is " + c.Status
+			m.flash = "nothing to run: " + c.Handle + " is " + c.Status
 		}
-		return nil, true
+		return nil
 	}
-	mv := moves[i]
+	return m.makeMove(c, mv)
+}
+
+func (m *Model) makeMove(c MissionCard, mv missionMove) tea.Cmd {
 	switch {
 	case mission.Allow(actingProfile(m.actor), mv.needs) != nil:
 		m.flash = m.who(m.actor) + " may not " + mv.hint + "; only the " + mission.Who(mv.needs) + " may"
@@ -107,15 +83,15 @@ func (m *Model) lifecycleKey(k string) (tea.Cmd, bool) {
 	case m.msn.busy:
 		m.flash = "still running the last key"
 	case mv.ask == "":
-		return m.runMove(mv, ""), true
+		return m.runMove(mv, "")
 	default:
 		prompt := mv.hint + " " + cmp.Or(shortHandle(c.Handle), c.Handle) + " · "
 		if mv.flag == "" {
 			prompt = "enter " + mv.hint + "s " + strings.TrimPrefix(prompt, mv.hint+" ")
 		}
-		return m.askMission(prompt, mv.ask, mv.blank, func(text string) tea.Cmd { return m.runMove(mv, text) }), true
+		return m.askMission(prompt, mv.ask, mv.blank, func(text string) tea.Cmd { return m.runMove(mv, text) })
 	}
-	return nil, true
+	return nil
 }
 
 func shortHandle(h string) string {

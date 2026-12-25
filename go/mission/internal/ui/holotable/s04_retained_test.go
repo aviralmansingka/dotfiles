@@ -18,16 +18,16 @@ func TestS04ReadOnDrawRefreshesRetainedView(t *testing.T) {
 			otherRoot := post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "second root"})
 			otherReply := post(t, s, bus.PostInput{Re: otherRoot.ID, Author: "other", Text: "second reply"})
 			m := open(t, s, "aviral", 160, 45)
-			press(m, "gi", "3")
+			press(m, "gi", " F3")
 			if name == "unread inbox" {
-				press(m, "U")
+				press(m, " Fu")
 			} else if name == "threads" {
 				press(m, "ctrl+h")
 				selectSide(t, m, "Tags")
 				press(m, "enter")
 			}
 			loc, selected := m.view, m.items[m.mainCur].msg.ID
-			press(m, "t") // retain the list; do not navigate into its channel
+			flip(m) // retain the list; do not navigate into its channel
 			if m.view != loc || !m.threadOpen || m.threadID != selected || m.thread[0].ID != root.ID {
 				t.Fatalf("read refresh disrupted the active view or flyout: %s, thread %d", m.Location(), m.threadID)
 			}
@@ -48,7 +48,8 @@ func TestS04ReadOnDrawRefreshesRetainedView(t *testing.T) {
 				}
 				// With the former selection removed, another deliberate open
 				// reads the remaining row, then leaves an empty, valid list.
-				press(m, "t", "t")
+				flip(m)
+				flip(m)
 				if len(m.items) != 0 || m.mainCur != 0 || !m.threadOpen || m.thread[0].ID != otherRoot.ID {
 					t.Fatalf("empty-list refresh disrupted reading: items %+v, cursor %d", m.items, m.mainCur)
 				}
@@ -67,7 +68,8 @@ func TestS04ReadOnDrawUpdatesRetainedUnseenCount(t *testing.T) {
 	m := open(t, s, "aviral", 120, 24)
 	press(m, "ctrl+h")
 	selectSide(t, m, "Tags")
-	press(m, "enter", "t")
+	press(m, "enter")
+	flip(m)
 	entries, err := s.Inbox(context.Background(), bus.InboxQuery{Actor: "aviral", UnreadOnly: true, Reason: bus.ReasonThread})
 	if err != nil {
 		t.Fatal(err)
@@ -96,7 +98,7 @@ func TestS04UnfollowRefreshesRetainedThreadsMembership(t *testing.T) {
 	if len(m.items) != 1 || m.items[0].msg.ID != root.ID {
 		t.Fatal("setup: followed mention thread missing")
 	}
-	press(m, "f")
+	press(m, " f")
 	if m.view.kind != entryThreads || len(m.items) != 0 || m.mainCur != 0 || m.threadsUnread != 0 || m.threadOpen {
 		t.Fatalf("unfollow retained an ineligible thread or changed view: %s, items %+v", m.Location(), m.items)
 	}

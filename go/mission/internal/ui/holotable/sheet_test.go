@@ -129,7 +129,7 @@ func TestThreadBesideTheListOnNarrowTerminals(t *testing.T) {
 		t.Fatal("a 72-column thread is a sheet")
 	}
 	rows := assertFrame(t, m, 72, 30)
-	if strings.Contains(strings.Join(rows, "\n"), "‹") || !strings.Contains(strings.Join(rows, "\n"), "q close") {
+	if strings.Contains(strings.Join(rows, "\n"), "‹") || !strings.Contains(strings.Join(rows, "\n"), "esc close") {
 		t.Fatalf("the thread beside the list is not a flyout:\n%s", strings.Join(rows, "\n"))
 	}
 }

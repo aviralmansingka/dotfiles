@@ -19,7 +19,7 @@ const (
 	jumpView    jumpKind = iota // a view or a channel: open it
 	jumpThread                  // a thread: open its channel with the thread
 	jumpActor                   // an actor: filter the view by that author
-	jumpProfile                 // the ctrl+a picker: act as this actor
+	jumpProfile                 // the g a picker: act as this actor
 	jumpHit
 	jumpMission
 )
@@ -36,7 +36,7 @@ type jumpTarget struct {
 	terms string
 }
 
-// jumpList is the open ctrl+k or ctrl+a list: every target, the ones the
+// jumpList is the open / or g a list: every target, the ones the
 // query keeps in rank order, and the selected one.
 type jumpList struct {
 	missions bool
@@ -121,8 +121,8 @@ func rankJump(all []jumpTarget, query string) []jumpTarget {
 	return ts
 }
 
-// jumpTargets lists what ctrl+k jumps to: the views, the channels, recent
-// threads (opened ones from the ctrl+o history, then followed ones), and
+// jumpTargets lists what / jumps to: the views, the channels, recent
+// threads (opened ones from the g o history, then followed ones), and
 // the actors.
 func (m *Model) jumpTargets() []jumpTarget {
 	ts := []jumpTarget{
@@ -130,6 +130,10 @@ func (m *Model) jumpTargets() []jumpTarget {
 		{kind: jumpView, label: "Tags", view: view{kind: entryThreads}},
 		{kind: jumpView, label: "Tasks", view: view{kind: entryTasks}},
 		{kind: jumpView, label: "Scheduled", view: view{kind: entryScheduled}},
+		{kind: jumpView, label: "Clones", view: view{kind: entryClones}},
+	}
+	if m.msn.src != nil {
+		ts = append(ts, jumpTarget{kind: jumpView, label: "Missions", view: view{kind: entryMissions}})
 	}
 	if m.projects != nil {
 		ts = append(ts, jumpTarget{kind: jumpView, label: "Projects", view: view{kind: entryProjects}})
@@ -157,7 +161,7 @@ func (m *Model) jumpTargets() []jumpTarget {
 	return ts
 }
 
-// profileTargets lists the actors ctrl+a can act as, the acting one aside.
+// profileTargets lists the actors g a can act as, the acting one aside.
 func (m *Model) profileTargets() []jumpTarget {
 	var ts []jumpTarget
 	for _, a := range m.actors {
@@ -177,18 +181,14 @@ func (m *Model) typedProfile(name string) string {
 	return m.actingUser() + "/" + name
 }
 
-// startJump opens the ctrl+k list, or with profile the ctrl+a picker, on
+// startActAs opens the g a picker on
 // the composer row. The actors load as it opens.
-func (m *Model) startJump(profile bool) tea.Cmd {
+func (m *Model) startActAs() tea.Cmd {
 	m.showMain()
-	m.mode, m.jump = ModeJump, &jumpList{profile: profile}
+	m.mode, m.jump = ModeJump, &jumpList{profile: true}
 	m.filter.Reset()
-	m.filter.Prompt = "→ "
-	m.filter.Placeholder = "jump to a channel, thread, actor or view"
-	if profile {
-		m.filter.Prompt = "as "
-		m.filter.Placeholder = "an actor, or a new profile name"
-	}
+	m.filter.Prompt = "as "
+	m.filter.Placeholder = "an actor, or a new profile name"
 	m.refreshJump()
 	return tea.Batch(m.filter.Focus(), m.loadActors())
 }
@@ -208,10 +208,8 @@ func (m *Model) refreshJump() {
 	switch {
 	case j.missions:
 		j.all = m.missionTargets()
-	case j.profile:
-		j.all = m.profileTargets()
 	default:
-		j.all = m.jumpTargets()
+		j.all = m.profileTargets()
 	}
 	j.shown = rankJump(j.all, query)
 	if j.missions {
@@ -255,11 +253,15 @@ func (m *Model) jumpKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.closeJump()
 		return nil
 	case "enter":
+		if query := strings.TrimSpace(m.filter.Value()); j.search && m.isMsgFilter(query) {
+			m.closeJump()
+			return m.applyMsgFilter(query)
+		}
 		if len(j.shown) == 0 {
 			return nil
 		}
 		return m.pickJump(j.shown[j.sel])
-	case "up", "ctrl+p", "ctrl+k", "shift+tab":
+	case "up", "ctrl+p", "shift+tab":
 		j.sel = max(0, j.sel-1)
 		return nil
 	case "down", "ctrl+n", "tab":

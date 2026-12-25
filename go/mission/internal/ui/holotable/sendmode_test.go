@@ -102,7 +102,7 @@ func TestSavedEditLeavesInsertAndAFailedOneStays(t *testing.T) {
 	t.Parallel()
 	m, s, mine, _ := reviseFixture(t, 120, 32)
 	selectRoot(t, m, mine.ID)
-	press(m, "E", " at noon", "enter")
+	press(m, " E", " at noon", "enter")
 	if stored(t, s, mine.ID).Text != "ship it tonight at noon" || m.mode != ModeNormal || m.editing != nil {
 		t.Fatalf("edit: mode %s, editing %v", m.mode, m.editing)
 	}
@@ -110,7 +110,7 @@ func TestSavedEditLeavesInsertAndAFailedOneStays(t *testing.T) {
 	m, s, mine, _ = reviseFixture(t, 120, 32)
 	m.store = failingEdits{s}
 	selectRoot(t, m, mine.ID)
-	press(m, "E", " never saved", "enter")
+	press(m, " E", " never saved", "enter")
 	if m.mode != ModeInsert || m.editing == nil || m.composer.Value() != "ship it tonight never saved" {
 		t.Fatalf("failed edit: mode %s, editing %v, draft %q", m.mode, m.editing, m.composer.Value())
 	}

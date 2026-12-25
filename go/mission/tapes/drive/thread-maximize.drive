@@ -15,13 +15,13 @@ start holotable
 wait /Review thread for S01/
 expect /▾ Channels/
 key Enter G Enter
-wait /Thread +m max · q close.*Second reply/
+wait /Thread +m max · esc close.*Second reply/
 expect /Channels/
 sleep 0.5
 capture thread-normal
 
 key m
-wait /Thread +m restore · q close/
+wait /Thread +m restore · esc close/
 expect-not /Channels/
 expect-not /Welcome to the bridge/
 expect /Second reply/
@@ -31,12 +31,12 @@ capture thread-max
 key i
 type mmm
 wait /Reply.*mmm|mmm/
-expect /m restore · q close/
+expect /m restore · esc close/
 key C-u
 key Escape
 sleep 0.3
 key m
-wait /Thread +m max · q close/
+wait /Thread +m max · esc close/
 expect /Channels/
 expect /Welcome to the bridge/
 sleep 0.5

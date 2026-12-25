@@ -287,7 +287,7 @@ func (m *Model) archiveBox() string {
 	body = append(body, "",
 		muted.Render("• ")+text.Render("hidden from the sidebar and the Projects view"),
 		muted.Render("• ")+text.Render("history is kept and stays searchable"),
-		muted.Render("• ")+text.Render(". shows archived channels; A on one restores it"))
+		muted.Render("• ")+text.Render("space . shows archived channels; space A restores one"))
 	switch {
 	case running > 0 && len(ask.paths) == 1:
 		body = append(body, "", m.pal.fg(m.pal.warn).Render("! the mission is "+m.book.Status[ask.paths[0]]+"; archiving does not stop it"))

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,7 +47,7 @@ func TestRunPickerChecksWhatCanRun(t *testing.T) {
 	t.Parallel()
 	runner := &fakeRunner{dir: "/work/tree"}
 	m, msg := runPicker(t, "aviral/captain-runs", agentCommands, WithCommandRunner(runner))
-	press(m, "e")
+	press(m, " e")
 	if m.runPick == nil {
 		t.Fatalf("e opened no picker: %q", m.flash)
 	}
@@ -76,7 +77,7 @@ func TestRunAllAsksOnceForAnAgentsFlaggedCommand(t *testing.T) {
 	t.Parallel()
 	runner := &fakeRunner{}
 	m, _ := runPicker(t, "aviral/captain-runs", agentCommands, WithCommandRunner(runner))
-	press(m, "e", "A")
+	press(m, " e", "A")
 	if m.runPick == nil || m.runPick.confirm == nil {
 		t.Fatal("A on an agent's flagged command did not ask")
 	}
@@ -100,7 +101,7 @@ func TestRunAllNeedsNoPromptWithoutAFlag(t *testing.T) {
 	t.Parallel()
 	runner := &fakeRunner{}
 	m, _ := runPicker(t, "aviral/captain-runs", "```bash\nmake\n```\n```bash\nmake test\n```", WithCommandRunner(runner))
-	press(m, "e", "A")
+	press(m, " e", "A")
 	if len(runner.runs) != 1 || !reflect.DeepEqual(runner.runs[0].Scripts, []string{"make", "make test"}) {
 		t.Fatalf("A ran %+v", runner.runs)
 	}
@@ -110,7 +111,7 @@ func TestRunPickerEditsAPlaceholderAndTheCwd(t *testing.T) {
 	t.Parallel()
 	runner := &fakeRunner{dir: "/work/tree"}
 	m, _ := runPicker(t, "aviral/captain-runs", "```bash\nmission open <handle>\n```\n```bash\nls\n```", WithCommandRunner(runner))
-	press(m, "e", "space")
+	press(m, " e", "space")
 	if m.runPick.rows[0].checked || !strings.Contains(m.runPick.note, "edit <handle> first") {
 		t.Fatalf("space checked a placeholder row: %q", m.runPick.note)
 	}
@@ -133,7 +134,7 @@ func TestOwnSingleCommandRunsAtOnce(t *testing.T) {
 	t.Parallel()
 	runner := &fakeRunner{}
 	m, _ := runPicker(t, "aviral", "```sh\nuname -a\n```", WithCommandRunner(runner))
-	press(m, "e")
+	press(m, " e")
 	if m.runPick != nil || len(runner.runs) != 1 || runner.runs[0].Scripts[0] != "uname -a" {
 		t.Fatalf("e on your own one command: picker %v, runs %+v", m.runPick != nil, runner.runs)
 	}
@@ -142,11 +143,11 @@ func TestOwnSingleCommandRunsAtOnce(t *testing.T) {
 func TestRunPickerWithoutRexYanks(t *testing.T) {
 	t.Parallel()
 	m, _ := runPicker(t, "aviral/captain-runs", agentCommands)
-	press(m, "e", "enter")
+	press(m, " e", "enter")
 	if m.runPick != nil || !strings.Contains(m.flash, "runs need Rex") {
 		t.Fatalf("enter without a runner: %q", m.flash)
 	}
-	press(m, "e", "y")
+	press(m, " e", "y")
 	if m.runPick != nil || m.flash != "yanked go build ./...\ngo test ./...\ngit push --force-with-lease" {
 		t.Fatalf("y: %q", m.flash)
 	}
@@ -155,9 +156,9 @@ func TestRunPickerWithoutRexYanks(t *testing.T) {
 func TestRunKeyOnAMessageWithoutCommands(t *testing.T) {
 	t.Parallel()
 	m, _ := runPicker(t, "bo", "nothing to run, only `inline` code")
-	press(m, "e")
-	if m.runPick != nil || m.flash != "no shell commands in this message" {
-		t.Fatalf("e: picker %v, flash %q", m.runPick != nil, m.flash)
+	press(m, " e")
+	if m.runPick != nil || slices.ContainsFunc(m.actions.items, func(it sheetItem) bool { return it.key == "e" }) {
+		t.Fatal("a message without commands offers to run them")
 	}
 	press(m, "esc")
 }
@@ -167,7 +168,7 @@ func TestRunPickerSwallowsMessageKeys(t *testing.T) {
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain-runs", Text: "```bash\nmake\n```"})
 	m := open(t, s, "aviral", 140, 40)
-	press(m, "G", "e", "d", "D", "esc")
+	press(m, "G", " e", "d", "D", "esc")
 	if m.runPick != nil || m.confirmDel != 0 {
 		t.Fatal("keys under the picker reached the message")
 	}
@@ -178,7 +179,7 @@ func TestRunPickerFitsAPhone(t *testing.T) {
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain-runs", Text: agentCommands})
 	m := open(t, s, "aviral", 44, 22, WithCommandRunner(&fakeRunner{}))
-	press(m, "G", "e")
+	press(m, "G", " e")
 	if m.runPick == nil {
 		t.Fatalf("e on a phone: %q", m.flash)
 	}
@@ -192,7 +193,7 @@ func TestRunPickerSaysWhyItRunsHere(t *testing.T) {
 	t.Parallel()
 	runner := &fakeRunner{err: errors.New("dotfiles/x runs on ec2-a; this is laptop, so commands run here")}
 	m, _ := runPicker(t, "aviral/captain-runs", "```bash\nmake\n```", WithCommandRunner(runner))
-	press(m, "e")
+	press(m, " e")
 	here, _ := os.Getwd()
 	if m.runPick == nil || m.runPick.cwd != here {
 		t.Fatalf("the picker should fall back to holotable's directory %q", here)

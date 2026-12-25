@@ -51,30 +51,28 @@ func TestClonesStepsThroughTheSelectedLanesTurns(t *testing.T) {
 	if got := screen(m); !strings.Contains(got, "mohzi/soc2 › S02") || !strings.Contains(got, "turn 3/3") {
 		t.Fatalf("the cloud lane opens on its latest turn:\n%s", got)
 	}
-	press(m, "[", "[")
+	press(m, "h", "h")
 	if got := screen(m); !strings.Contains(got, "turn 1/3") || !strings.Contains(got, "demo turn 1") {
-		t.Fatalf("[ steps back to the first turn:\n%s", got)
+		t.Fatalf("h steps back to the first turn:\n%s", got)
 	}
-	press(m, "]")
+	press(m, "l")
 	if !strings.Contains(screen(m), "turn 2/3") {
-		t.Fatal("] steps forward")
+		t.Fatal("l steps forward")
 	}
 }
 
 var axisRange = regexp.MustCompile(`today  (\d\d:\d\d–\d\d:\d\d)`)
 
-func TestClonesPansZoomsAndRefits(t *testing.T) {
+func TestClonesZoomsAndRefits(t *testing.T) {
 	m, _ := clonesAt(t, 160, 45)
 	span := func() string { return axisRange.FindStringSubmatch(screen(m))[1] }
 	fit := span()
 	press(m, "+")
 	zoomed := span()
-	press(m, "l")
-	panned := span()
-	if zoomed == fit || panned == zoomed {
-		t.Fatalf("zoom and pan move the axis: fit %s, zoomed %s, panned %s", fit, zoomed, panned)
+	if zoomed == fit {
+		t.Fatalf("+ zooms the axis: fit %s, zoomed %s", fit, zoomed)
 	}
-	press(m, "0")
+	press(m, " 0")
 	if span() != fit {
 		t.Fatalf("0 refits: %s, want %s", span(), fit)
 	}
@@ -87,9 +85,9 @@ func TestClonesUnfoldsAndFoldsFinishedLanes(t *testing.T) {
 	if strings.Contains(got, "✓ 10 done") || strings.Count(got, "COM") < 3 {
 		t.Fatalf("enter unfolds the dispatch lanes:\n%s", got)
 	}
-	press(m, "c")
+	press(m, "enter")
 	if !strings.Contains(screen(m), "✓ 10 done") {
-		t.Fatal("c folds them again")
+		t.Fatal("enter folds them again")
 	}
 }
 
@@ -111,19 +109,19 @@ func TestClonesGridOpensADay(t *testing.T) {
 	}
 }
 
-func TestClonesOOpensTheSelectedLanesAgent(t *testing.T) {
+func TestClonesOpensTheSelectedLanesAgent(t *testing.T) {
 	m, agents := clonesAt(t, 160, 45)
-	press(m, "O")
+	press(m, "o")
 	if len(agents.calls) != 0 || !strings.Contains(m.flash, "select a lane") {
 		t.Fatalf("a folded strip opens nothing: %+v %q", agents.calls, m.flash)
 	}
-	press(m, "j", "j", "O")
+	press(m, "j", "j", "o")
 	if len(agents.calls) != 1 || agents.calls[0].target.Author != "aviral/cody" || agents.calls[0].acting != "aviral" || m.flash != "focused" {
 		t.Fatalf("O opens the lane's actor: %+v %q", agents.calls, m.flash)
 	}
 }
 
-func TestClonesOOnADispatchLaneOpensItsThreadNotRex(t *testing.T) {
+func TestClonesOnADispatchLaneOpensItsThreadNotRex(t *testing.T) {
 	pinNow(t, clonesNow)
 	s := tempStore(t)
 	ctx := context.Background()
@@ -139,7 +137,7 @@ func TestClonesOOnADispatchLaneOpensItsThreadNotRex(t *testing.T) {
 	}
 	agents := &fakeAgents{}
 	m := open(t, s, "aviral", 160, 45, WithClones(s.(usage.Store), DemoRates), WithAgents(agents))
-	press(m, "gl", "O")
+	press(m, "gl", "o")
 	if len(agents.calls) != 0 {
 		t.Fatalf("a dispatch lane never asks the ledger for a Rex pane: %+v", agents.calls)
 	}
@@ -150,7 +148,7 @@ func TestClonesOOnADispatchLaneOpensItsThreadNotRex(t *testing.T) {
 		t.Fatalf("the thread shows:\n%s", screen(m))
 	}
 	press(m, "gl")
-	if !strings.Contains(screen(m), "O open its thread") {
+	if !strings.Contains(screen(m), "o open its thread") {
 		t.Fatalf("the thread shows:\n%s", screen(m))
 	}
 }

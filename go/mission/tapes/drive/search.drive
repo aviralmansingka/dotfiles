@@ -21,7 +21,7 @@ wait /Message #general/
 key Enter
 sleep 0.3
 capture search-before
-key C-f
+key /
 wait /⌕/
 type deplo
 wait /#ops captain-demo The deploy log is green.*#ops commander Deploying the café build/
@@ -43,7 +43,7 @@ sleep 0.2
 
 size 50x30
 sleep 0.4
-key q
+key Escape
 sleep 0.3
 click 47 2
 wait /⌕/
@@ -53,5 +53,5 @@ capture search-phone
 
 key Escape
 sleep 0.2
-key q
+key C-c
 wait-exit

@@ -12,9 +12,9 @@ wait /Tracker edits flow back/
 key l
 key Enter
 wait /RUNS ON/
-key E
+key e
 wait /No edits yet/
-key E
+key e
 wait /ask cody/
 type S03 has to say what a revert restores.
 key Enter
@@ -37,7 +37,7 @@ expect /- The revert comment says why/
 expect /\+ The issue body is restored/
 capture edit-thread-proposed
 
-key R
+key a r
 wait /send back edit #1 v1/
 type Keep the comment too.
 key Enter
@@ -49,7 +49,7 @@ run sed -i 's/The issue body is restored\./The issue body is restored and the co
 run mission --as commander propose dotfiles/tracker-sync --edit 1 --file "$JOURNEY_ROOT/brief.md" --title "Say what a revert restores" --note "Both, now."
 wait /▸ edit #1 v2/ 10
 capture edit-thread-revised
-key A
+key a a
 wait /edit #1 v2 accepted/ 10
 wait /✓ accepted edit #1 v2/ 10
 capture edit-thread-accepted
@@ -62,6 +62,6 @@ key Escape
 wait /RUNS ON/
 size 50x44
 sleep 0.5
-key E
+key e
 wait /edit #1 v2/
 capture edit-thread-phone

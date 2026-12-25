@@ -24,7 +24,7 @@ wait /Decisions · 1 waiting/
 expect /★ recommended/
 expect /enter sends 2/
 capture j1-float
-type #
+key Space \#
 type Keep the text fallback.
 wait /❯ 2 # Keep the text fallback\./
 expect /2 = A JSON body/

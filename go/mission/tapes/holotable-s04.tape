@@ -36,33 +36,33 @@ Type "gi"
 Sleep 700ms
 Screenshot tapes/out/holotable-s04-inbox.png
 # Filter to mentions, then navigate to its channel and thread.
-Type "2"
+Type " F2"
 Sleep 500ms
 Enter
 Sleep 900ms
 Screenshot tapes/out/holotable-s04-open.png
-Type "q"
+Escape
 Sleep 300ms
 Type "gi"
 Sleep 500ms
 # Single read, then unread again. The selected entry stays selected.
-Type "m"
+Type " m"
 Sleep 700ms
 Screenshot tapes/out/holotable-s04-single-read.png
-Type "u"
+Type " u"
 Sleep 500ms
 # All reasons; G selects the newest mention; M marks every older entry
 # through that id, including the thread and channel deliveries.
-Type "1"
+Type " F1"
 Sleep 500ms
 Type "G"
 Sleep 300ms
-Type "M"
+Type " M"
 Sleep 700ms
 Screenshot tapes/out/holotable-s04-through-read.png
-Type "U"
+Type " Fu"
 Sleep 700ms
 Screenshot tapes/out/holotable-s04-unread-empty.png
-Type "q"
+Ctrl+C
 Wait+Screen@10s /S04-clean-exit/
 Sleep 500ms

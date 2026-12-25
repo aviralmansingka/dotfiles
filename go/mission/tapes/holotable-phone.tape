@@ -34,7 +34,7 @@ Sleep 1500ms
 Screenshot tapes/out/holotable-phone-channel.png
 Sleep 800ms
 
-Ctrl+F
+Type "/"
 Sleep 600ms
 Type "deplo"
 Sleep 1500ms
@@ -47,7 +47,7 @@ Sleep 800ms
 Escape
 Sleep 800ms
 
-Ctrl+K
+Type "/"
 Sleep 600ms
 Type "Scheduled"
 Sleep 600ms

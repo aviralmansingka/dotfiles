@@ -32,7 +32,7 @@ func drawnStyles(s string) []string {
 func TestPhoneDrawerFrame(t *testing.T) {
 	for _, c := range []struct{ w, h, drawer int }{{40, 20, 34}, {50, 30, 40}} {
 		m := seeded(t, c.w, c.h)
-		press(m, "ctrl+b")
+		press(m, "gc")
 		frame := assertFrame(t, m, c.w, c.h)
 		if m.sidePaneW() != c.drawer || m.drawerShown() != c.drawer {
 			t.Fatalf("%dx%d: drawer %d/%d columns, want %d", c.w, c.h, m.sidePaneW(), m.drawerShown(), c.drawer)
@@ -72,7 +72,7 @@ func TestPhoneDrawerFrame(t *testing.T) {
 		}
 	}
 	m := seeded(t, 50, 30)
-	press(m, "ctrl+b")
+	press(m, "gc")
 	if segs := plain(m)[m.segRowY()]; !strings.Contains(segs, "Channels") || !strings.Contains(segs, "Threads") {
 		t.Fatalf("50 columns cut the segment labels: %q", segs)
 	}
@@ -80,19 +80,19 @@ func TestPhoneDrawerFrame(t *testing.T) {
 
 func TestPhoneDrawerTaps(t *testing.T) {
 	m := seeded(t, 40, 20)
-	press(m, "ctrl+b")
+	press(m, "gc")
 	clickAt(m, 38, 10)
 	if m.focus != PaneMain || m.motion.drawer.pos != 0 || m.view.path != "general" {
 		t.Fatalf("a tap on the scrim: focus %v, drawer %v, view %v", m.focus, m.motion.drawer.pos, m.view)
 	}
 
-	press(m, "ctrl+b")
+	press(m, "gc")
 	x, y := cellOf(t, m, "Inbox")
 	clickAt(m, x, y)
 	if m.view.kind != entryInbox || m.motion.drawer.pos != 0 || m.focus != PaneMain {
 		t.Fatalf("a tap on Inbox: view %v, drawer %v", m.view, m.motion.drawer.pos)
 	}
-	press(m, "ctrl+b")
+	clickOn(t, m, "≡")
 	if m.seg != segInbox {
 		t.Fatalf("the drawer opened over the inbox on segment %d", m.seg)
 	}
@@ -105,14 +105,14 @@ func TestPhoneDrawerTaps(t *testing.T) {
 		t.Fatalf("a tap on Tasks: view %v, drawer %v", m.view, m.motion.drawer.pos)
 	}
 
-	press(m, "ctrl+b")
+	press(m, "gc")
 	_, y = cellOf(t, m, "# bus-store")
 	clickAt(m, m.drawerW()-1, y)
 	if m.view.path != "m/dotfiles/bus-store" || m.motion.drawer.pos != 0 || m.focus != PaneMain {
 		t.Fatalf("a tap at the right edge of a channel row: view %v, drawer %v", m.view, m.motion.drawer.pos)
 	}
 
-	press(m, "ctrl+b")
+	press(m, "gc")
 	clickAt(m, 0, 2)
 	if m.mode != ModeJump || m.jump == nil || !m.jump.profile || m.motion.drawer.pos != 0 {
 		t.Fatalf("a tap on the profile row: mode %v, drawer %v", m.mode, m.motion.drawer.pos)
@@ -121,24 +121,16 @@ func TestPhoneDrawerTaps(t *testing.T) {
 
 func TestPhoneDrawerSegmentKeys(t *testing.T) {
 	m := seeded(t, 50, 30)
-	press(m, "ctrl+b", "l")
+	press(m, "gc", "l")
 	if m.view.kind != entryInbox || m.focus != PaneMain {
 		t.Fatalf("l in the drawer: view %v, focus %v", m.view, m.focus)
 	}
-	press(m, "ctrl+b", "h")
+	press(m, "gc", "h")
 	if m.seg != segChannels || m.focus != PaneSidebar {
 		t.Fatalf("h in the drawer: segment %d, focus %v", m.seg, m.focus)
 	}
-	press(m, "3")
-	if m.view.kind != entryThreads || m.focus != PaneMain {
-		t.Fatalf("3 in the drawer: view %v", m.view)
-	}
-	press(m, "ctrl+b", "4")
-	if m.view.kind != entryTasks {
-		t.Fatalf("4 in the drawer: view %v", m.view)
-	}
-	press(m, "ctrl+b", "1")
-	if m.seg != segChannels || m.focus != PaneSidebar || m.view.kind != entryTasks {
-		t.Fatalf("1 in the drawer: segment %d, focus %v", m.seg, m.focus)
+	press(m, "l")
+	if m.view.kind != entryInbox || m.focus != PaneMain {
+		t.Fatalf("l in the drawer: view %v", m.view)
 	}
 }

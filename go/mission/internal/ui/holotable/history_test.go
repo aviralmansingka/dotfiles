@@ -17,7 +17,7 @@ func TestCtrlOWalksBack(t *testing.T) {
 	if m.view.kind != entryInbox || len(m.history) != 1 || m.history[0].view.kind != entryTasks {
 		t.Fatalf("gi did not record the tasks view: %+v", m.history)
 	}
-	press(m, "ctrl+o")
+	press(m, "go")
 	if m.view.kind != entryTasks || len(m.history) != 0 {
 		t.Fatalf("ctrl+o did not go back to tasks: %s, %d", m.Location(), len(m.history))
 	}
@@ -38,7 +38,7 @@ func TestCtrlOWalksBack(t *testing.T) {
 	press(m, "gt")
 	selectTask(t, m, "dotfiles/bus-store/S03")
 	press(m, "enter") // the card
-	press(m, "o")     // the step's thread
+	press(m, " o")    // the step's thread
 	if m.view.kind != entryChannel || m.view.path != "m/dotfiles/bus-store" || !m.threadOpen {
 		t.Fatalf("o did not open the step's thread: %s", m.Location())
 	}
@@ -61,26 +61,22 @@ func TestCtrlOWalksBack(t *testing.T) {
 		}},
 	}
 	for _, s := range steps {
-		press(m, "ctrl+o")
+		press(m, "go")
 		if !s.check() {
 			t.Fatalf("ctrl+o to %s: at %s (thread %v, card %q, focus %s)\n%s", s.what, m.Location(), m.threadOpen, m.detail.id, m.focus, strings.Join(plain(m), "\n"))
 		}
 	}
 	// Going back does not record: there is no forward.
 	n := len(m.history)
-	press(m, "ctrl+o")
+	press(m, "go")
 	if len(m.history) > n {
 		t.Fatal("going back recorded a place")
 	}
 	for range 10 {
-		press(m, "ctrl+o")
+		press(m, "go")
 	}
 	if !strings.Contains(strings.Join(plain(m), "\n"), "no earlier place") {
 		t.Fatal("an empty history says nothing")
-	}
-	// The help lists ctrl+o and says why there is no forward key.
-	if b := binding(actHistoryBack); b.Help().Key != "ctrl+o" || !strings.Contains(b.Help().Desc, "ctrl+i is tab") {
-		t.Fatalf("keymap: %+v", b.Help())
 	}
 }
 
@@ -99,7 +95,7 @@ func TestCtrlORestoresScroll(t *testing.T) {
 	}
 	// The selected root comes back to the same screen row, though the New
 	// divider above it is gone now that #ops is read.
-	press(m, "gi", "ctrl+o")
+	press(m, "gi", "go")
 	if m.view.path != "ops" || m.mainCur != cur || m.mainSelAt != at {
 		t.Fatalf("back in #ops at %d, %d rows down, want %d, %d rows down", m.mainCur, m.mainSelAt, cur, at)
 	}
@@ -121,7 +117,7 @@ func TestCtrlOKeepsTheReadingRules(t *testing.T) {
 	if len(m.history) != 1 || m.history[0].engaged {
 		t.Fatalf("the preview was not recorded as a preview: %+v", m.history)
 	}
-	press(m, "ctrl+o")
+	press(m, "go")
 	if m.view.path != "general" || m.engaged || m.focus != PaneSidebar {
 		t.Fatalf("back to the preview: %s engaged %v focus %s", m.Location(), m.engaged, m.focus)
 	}
@@ -142,7 +138,7 @@ func TestCtrlOKeepsTheReadingRules(t *testing.T) {
 	if len(m.history) != 1 || m.history[0].view.path != "general" || !m.history[0].engaged {
 		t.Fatalf("hovers recorded %d places: %+v", len(m.history), m.history)
 	}
-	press(m, "ctrl+o")
+	press(m, "go")
 	if m.view.path != "general" || !m.engaged {
 		t.Fatalf("back to #general: %s engaged %v", m.Location(), m.engaged)
 	}

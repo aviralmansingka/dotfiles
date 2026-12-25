@@ -23,7 +23,7 @@ func searchFixture(t *testing.T, w, h int) (*Model, bus.Message, bus.Message) {
 func TestSearchSheetJumpsToTheMessageInItsThread(t *testing.T) {
 	t.Parallel()
 	m, root, reply := searchFixture(t, 120, 35)
-	press(m, "ctrl+f")
+	press(m, "/")
 	if m.mode != ModeJump || m.jump == nil || !m.jump.search || !strings.Contains(m.filter.Placeholder, "in:#channel") {
 		t.Fatalf("ctrl+f opened %v %+v", m.mode, m.jump)
 	}
@@ -45,20 +45,20 @@ func TestSearchSheetJumpsToTheMessageInItsThread(t *testing.T) {
 		t.Fatalf("enter went to %s, thread %d, selected %d", m.Location(), m.threadID, m.thread[m.threadCur].ID)
 	}
 
-	press(m, "ctrl+f", "cafe", "enter")
+	press(m, "/", "cafe", "enter")
 	if m.thread[m.threadCur].ID != root.ID {
 		t.Fatalf("a hit in the open channel selected %d", m.thread[m.threadCur].ID)
 	}
-	press(m, "ctrl+f", "nothing-like-it")
-	if rows := m.jumpRows(); len(rows) != 1 || !strings.Contains(rows[0], "no messages match") {
+	press(m, "/", "nothing-like-it")
+	if rows := m.jumpRows(); len(rows) != 1 || !strings.Contains(rows[0], "nothing matches") {
 		t.Fatalf("no-match rows = %q", rows)
 	}
 	press(m, "esc", "esc")
 	press(m, "/", "tonight", "enter")
-	if m.mode != ModeJump || !m.jump.search || len(m.jump.shown) != 1 || m.jump.shown[0].msg.ID != root.ID {
-		t.Fatalf("/ words did not search: %v %+v", m.mode, m.jump)
+	if m.mode != ModeNormal || m.threadID != root.ID {
+		t.Fatalf("/ words did not find the message: %v %d", m.mode, m.threadID)
 	}
-	press(m, "esc")
+	press(m, "/", "tonight", "esc")
 	if m.mode != ModeNormal || m.jump != nil || len(m.msgChips) != 0 {
 		t.Fatal("esc did not close the search")
 	}
@@ -92,7 +92,7 @@ func TestSearchJumpHighlightsTheMatchUntilTheSelectionMoves(t *testing.T) {
 		m, root, _ := searchFixture(t, size[0], size[1])
 		mark := lg.NewStyle().Foreground(m.pal.pillText).Background(m.pal.accent).Bold(true)
 		marked := func(word string) bool { return strings.Contains(m.Render(), mark.Render(word)) }
-		press(m, "ctrl+f", "deplo", "enter")
+		press(m, "/", "deplo", "enter")
 		if !m.threadOpen || !marked("deploy") || marked("Deploying") {
 			t.Fatalf("%v: the jumped-to reply does not mark deploy:\n%s", size, frameText(m))
 		}
@@ -105,7 +105,7 @@ func TestSearchJumpHighlightsTheMatchUntilTheSelectionMoves(t *testing.T) {
 			t.Fatalf("%v: the mark came back with the selection", size)
 		}
 
-		press(m, "ctrl+f", "cafe", "enter")
+		press(m, "/", "cafe", "enter")
 		if m.thread[m.threadCur].ID != root.ID || !marked("café") {
 			t.Fatalf("%v: the jumped-to root does not mark café:\n%s", size, frameText(m))
 		}

@@ -34,7 +34,7 @@ func TestLongPressActionSheet(t *testing.T) {
 		frame := assertFrame(t, m, w, h)
 		bw := min(actionsMaxW, w-4)
 		bx := (w - bw) / 2
-		items := []string{"Reply", "React", "Open thread", "Label", "Copy id", "Edit", "Delete", "Watch thread", "Mark read · unavailable"}
+		items := []string{"r Reply", "+ React", "t Open thread", "R Quote reply", "E Edit", "D Delete", "L Label…", "y Copy…", "Z Show raw text", "f Watch thread"}
 		per := 1
 		if h >= tallTouchHeight {
 			per = 2
@@ -42,7 +42,7 @@ func TestLongPressActionSheet(t *testing.T) {
 		top := rowWith(t, frame, "╭─ Message ")
 		for i, it := range items {
 			row := []rune(frame[top+1+i*per])
-			got := strings.TrimSpace(string(row[bx+1 : bx+bw-1]))
+			got := strings.Join(strings.Fields(string(row[bx+1:bx+bw-1])), " ")
 			if got != it || row[bx] != '│' || row[bx+bw-1] != '│' {
 				t.Fatalf("%v: sheet row %d is %q, want %q in a box %d wide at %d:\n%s", size, i, string(row), it, bw, bx, strings.Join(frame, "\n"))
 			}
@@ -55,7 +55,7 @@ func TestLongPressActionSheet(t *testing.T) {
 		if m.actions != nil || !m.threadOpen {
 			t.Fatalf("%v: Open thread: sheet %v, thread %v", size, m.actions != nil, m.threadOpen)
 		}
-		press(m, "q")
+		press(m, "esc")
 	}
 }
 
@@ -79,8 +79,9 @@ func TestActionSheetClosesAndCopies(t *testing.T) {
 		t.Fatal("esc did not close the sheet")
 	}
 	touch(t, m, longPressSteps(x, y)...)
-	cx, cy := cellOf(t, m, "Copy id")
+	cx, cy := cellOf(t, m, "Copy…")
 	touch(t, m, tapSteps(cx+12, cy)...)
+	touch(t, m, tapSteps(cellOf(t, m, "Message id"))...)
 	if m.actions != nil || !strings.HasPrefix(m.flash, "yanked ") {
 		t.Fatalf("Copy id: sheet %v, flash %q", m.actions != nil, m.flash)
 	}
@@ -130,7 +131,7 @@ func TestPhoneActionBar(t *testing.T) {
 		if rowWith(t, frame, "React") != at {
 			t.Fatalf("%dx%d: the thread's bar moved:\n%s", c.w, c.h, strings.Join(frame, "\n"))
 		}
-		press(m, "q")
+		press(m, "esc")
 		touch(t, m, tapSteps(c.w*3/8, at)...)
 		if frame := strings.Join(plain(m), "\n"); m.actions == nil || m.threadOpen || !strings.Contains(frame, "tada") {
 			t.Fatalf("%dx%d: React opened no emoji sheet:\n%s", c.w, c.h, frame)

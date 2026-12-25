@@ -115,25 +115,13 @@ func TestTreeFoldingPersistsPerActor(t *testing.T) {
 	if row, _ := sideLine(m, "dotfiles"); !strings.Contains(row, "▸ dotfiles") {
 		t.Fatalf("folded section row %q: want ▸", row)
 	}
-	press(m, "z", "a")
+	press(m, "enter")
 	if _, ok := sideLine(m, "# beta"); !ok {
-		t.Fatalf("za did not unfold dotfiles:\n%s", strings.Join(sidebarRows(m), "\n"))
+		t.Fatalf("enter did not unfold dotfiles:\n%s", strings.Join(sidebarRows(m), "\n"))
 	}
-	press(m, "j")
-	if m.side[m.sideCur].label != "# alpha" {
-		t.Fatalf("cursor on %q, want # alpha", m.side[m.sideCur].label)
-	}
-	// za on a channel folds its section and moves the cursor to the header;
-	// the open channel stays listed.
-	press(m, "za")
-	if m.side[m.sideCur].label != "dotfiles" || !m.side[m.sideCur].folded {
-		t.Fatalf("za on a channel: cursor on %q", m.side[m.sideCur].label)
-	}
+	press(m, "enter")
 	if _, ok := sideLine(m, "# beta"); ok {
-		t.Fatal("za did not fold dotfiles")
-	}
-	if _, ok := sideLine(m, "# alpha"); !ok {
-		t.Fatal("folding hid the open channel")
+		t.Fatal("enter did not fold dotfiles")
 	}
 	if _, ok := sideLine(m, "# one"); !ok {
 		t.Fatal("folding dotfiles hid another repo's section")
@@ -239,20 +227,20 @@ func TestUnreadCountsAndReadingToTheBottom(t *testing.T) {
 	}
 	_ = ctx
 
-	// [ and ] walk the channels with unread, wrapping, and skip read ones.
-	press(m, "q", "]")
+	// ] walks the channels with unread, wrapping, and skips read ones.
+	press(m, "esc", "]")
 	if m.Location() != "#zeta" {
 		t.Fatalf("] from ops opened %s", m.Location())
 	}
-	press(m, "[")
+	press(m, "]")
 	if m.Location() != "#zeta" || !strings.Contains(statusRow(m), "no other channel has unread") {
-		t.Fatalf("[ with zeta read: at %s, status %q", m.Location(), statusRow(m))
+		t.Fatalf("] with zeta read: at %s, status %q", m.Location(), statusRow(m))
 	}
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain", Text: "ping"})
 	drain(m, func() tea.Msg { return liveMsg{head: 1 << 40} }) // what the live follow delivers
-	press(m, "[")
+	press(m, "]")
 	if m.Location() != "#general" {
-		t.Fatalf("[ opened %s, want #general", m.Location())
+		t.Fatalf("] opened %s, want #general", m.Location())
 	}
 }
 
@@ -549,7 +537,7 @@ func TestThreadGroupingAndThreadPane(t *testing.T) {
 
 	// enter on a reply (here in the Inbox) opens its thread with it selected.
 	selectSide(t, m, "Inbox")
-	press(m, "enter", "3", "G")
+	press(m, "enter", " F3", "G")
 	for m.items[m.mainCur].msg.Re == 0 && m.mainCur > 0 {
 		press(m, "k")
 	}
@@ -667,7 +655,7 @@ func TestLivePostFromAnotherProcess(t *testing.T) {
 
 	// Open #general (startup only previews it), then select the kickoff
 	// thread and open it; note the selection and scroll.
-	for _, k := range []string{"enter", "g", "g", "t"} {
+	for _, k := range []string{"enter", "g", "g", "enter"} {
 		rt.send(keyMsgs(k)[0])
 	}
 	var selected, root int64

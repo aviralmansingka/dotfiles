@@ -44,10 +44,10 @@ type decisionFloat struct {
 	loaded       bool
 	err          error
 	want         int64
+	wantHandle   string
 	cur          int
 	opt          int
 	tab          decisionTab
-	railFocus    bool
 	showAnswered bool
 	typing       bool
 	prompt       textarea.Model
@@ -90,6 +90,12 @@ func (m *Model) openDecisions() tea.Cmd {
 	p.SetHeight(1)
 	m.decisions = &decisionFloat{want: want, prompt: p, context: map[int64][]bus.Message{}, idem: newIdem()}
 	return m.loadDecisions()
+}
+
+func (m *Model) openMissionDecisions(handle string) tea.Cmd {
+	cmd := m.openDecisions()
+	m.decisions.wantHandle = handle
+	return cmd
 }
 
 func (m *Model) loadDecisions() tea.Cmd {
@@ -179,6 +185,15 @@ func (m *Model) applyDecisions(v decisionsMsg) tea.Cmd {
 				f.showAnswered = true
 			}
 		}
+	}
+	if handle := f.wantHandle; handle != "" {
+		f.wantHandle = ""
+		i := slices.IndexFunc(f.items, func(d decisionItem) bool { return d.handle == handle && d.pending() })
+		if i < 0 {
+			m.decisions, m.flash = nil, "nothing in "+handle+" waits on you"
+			return nil
+		}
+		keep = f.items[i].q.ID
 	}
 	vis := f.visible()
 	f.cur = 0
@@ -425,9 +440,6 @@ func (m *Model) decisionKey(msg tea.KeyPressMsg) tea.Cmd {
 			return m.sendDecision()
 		case "esc":
 			f.focusPrompt(false)
-			if have && len(d.opts) == 0 {
-				m.decisions = nil
-			}
 			return nil
 		}
 		var cmd tea.Cmd
@@ -437,97 +449,70 @@ func (m *Model) decisionKey(msg tea.KeyPressMsg) tea.Cmd {
 		return cmd
 	}
 	f.note = ""
-	switch k {
-	case "esc", "q":
-		m.decisions = nil
-		return nil
-	case "[":
-		f.tab = (f.tab + 2) % 3
-		return nil
-	case "]":
-		f.tab = (f.tab + 1) % 3
-		return nil
-	case "A":
-		f.showAnswered = !f.showAnswered
-		keep := d.q.ID
-		f.cur = 0
-		for i, x := range f.visible() {
-			if x.q.ID == keep {
-				f.cur = i
-			}
-		}
-		return m.selectDecision()
-	case "h", "left":
-		if m.drawer() {
-			return m.moveDecision(-1)
-		}
-		f.railFocus = true
-		return nil
-	case "l", "right":
-		if m.drawer() {
-			return m.moveDecision(1)
-		}
-		f.railFocus = false
-		return nil
-	case "tab":
-		f.railFocus = !f.railFocus
-		return nil
+	n := 0
+	if have && d.pending() {
+		n = len(d.opts)
 	}
-	if f.railFocus {
-		switch k {
-		case "j", "down":
-			return m.moveDecision(1)
-		case "k", "up":
-			return m.moveDecision(-1)
-		case "enter":
-			f.railFocus = false
-		case "o":
-			return m.jumpToDecision(d, have)
-		}
-		return nil
-	}
-	if !have {
-		return nil
-	}
-	if !d.pending() {
-		switch k {
-		case "j", "down":
-			return m.moveDecision(1)
-		case "k", "up":
-			return m.moveDecision(-1)
-		case "o", "enter":
-			return m.jumpToDecision(d, have)
-		}
-		return nil
-	}
-	n := len(d.opts)
 	switch {
+	case k == "esc":
+		m.decisions = nil
+	case k == "space":
+		return m.choose("Decisions", m.decisionMenu(d, have)...)
+	case k == "h" || k == "left":
+		return m.moveDecision(-1)
+	case k == "l" || k == "right":
+		return m.moveDecision(1)
 	case k == "j" || k == "down":
 		f.opt = min(f.opt+1, max(0, n-1))
 	case k == "k" || k == "up":
 		f.opt = max(f.opt-1, 0)
+	case !have || !d.pending():
 	case len(k) == 1 && k[0] >= '1' && k[0] <= '9' && int(k[0]-'0') <= n:
 		f.toggle(d, int(k[0]-'0'))
-	case k == "space" && n > 0:
-		f.toggle(d, f.opt+1)
 	case k == "enter":
 		return m.sendDecision()
-	case k == "#":
-		v := strings.TrimRight(f.prompt.Value(), " ")
-		if !strings.Contains(v, "#") {
-			if v == "" && !d.multi && n > 0 {
-				v = strconv.Itoa(f.opt + 1)
-			}
-			f.prompt.SetValue(strings.TrimSpace(v + " # "))
-			f.prompt.InsertString(" ")
-		}
+	case k == "i":
 		f.focusPrompt(true)
-	case k == "i" || k == "o":
-		f.focusPrompt(true)
-	case k == "O":
-		return m.jumpToDecision(d, have)
 	}
 	return nil
+}
+
+func (m *Model) decisionMenu(d decisionItem, have bool) []sheetItem {
+	f := m.decisions
+	tab := func(t decisionTab) func() tea.Cmd { return run(func() { f.tab = t }) }
+	answered := "Show answered"
+	if f.showAnswered {
+		answered = "Hide answered"
+	}
+	var items []sheetItem
+	if have && d.pending() {
+		items = append(items, sheetItem{"#", "Add a note…", run(func() { f.startNote(d) })})
+	}
+	if have {
+		items = append(items, sheetItem{"o", "Open in its thread", func() tea.Cmd { return m.jumpToDecision(d, true) }},
+			sheetItem{"q", "Question", tab(tabQuestion)}, sheetItem{"c", "Context", tab(tabContext)}, sheetItem{"H", "History", tab(tabHistory)})
+	}
+	return append(items, sheetItem{"A", answered, m.toggleAnswered})
+}
+
+func (f *decisionFloat) startNote(d decisionItem) {
+	v := strings.TrimRight(f.prompt.Value(), " ")
+	if !strings.Contains(v, "#") {
+		if v == "" && !d.multi && len(d.opts) > 0 {
+			v = strconv.Itoa(f.opt + 1)
+		}
+		f.prompt.SetValue(strings.TrimSpace(v + " # "))
+		f.prompt.InsertString(" ")
+	}
+	f.focusPrompt(true)
+}
+
+func (m *Model) toggleAnswered() tea.Cmd {
+	f := m.decisions
+	d, _ := f.current()
+	f.showAnswered = !f.showAnswered
+	f.cur = max(0, slices.IndexFunc(f.visible(), func(x decisionItem) bool { return x.q.ID == d.q.ID }))
+	return m.selectDecision()
 }
 
 func (f *decisionFloat) toggle(d decisionItem, n int) {
@@ -700,14 +685,14 @@ func (m *Model) decisionRail(w int) []string {
 		}
 		row := left + fit(m.pal.fg(m.pal.text).Render(oneLine(d.question)), max(1, w-lg.Width(left)-6)) + " " + muted.Render(at)
 		if i == f.cur {
-			row = m.selected(row, w, f.railFocus)
+			row = m.selected(row, w, false)
 		}
 		rows = append(rows, row)
 	}
 	if n := len(f.items) - f.waiting(); n > 0 && !f.showAnswered {
-		rows = append(rows, "", m.pal.fg(m.pal.grey2).Render("▸ ")+muted.Render(fmt.Sprintf("answered · %d · ", n))+m.pal.fg(m.pal.insert).Render("A")+muted.Render(" show"))
+		rows = append(rows, "", m.pal.fg(m.pal.grey2).Render("▸ ")+muted.Render(fmt.Sprintf("answered · %d · ", n))+m.pal.fg(m.pal.insert).Render("space A")+muted.Render(" show"))
 	} else if f.showAnswered {
-		rows = append(rows, "", m.pal.fg(m.pal.grey2).Render("▾ ")+muted.Render("answered shown · ")+m.pal.fg(m.pal.insert).Render("A")+muted.Render(" hide"))
+		rows = append(rows, "", m.pal.fg(m.pal.grey2).Render("▾ ")+muted.Render("answered shown · ")+m.pal.fg(m.pal.insert).Render("space A")+muted.Render(" hide"))
 	}
 	return rows
 }
@@ -804,7 +789,7 @@ func (m *Model) decisionQuestion(d decisionItem, w int) []string {
 			mark = map[bool]string{true: "[x]", false: "(•)"}[d.multi]
 			markInk = m.pal.fg(m.pal.accent)
 		}
-		focus := d.pending() && i == f.opt && !f.railFocus
+		focus := d.pending() && i == f.opt
 		cur := "  "
 		if focus {
 			cur = m.pal.fg(m.pal.insert).Render("▸ ")
@@ -976,11 +961,11 @@ func (m *Model) decisionPrompt(d decisionItem, w int) []string {
 				hint = muted.Render("your own answer, not an option")
 			}
 		} else if len(d.opts) == 0 {
-			hint = muted.Render("prose · alt+enter new line · # starts a note")
+			hint = muted.Render("prose · alt+enter new line · space # adds a note")
 		} else if d.multi {
-			hint = muted.Render(fmt.Sprintf("pick any of 1-%d · # starts a note", len(d.opts)))
+			hint = muted.Render(fmt.Sprintf("pick any of 1-%d · space # adds a note", len(d.opts)))
 		} else {
-			hint = muted.Render(fmt.Sprintf("enter sends %d · # starts a note", f.opt+1))
+			hint = muted.Render(fmt.Sprintf("enter sends %d · space # adds a note", f.opt+1))
 		}
 	}
 	return append(rows, "  "+ansi.Truncate(hint, w-2, "…"))
@@ -989,19 +974,16 @@ func (m *Model) decisionPrompt(d decisionItem, w int) []string {
 func (m *Model) decisionKeys() string {
 	f := m.decisions
 	d, ok := f.current()
-	pairs := []string{"j/k", "move", "o", "open in thread", "A", "answered", "[ ]", "tabs", "esc", "close"}
+	pairs := []string{"h l", "decision", "space", "more", "esc", "close"}
 	switch {
 	case f.typing:
-		pairs = []string{"enter", "send", "alt+enter", "new line", "esc", "back to the options"}
-	case f.railFocus:
-		pairs = []string{"j/k", "decision", "l", "answer it", "A", "answered", "[ ]", "tabs", "esc", "close"}
+		pairs = []string{"enter", "send", "alt+enter", "new line", "esc", "stop writing"}
 	case ok && d.pending() && len(d.opts) > 0:
-		n := fmt.Sprintf("1-%d", len(d.opts))
 		pick := "pick"
 		if d.multi {
 			pick = "toggle"
 		}
-		pairs = []string{"j/k", "option", n, pick, "#", "note", "i", "own words", "enter", "send", "h", "rail", "[ ]", "tabs", "esc", "close"}
+		pairs = append([]string{fmt.Sprintf("1-%d", len(d.opts)), pick, "i", "own words", "enter", "send"}, pairs...)
 	}
 	var parts []string
 	for i := 0; i+1 < len(pairs); i += 2 {
@@ -1039,7 +1021,7 @@ func (m *Model) decisionDrawer() string {
 	} else {
 		body = append(body, m.decisionRight(inner, h-5)...)
 	}
-	pairs := []string{"h/l", "next", "1-9", "pick", "enter", "send", "[ ]", "tabs", "esc", "close"}
+	pairs := []string{"1-9", "pick", "enter", "send", "h l", "next", "space", "more", "esc", "close"}
 	if f.typing {
 		pairs = []string{"enter", "send", "esc", "options"}
 	}

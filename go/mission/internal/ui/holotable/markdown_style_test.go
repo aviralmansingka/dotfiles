@@ -200,24 +200,25 @@ func TestRawTextFoldAndYank(t *testing.T) {
 	if main := mainColumn(m); strings.Contains(main, "**bold**") || !strings.Contains(main, "▾ collapse") {
 		t.Fatalf("not rendered and open while selected:\n%s", main)
 	}
-	press(m, "z", "a")
+	press(m, " z")
 	if main := mainColumn(m); !strings.Contains(main, "more lines") || strings.Contains(main, "three") {
-		t.Fatalf("za did not fold it:\n%s", main)
+		t.Fatalf("space z did not fold it:\n%s", main)
 	}
-	press(m, "z", "a")
+	press(m, " z")
 	if main := mainColumn(m); !strings.Contains(main, "three") {
-		t.Fatalf("za did not unfold it:\n%s", main)
+		t.Fatalf("space z did not unfold it:\n%s", main)
 	}
-	press(m, "z", "r")
+	press(m, " Z")
 	_ = assertFrame(t, m, 120, 40)
 	if main := mainColumn(m); !strings.Contains(main, "**bold** and `code`") || !strings.Contains(main, "|---|---|") || !strings.Contains(main, "# Title") {
-		t.Fatalf("zr does not show the raw text:\n%s", main)
+		t.Fatalf("space Z does not show the raw text:\n%s", main)
 	}
-	press(m, "z", "r")
+	press(m, " Z")
 	if main := mainColumn(m); strings.Contains(main, "**bold**") {
-		t.Fatalf("zr again does not render it:\n%s", main)
+		t.Fatalf("space Z again does not render it:\n%s", main)
 	}
-	if got, want := collectRaw(m, m.key(keyMsgs("Y")[0])), ansi.SetSystemClipboard(text); got != want {
+	press(m, " y")
+	if got, want := typed(m, "t"), ansi.SetSystemClipboard(text); got != want {
 		t.Fatalf("Y yanked %q, want %q", got, want)
 	}
 }

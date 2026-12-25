@@ -24,7 +24,7 @@ func TestLabelKeyTogglesALabelPill(t *testing.T) {
 		}
 		return fmt.Sprint(got[0].Labels)
 	}
-	press(m, "L")
+	press(m, " L")
 	if m.mode != ModeLabel || !strings.Contains(strings.Join(plain(m), "\n"), "label toggle a label on message") {
 		t.Fatalf("L: mode %v:\n%s", m.mode, strings.Join(plain(m), "\n"))
 	}
@@ -36,16 +36,16 @@ func TestLabelKeyTogglesALabelPill(t *testing.T) {
 	if !strings.Contains(frame, "ready for review  ▐kind=ask▌ ▐blocked▌") {
 		t.Fatalf("no blocked pill:\n%s", frame)
 	}
-	press(m, "L", "kind=decision", "enter")
-	press(m, "L", "blocked", "enter")
+	press(m, " L", "kind=decision", "enter")
+	press(m, " L", "blocked", "enter")
 	if labels() != "map[kind:decision]" {
 		t.Fatalf("labels after toggling = %s", labels())
 	}
-	press(m, "L", "two words", "enter")
+	press(m, " L", "two words", "enter")
 	if labels() != "map[kind:decision]" || !strings.Contains(m.flash, "label key") {
 		t.Fatalf("a bad label: %s, flash %q", labels(), m.flash)
 	}
-	press(m, "L", "done", "esc")
+	press(m, " L", "done", "esc")
 	if m.mode != ModeNormal || labels() != "map[kind:decision]" {
 		t.Fatalf("esc labeled: %s", labels())
 	}
@@ -55,9 +55,9 @@ func TestActionSheetLabels(t *testing.T) {
 	s := tempStore(t)
 	post(t, s, bus.PostInput{Channel: "general", Author: "bo", Text: "ready for review"})
 	m := open(t, s, "ana", 40, 20)
-	m.openActions()
+	m.openMenu()
 	for _, it := range m.actions.items {
-		if it.label == "Label" {
+		if it.label == "Label…" {
 			drain(m, it.act())
 		}
 	}

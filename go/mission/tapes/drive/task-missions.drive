@@ -14,36 +14,35 @@ expect /channel +age/
 expect /#harness-smoke/
 capture task-missions-open
 
-key 6
+key l l l l l
 wait /S01 Pi writes a greeting/
 expect /channel +age/
 expect /S01 Probe each harness[^#]*claude, codex and pi[^#]*#harness-smoke /
 expect /S01 Pi writes a greeting +greeting\.txt says[^#]*#pi-writes-a-greeting-[a-z-]*… /
 capture task-missions-completed
 
-key 7
+key l
 wait /S01 Reproduce the flake/
 expect /S01 Reproduce the flake +TestLease passed 200 runs[^#]*#flaky-check /
 capture task-missions-failed
 
-key 8
+key l
 wait /S02 Pi reads the greetin/
 expect /S02 Pi reads the greetin[^#]*superseded by harness-smoke +#pi-writes-a-greeting-[a-z-]*… /
 capture task-missions-canceled
 
-key 9
+key l
 wait /S04 Report what broke/
 expect /#flaky-check .*#harness-smoke .*#pi-writes-a-greeting-[a-z-]*… /
 capture task-missions-all
 
 size 160x45
-key 6
+key h h h
 wait /S01 Pi writes a greeting +greeting\.txt says hello from pi +#pi-writes-a-greeting-[a-z-]+… /
 expect /S01 Probe each harness binary +claude, codex and pi answer --help +#harness-smoke /
 capture task-missions-completed-160
 
 size 50x30
-key 6
 wait /S01 Pi writes a greeting/
 expect /state +task +age/
 expect-not /channel|#harness-smoke|#pi-writes/

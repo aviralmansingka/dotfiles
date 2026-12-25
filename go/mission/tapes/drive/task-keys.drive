@@ -18,23 +18,23 @@ wait /◉ Tasks/
 key g t
 wait /S01 Write the note/
 key Enter
-wait /c claim/
+wait /space c claim/
 expect-not /cancel the mission|assign|pool/
 capture task-keys-ready
 
-key c
+key Space c
 wait /S01 claimed/
 wait /claimed · by .*[0-9:]+ left/
-wait /n +renew the lease/
+wait /space n +renew the lease/
 capture task-keys-claimed
-key n
+key Space n
 wait /S01 lease renewed/
 
-key b
+key Space b
 wait /block for a person/
 key Enter
 wait /it needs a note; nothing was run/
-key b
+key Space b
 type Which port should it use?
 wait /Which port should it use/
 capture task-keys-block-note
@@ -42,37 +42,38 @@ key Enter
 wait /S01 blocked/
 wait /held +.needs_input. Which port/
 capture task-keys-blocked
-key u
+key a
 type Use 8080
 key Enter
 wait /S01 unblocked/
 
-key r
+key Space r
 type Handing it back
 key Enter
 wait /S01 released/
-wait /c claim/
-key X
-wait /may not cancel the mission; only the general may/
+wait /space c claim/
+key Space
+wait /Claim/
+expect-not /Cancel the mission/
 capture task-keys-forbidden
 key c
 wait /S01 claimed/
 run mission complete sandbox/task-keys S01 --brief "$MISSION_STATE/../result.md" --as trooper-task-keys-1 >/dev/null
 wait /held +.review. C01: Does the note/
 
-key C-a
+key g a
 wait /aviral.captain-task-keys/
 key Enter
 wait /acting as aviral/
 key g t
 wait /◫ blocked/
 key Enter
-wait /u accept C01/
+wait /a accept C01/
 expect /R +send C01 back/
 expect /X +cancel the mission/
 expect-not /release the claim|renew the lease/
 capture task-keys-review
-key R
+key Space R
 wait /send C01 back/
 type Say why it matters
 key Enter
@@ -80,19 +81,19 @@ wait /S01 started over/
 wait /task reopened.*released by.*trooper-task-keys-3/ 10
 capture task-keys-sent-back
 run mission claim sandbox/task-keys S01 --agent trooper-task-keys-2 --as trooper-task-keys-2 >/dev/null && mission complete sandbox/task-keys S01 --brief "$MISSION_STATE/../result.md" --as trooper-task-keys-2 >/dev/null
-wait /u accept C01/ 10
-key u
+wait /a accept C01/ 10
+key a
 wait /accept C01 ·/
 type Reads well
 key Enter
 wait /C01 accepted/
 wait /unblocked by aviral/
-key q
+key Escape
 wait /○ ready +S02/
 sleep 0.3
 key Enter
 wait /X +cancel the mission/
-key X
+key Space X
 wait /cancel the mission ·/
 type No longer needed
 capture task-keys-cancel-note
@@ -101,21 +102,21 @@ wait /sandbox.task-keys canceled/
 sleep 0.3
 wait /R reopen the mission/
 capture task-keys-canceled
-key R
+key Space R
 wait /reopen the mission ·/
 key Enter
 wait /sandbox.task-keys reopened/ 10
 capture task-keys-reopened
 run mission stop sandbox/task-keys --note "Pausing" >/dev/null
-wait /u resume the crew/ 10
+wait /a resume the crew/ 10
 capture task-keys-stopped
-key u
+key a
 wait /sandbox.task-keys resumed/ 10
 wait /○ ready/
 
 size 50x30
 wait /‹ task/
-key X
+key Space X
 wait /cancel the mission ·/
 type Superseded
 wait /Superseded/

@@ -87,7 +87,7 @@ func TestScheduledListCancelsEditsAndRetimes(t *testing.T) {
 	if row := plain(m)[rowWith(t, plain(m), "⏲ Scheduled")]; !strings.Contains(row, "2") {
 		t.Fatalf("sidebar row %q", row)
 	}
-	press(m, "ctrl+k", "Scheduled", "enter")
+	press(m, "/", "Scheduled", "enter")
 	frame := frameText(m)
 	if m.view.kind != entryScheduled || !strings.Contains(frame, "first") || !strings.Contains(frame, "15:05") ||
 		!strings.Contains(frame, "16:05") || !strings.Contains(frame, "⏲ s1") || strings.Contains(frame, "not mine") {
@@ -97,22 +97,22 @@ func TestScheduledListCancelsEditsAndRetimes(t *testing.T) {
 	if m.mode != ModeNormal || m.threadOpen {
 		t.Fatalf("a message key acted on a schedule: mode %v, thread %v", m.mode, m.threadOpen)
 	}
-	press(m, "e", " today", "enter")
+	press(m, " e", " today", "enter")
 	if p := pending(t, s); p["first today"].NextAt == nil || !p["first today"].NextAt.Equal(schedNow.Add(time.Hour)) || len(p) != 2 {
 		t.Fatalf("edit: %+v", p)
 	}
-	press(m, "t", "tomorrow 9:00", "enter")
+	press(m, " t", "tomorrow 9:00", "enter")
 	if p := pending(t, s); !p["first today"].NextAt.Equal(time.Date(2026, 12, 17, 9, 0, 0, 0, time.Local)) {
 		t.Fatalf("retime: %+v", p["first today"])
 	}
 	if f := frameText(m); strings.Index(f, "second") > strings.Index(f, "first today") {
 		t.Fatalf("not in due order:\n%s", f)
 	}
-	press(m, "x")
+	press(m, " x")
 	if p := pending(t, s); len(p) != 1 || p["second"].ID != 0 {
 		t.Fatalf("x did not cancel the selected one: %+v", p)
 	}
-	press(m, "x")
+	press(m, " x")
 	if f := frameText(m); len(pending(t, s)) != 0 || !strings.Contains(f, "Nothing scheduled") {
 		t.Fatalf("after cancelling all:\n%s", f)
 	}
@@ -193,12 +193,12 @@ func TestLaterRepeatsAndTheRepeatEditor(t *testing.T) {
 	if f := frameText(m); !strings.Contains(f, "⏲ Dec 17 09:00 ↻ · standup") || !strings.Contains(m.flash, "every 2h") {
 		t.Fatalf("ghost or flash %q:\n%s", m.flash, f)
 	}
-	press(m, "esc", "ctrl+k", "Scheduled", "enter")
+	press(m, "esc", "/", "Scheduled", "enter")
 	if f := frameText(m); !strings.Contains(f, "↻ every weekday 09:00") || !strings.Contains(f, "↻ every 2h") || !strings.Contains(f, "r repeat") {
 		t.Fatalf("list:\n%s", f)
 	}
 
-	press(m, "r")
+	press(m, " r")
 	if m.mode != ModeLabel || m.filter.Value() != "2h" {
 		t.Fatalf("r opened %v with %q", m.mode, m.filter.Value())
 	}
@@ -206,15 +206,15 @@ func TestLaterRepeatsAndTheRepeatEditor(t *testing.T) {
 	if p := pending(t, s)["stretch"]; p.EverySecs != 86400 || !p.NextAt.Equal(time.Date(2026, 12, 16, 17, 0, 0, 0, time.Local)) || len(pending(t, s)) != 2 {
 		t.Fatalf("repeat changed to %+v", p)
 	}
-	press(m, "r", "ctrl+u", "fortnight", "enter")
+	press(m, " r", "ctrl+u", "fortnight", "enter")
 	if !strings.Contains(m.flash, "fortnight") || pending(t, s)["stretch"].EverySecs != 86400 {
 		t.Fatalf("a bad repeat was not refused: %q", m.flash)
 	}
-	press(m, "r", "ctrl+u", "off", "enter")
+	press(m, " r", "ctrl+u", "off", "enter")
 	if p := pending(t, s)["stretch"]; p.EverySecs != 0 || p.NextAt == nil || !p.NextAt.Equal(time.Date(2026, 12, 16, 17, 0, 0, 0, time.Local)) {
 		t.Fatalf("repeat off = %+v", p)
 	}
-	m.openScheduleActions()
+	m.openMenu()
 	if items := m.actions.items; items[len(items)-1].label != "Change repeat" {
 		t.Fatalf("sheet = %+v", items)
 	}
@@ -229,7 +229,7 @@ func TestScheduledRepeatTextUsesTheWidth(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		press(m, "ctrl+k", "Scheduled", "enter")
+		press(m, "/", "Scheduled", "enter")
 		f := frameText(m)
 		if !strings.Contains(f, "↻ every 2h on weekdays until Dec 31 17:00") {
 			t.Fatalf("at %d columns the repeat text was cut:\n%s", size.w, f)

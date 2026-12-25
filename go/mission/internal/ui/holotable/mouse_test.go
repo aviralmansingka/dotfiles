@@ -61,7 +61,7 @@ func TestNarrowLayoutHidesTheSidebar(t *testing.T) {
 		}
 		press(m, "enter") // the thread, and back
 		assertFrame(t, m, size[0], size[1])
-		press(m, "q", "ctrl+b")
+		press(m, "esc", "gc")
 		assertFrame(t, m, size[0], size[1])
 	}
 }
@@ -74,7 +74,7 @@ func TestWideLayoutKeepsTheSidebar(t *testing.T) {
 		t.Fatalf("the wide frame lost its sidebar or shows ≡:\n%s", frame)
 	}
 	press(m, "enter")
-	if frame := strings.Join(plain(m), "\n"); !strings.Contains(frame, "q close") || strings.Contains(frame, "‹") {
+	if frame := strings.Join(plain(m), "\n"); !strings.Contains(frame, "esc close") || strings.Contains(frame, "‹") {
 		t.Fatalf("the wide thread pane changed its title:\n%s", frame)
 	}
 }
@@ -84,7 +84,7 @@ func TestWideLayoutKeepsTheSidebar(t *testing.T) {
 func TestNarrowChannelDrawer(t *testing.T) {
 	t.Parallel()
 	m := seeded(t, 50, 30)
-	press(m, "ctrl+b")
+	press(m, "gc")
 	frame := strings.Join(assertFrame(t, m, 50, 30), "\n")
 	if m.motion.drawer.pos != 1 || !strings.Contains(frame, "# bus-store") || !strings.Contains(frame, "Inbox") || !strings.Contains(frame, "Tasks") {
 		t.Fatalf("ctrl+b did not open the drawer:\n%s", frame)
@@ -95,7 +95,7 @@ func TestNarrowChannelDrawer(t *testing.T) {
 	}
 
 	// By key: from #general, j passes the dotfiles section to bus-store.
-	press(m, `\`, "jj", "enter")
+	press(m, "gc", "jj", "enter")
 	if m.view.path != "m/dotfiles/bus-store" || m.motion.drawer.pos != 0 || m.focus != PaneMain {
 		t.Fatalf("enter in the drawer: view %q, drawer %v, focus %v", m.view.path, m.motion.drawer.pos, m.focus)
 	}
@@ -123,11 +123,11 @@ func TestNarrowChannelDrawer(t *testing.T) {
 }
 
 // A phone thread is a sheet over the channel, a dimmed strip of which shows
-// at its left; q, esc, a tap on ‹ or on the strip close it.
+// at its left; esc, a tap on ‹ or on the strip close it.
 func TestPhoneThreadSheet(t *testing.T) {
 	t.Parallel()
 	m := seeded(t, 50, 30)
-	for _, back := range []string{"q", "esc", "tap ‹", "tap strip"} {
+	for _, back := range []string{"esc", "tap ‹", "tap strip"} {
 		press(m, "enter")
 		rows := assertFrame(t, m, 50, 30)
 		strip := m.stripW()
@@ -173,7 +173,7 @@ func TestMouseSelectsScrollsAndOpens(t *testing.T) {
 	if !m.threadOpen || m.focus != PaneThread {
 		t.Fatal("a click on the selected message did not open its thread")
 	}
-	press(m, "q")
+	press(m, "esc")
 
 	x, y := cellOf(t, m, "Reminder: label step")
 	mouse(m, tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown})
@@ -222,7 +222,7 @@ func TestNarrowFramesKeepTheirSize(t *testing.T) {
 	t.Parallel()
 	for _, size := range [][2]int{{40, 20}, {50, 30}, {79, 24}} {
 		m := seeded(t, size[0], size[1])
-		for _, k := range []string{"?", "q", "ctrl+k", "esc", "/", "esc", "ctrl+b", "j", "esc", "gi", "enter", "q", "gt", "enter", "q", "i", "esc"} {
+		for _, k := range []string{"?", "esc", "/", "esc", " ", "esc", "/", "esc", "gc", "j", "esc", "gi", "enter", "esc", "gt", "enter", "esc", "i", "esc"} {
 			press(m, k)
 			assertFrame(t, m, size[0], size[1])
 		}

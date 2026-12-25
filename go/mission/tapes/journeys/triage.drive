@@ -4,7 +4,7 @@ run bash "$JOURNEY_SEED"
 start holotable
 wait /◆ Missions +1/
 key g m
-wait /missions +dotfiles +a every repo/
+wait /missions +dotfiles +space a every repo/
 wait /YOUR CALL 1/
 expect /RUNNING 1/
 expect /READY 1/
@@ -25,10 +25,10 @@ key d
 wait /d show done/
 expect-not /The ledger lives on the bus/
 
-key a
+key Space a
 wait /Quarterly access/
 expect /RUNNING 2/
 capture triage-all-repos
-key a
-wait /a every repo/
+key Space a
+wait /space a every repo/
 expect-not /Quarterly access/

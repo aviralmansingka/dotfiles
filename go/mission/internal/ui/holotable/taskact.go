@@ -18,7 +18,7 @@ type TaskRunner interface {
 func WithTaskRunner(r TaskRunner) Option { return func(m *Model) { m.taskRunner = r } }
 
 type taskMove struct {
-	act     action
+	key     string
 	needs   mission.Action
 	on      bool
 	label   string
@@ -29,6 +29,13 @@ type taskMove struct {
 	done    string
 	primary bool
 	danger  bool
+}
+
+func (mv taskMove) keyHint() string {
+	if mv.key == keyFor(screenTaskCard, actAnswer) {
+		return mv.key
+	}
+	return "space " + mv.key
 }
 
 type taskDoneMsg struct {
@@ -46,7 +53,7 @@ func taskMoves(t Task, actor string, now time.Time) []taskMove {
 		return append(argv, summary...)
 	}
 
-	unblock := taskMove{act: actUnblock, primary: true}
+	unblock := taskMove{key: "a", primary: true}
 	switch {
 	case t.Checkpoint != "" && allows("accept"):
 		unblock.needs, unblock.on, unblock.label = "accept", true, "accept "+t.Checkpoint+"…"
@@ -62,28 +69,28 @@ func taskMoves(t Task, actor string, now time.Time) []taskMove {
 		unblock.ask, unblock.done = "what unblocked it", t.Step+" unblocked"
 	}
 
-	again := taskMove{act: actReopen, needs: "retry", on: allows("retry") && cur != TaskClaimed && (cur != TaskBlocked || t.Checkpoint != ""), label: "retry the step…",
+	again := taskMove{key: "R", needs: "retry", on: allows("retry") && cur != TaskClaimed && (cur != TaskBlocked || t.Checkpoint != ""), label: "retry the step…",
 		argv: []string{"retry", handle, t.Step}, flag: "--note", ask: "what to do differently", done: t.Step + " started over", primary: cur != TaskBlocked}
 	if t.Checkpoint != "" {
 		again.label = "send " + t.Checkpoint + " back…"
 	}
 	if allows("reopen") {
-		again = taskMove{act: actReopen, needs: "reopen", on: cur == TaskFailed || cur == TaskCanceled, label: "reopen the mission…",
+		again = taskMove{key: "R", needs: "reopen", on: cur == TaskFailed || cur == TaskCanceled, label: "reopen the mission…",
 			argv: []string{"reopen", handle}, flag: "--from", ask: "enter keeps the branch; scratch cuts a new one", blank: true, done: handle + " reopened", primary: true}
 	}
 
 	return []taskMove{
-		{act: actClaim, needs: "claim", on: cur == TaskReady && allows("claim") && (t.For == "" || shortName(t.For) == profile), label: "claim",
+		{key: "c", needs: "claim", on: cur == TaskReady && allows("claim") && (t.For == "" || shortName(t.For) == profile), label: "claim",
 			argv: []string{"claim", handle, t.Step, "--agent", profile}, done: t.Step + " claimed", primary: true},
 		unblock,
 		again,
-		{act: actRenew, needs: "claim", on: held && t.State == TaskClaimed && t.Claim != nil && shortName(t.Claim.Actor) == profile, label: "renew the lease",
+		{key: "n", needs: "claim", on: held && t.State == TaskClaimed && t.Claim != nil && shortName(t.Claim.Actor) == profile, label: "renew the lease",
 			argv: []string{"heartbeat", handle, "--attempt", t.Run}, done: t.Step + " lease renewed"},
-		{act: actBlock, needs: "claim", on: held && cur == TaskClaimed, label: "block for a person…",
+		{key: "b", needs: "claim", on: held && cur == TaskClaimed, label: "block for a person…",
 			argv: report(mission.ProgressNeedsInput, "--summary", "Blocked for a person"), flag: "--blocker", ask: "what a person must decide", done: t.Step + " blocked"},
-		{act: actRelease, needs: "claim", on: held, label: "release the claim…",
+		{key: "r", needs: "claim", on: held, label: "release the claim…",
 			argv: []string{"release", handle, t.Step, "--attempt", t.Run}, flag: "--note", ask: "why; enter alone releases it", blank: true, done: t.Step + " released"},
-		{act: actCancel, needs: "cancel", on: allows("cancel") && cur != TaskCompleted && cur != TaskCanceled, label: "cancel the mission…",
+		{key: "X", needs: "cancel", on: allows("cancel") && cur != TaskCompleted && cur != TaskCanceled, label: "cancel the mission…",
 			argv: []string{"cancel", handle}, flag: "--note", ask: "why; this ends all of " + handle, done: handle + " canceled", danger: true},
 	}
 }
@@ -98,12 +105,8 @@ func (m *Model) offered(t Task) []taskMove {
 	return out
 }
 
-func (m *Model) taskAction(act action) tea.Cmd {
-	if m.view.kind != entryTasks {
-		return nil
-	}
+func (m *Model) taskAction(key string) tea.Cmd {
 	if !m.threadOpen || !m.detail.loaded {
-		m.flash = "open the step with enter; its card lists the keys that work on it"
 		return nil
 	}
 	if m.taskBusy {
@@ -112,10 +115,10 @@ func (m *Model) taskAction(act action) tea.Cmd {
 	}
 	t := m.detail.task
 	moves := taskMoves(t, m.actor, m.at)
-	mv := moves[slices.IndexFunc(moves, func(mv taskMove) bool { return mv.act == act })]
+	mv := moves[slices.IndexFunc(moves, func(mv taskMove) bool { return mv.key == key })]
 	switch {
 	case !mv.on:
-		m.flash = binding(act).Help().Key + " does nothing here: " + t.Step + " is " + string(stateNow(t, m.at))
+		m.flash = key + " does nothing here: " + t.Step + " is " + string(stateNow(t, m.at))
 		return nil
 	case mission.Allow(actingProfile(m.actor), mv.needs) != nil:
 		m.flash = m.who(m.actor) + " may not " + strings.TrimSuffix(mv.label, "…") + "; only the " + mission.Who(mv.needs) + " may"

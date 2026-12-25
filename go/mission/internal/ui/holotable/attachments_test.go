@@ -95,7 +95,7 @@ func TestGfOpensTheStoredBytes(t *testing.T) {
 	if len(msg.Attachments) != 2 {
 		t.Fatalf("the demo tape post has %d attachments", len(msg.Attachments))
 	}
-	press(m, "gf")
+	press(m, " o")
 	if m.picking == nil || !strings.Contains(statusRow(m), "1 s01-80x24.png  2 s01.tape") {
 		t.Fatalf("gf on two files shows no picker: %q", statusRow(m))
 	}
@@ -107,12 +107,12 @@ func TestGfOpensTheStoredBytes(t *testing.T) {
 		t.Fatalf("no notice: %q", statusRow(m))
 	}
 
-	press(m, "gf", "esc")
+	press(m, " o", "esc")
 	if m.picking != nil {
 		t.Fatal("esc left the picker open")
 	}
 
-	press(m, "ya", "1")
+	press(m, " yp", "1")
 	path, ok := strings.CutPrefix(m.flash, "yanked ")
 	if !ok || !bytes.Equal(readFile(t, path), demoFiles()[0].Data) {
 		t.Fatalf("ya yanked %q", m.flash)
@@ -126,7 +126,7 @@ func TestClickOnAChipViewsIt(t *testing.T) {
 	if m.viewer == nil || m.viewer.file.Name != "s01.tape" || !strings.Contains(strings.Join(plain(m), "\n"), "Set Width 1200") {
 		t.Fatalf("the click did not view s01.tape:\n%s", strings.Join(plain(m), "\n"))
 	}
-	press(m, "q")
+	press(m, "esc")
 	if !strings.Contains(m.items[m.mainCur].msg.Text, "Tape is up") {
 		t.Fatalf("the click selected %q", m.items[m.mainCur].msg.Text)
 	}
@@ -150,7 +150,7 @@ func TestAttachCommandPostsFiles(t *testing.T) {
 	if m.composer.Value() != "" || len(m.drafts[m.mainKey].files) != 1 {
 		t.Fatalf("/attach: draft %q, files %d", m.composer.Value(), len(m.drafts[m.mainKey].files))
 	}
-	if frame := strings.Join(plain(m), "\n"); !strings.Contains(frame, "📎 run.log · 18 B  x") {
+	if frame := strings.Join(plain(m), "\n"); !strings.Contains(frame, "📎 run.log · 18 B  space X") {
 		t.Fatalf("the dock shows no pending chip:\n%s", frame)
 	}
 	press(m, "see logs", "enter")
@@ -166,9 +166,9 @@ func TestAttachCommandPostsFiles(t *testing.T) {
 		t.Fatal("the sent files stayed on the draft")
 	}
 
-	press(m, "/attach "+file, "enter", "esc", "x")
+	press(m, "/attach "+file, "enter", "esc", " X")
 	if d := m.drafts[m.mainKey]; d != nil && len(d.files) != 0 {
-		t.Fatal("x did not drop the pending file")
+		t.Fatal("space X did not drop the pending file")
 	}
 }
 

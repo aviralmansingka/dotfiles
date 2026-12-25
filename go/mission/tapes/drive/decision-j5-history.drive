@@ -13,7 +13,7 @@ start holotable
 wait /holotable/
 key g d
 wait /Decisions · 2 waiting/
-type #
+key Space \#
 type Fewer verbs.
 key Enter
 wait /Decisions · 1 waiting/
@@ -22,20 +22,18 @@ wait /answered S01/
 
 key g d
 wait /Nothing waits on you\./
-expect /answered · 2 · A show/
-key A
+expect /answered · 2 · space A show/
+key Space A
 wait /answered shown/
-type ]
-type ]
+key Space H
 wait /❯ 1/
 expect /# Fewer verbs\./
 expect /❯ 2/
 expect /aviral · [0-9]{2}:[0-9]{2}/
 capture j5-history
-type [
-type [
+key Space q
 wait /answered at/
-key o
+key Space o
 wait /✓ decided/
 expect-not /Decisions ·/
 capture j5-thread

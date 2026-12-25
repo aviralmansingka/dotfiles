@@ -42,7 +42,7 @@ Wait+Screen@15s /Message #general/
 Sleep 500ms
 Enter
 Sleep 800ms
-Ctrl+F
+Type "/"
 Sleep 600ms
 Type "deplo"
 Sleep 1500ms
@@ -56,7 +56,7 @@ Type "k"
 Sleep 1200ms
 Screenshot tapes/out/holotable-search-moved.png
 Sleep 800ms
-Ctrl+F
+Type "/"
 Sleep 600ms
 Type "cafe"
 Sleep 1200ms

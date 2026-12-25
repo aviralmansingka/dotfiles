@@ -124,7 +124,7 @@ func TestBadgesInAvatarsStackAndSidebar(t *testing.T) {
 		t.Fatalf("commander's sidebar header %q", rows[1])
 	}
 	// The inbox uses the same avatars.
-	press(m, "gi", "3")
+	press(m, "gi", " F3")
 	if main := mainColumn(m); !strings.Contains(main, " COM  commander-dotfiles") {
 		t.Fatalf("the inbox lacks the badge avatar:\n%s", main)
 	}

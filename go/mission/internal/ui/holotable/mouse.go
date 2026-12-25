@@ -319,7 +319,7 @@ func (m *Model) click(h hit) tea.Cmd {
 		m.focus = PaneMain
 	case zoneProfile:
 		m.focus = PaneMain
-		return m.startJump(true)
+		return m.startActAs()
 	case zoneSegment:
 		return m.selectSeg(h.row)
 	case zoneBack, zoneStrip:

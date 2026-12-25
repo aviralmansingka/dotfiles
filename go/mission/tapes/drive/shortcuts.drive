@@ -1,0 +1,90 @@
+# Each screen lists its own keys; space and g open menus. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/shortcuts.drive
+size 150x44
+start holotable --demo
+wait /Message #general/
+key ?
+wait /Keys.*Channel/
+capture shortcuts-channel-help
+key Escape
+sleep 0.3
+key g
+wait /Go to.*i Inbox.*m Missions.*a Act as/
+capture shortcuts-go
+key m
+wait /YOUR CALL/
+key ?
+wait /Keys.*Missions.*On every screen.*run: start, resume or reopen/
+expect-not /snooze|next channel with unread|reply to the message/
+capture shortcuts-missions-help
+key Escape
+sleep 0.3
+key l
+key Space
+wait /S Stop….*X Cancel….*D Edit the brief/
+capture shortcuts-missions-menu
+key Escape
+sleep 0.3
+key Enter
+wait /RUNS ON/
+key ?
+wait /Keys.*Mission.*answer what waits on you.*change the step's model/
+expect-not /show or hide finished missions|snooze/
+capture shortcuts-mission-help
+key Escape
+sleep 0.3
+key Escape
+sleep 0.3
+key h
+key Enter
+wait /Judges vote on step output/
+key a
+wait /a Approve C01….*r Ask for changes….*d Its decisions/
+capture shortcuts-mission-answer
+key Escape
+sleep 0.3
+key g t
+wait /tasks +oldest first/
+key g o
+wait /Judges vote on step output/
+key Escape
+sleep 0.3
+wait /YOUR CALL/
+key Tab
+key Space
+wait /n New channel…/
+key n
+wait /new channel ·/
+capture shortcuts-new-channel
+key Escape
+sleep 0.3
+type /
+sleep 0.3
+capture shortcuts-find-sidebar
+key Escape
+sleep 0.3
+
+size 48x40
+sleep 0.4
+key g m
+wait /YOUR CALL/
+key ?
+wait /Keys.*Missions/
+capture shortcuts-phone-help
+key Escape
+sleep 0.3
+key j
+key Enter
+wait /RUNS ON/
+key Space
+wait /S Stop….*X Cancel/
+capture shortcuts-phone-menu
+key Escape
+sleep 0.3
+key ?
+wait /Keys.*Mission/
+capture shortcuts-phone-mission-help
+key Escape
+sleep 0.3
+key C-c
+wait-exit

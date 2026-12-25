@@ -36,12 +36,12 @@ capture previews-grid
 # gv views one at full size.
 key G
 sleep 0.3
-key g v
+key Space v
 wait /view: +1 dawn\.png/
 key 2
 wait /480×300 · 3 KB/
 capture previews-viewer
-key q
+key Escape
 wait /Message #general/
 
 # enter on a message with previews views them too.
@@ -49,7 +49,7 @@ key Enter
 wait /view: +1 dawn\.png +2 noon\.png +3 sunset\.png/
 key 3
 wait /480×300 · 3 KB/
-key q
+key Escape
 wait /Message #general/
-key q
+key C-c
 wait-exit

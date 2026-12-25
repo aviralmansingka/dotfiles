@@ -2,6 +2,7 @@ package holotable
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -84,44 +85,56 @@ func (m *Model) markDone() tea.Cmd {
 	}
 }
 
-func (m *Model) triageItems() []sheetItem {
+func (m *Model) openSnooze() tea.Cmd {
 	id, ok := m.inboxEntry()
 	if !ok {
 		return nil
 	}
-	snooze := func() tea.Cmd {
-		var items []sheetItem
-		for _, p := range snoozePresets {
-			items = append(items, sheetItem{p.label, func() tea.Cmd { return m.snooze(id, p.when) }})
-		}
-		m.actions = &actionSheet{title: fmt.Sprintf("Snooze %d", id), items: append(items, sheetItem{"Until…", m.startSnooze})}
-		return nil
+	var items []sheetItem
+	for i, p := range snoozePresets {
+		items = append(items, sheetItem{strconv.Itoa(i + 1), p.label, func() tea.Cmd { return m.snooze(id, p.when) }})
 	}
-	filters := func() tea.Cmd {
-		check := func(label string, on bool) string {
-			if on {
-				return label + " ✓"
-			}
-			return label
-		}
-		m.actions = &actionSheet{title: "Inbox filters", items: []sheetItem{
-			{check("Unread only", m.inboxUnread), func() tea.Cmd { return m.toggleInboxFilter(true) }},
-			{check("Mentions only", m.inboxReason == bus.ReasonMention), func() tea.Cmd { return m.toggleInboxFilter(false) }},
-		}}
-		return nil
-	}
-	return []sheetItem{{"Snooze…", snooze}, {"Done", m.markDone}, {"Filters…", filters}}
+	return m.choose(fmt.Sprintf("Snooze %d", id), append(items, sheetItem{"s", "Until…", m.startSnooze})...)
 }
 
-func (m *Model) toggleInboxFilter(unread bool) tea.Cmd {
-	if unread {
-		m.inboxUnread = !m.inboxUnread
-	} else if m.inboxReason == bus.ReasonMention {
-		m.inboxReason = ""
-	} else {
-		m.inboxReason = bus.ReasonMention
+func (m *Model) openInboxFilters() tea.Cmd {
+	check := func(label string, on bool) string {
+		if on {
+			return label + " ✓"
+		}
+		return label
 	}
-	return m.loadItems(false)
+	items := []sheetItem{{"u", check("Unread only", m.inboxUnread), func() tea.Cmd {
+		m.inboxUnread = !m.inboxUnread
+		return m.loadItems(false)
+	}}}
+	for i, reason := range inboxReasons {
+		label := "Every reason"
+		if reason != "" {
+			label = strings.ToUpper(reason[:1]) + reason[1:] + "s only"
+		}
+		items = append(items, sheetItem{strconv.Itoa(i + 1), check(label, m.inboxReason == reason), func() tea.Cmd {
+			m.inboxReason = reason
+			return m.loadItems(false)
+		}})
+	}
+	return m.choose("Inbox filters", items...)
+}
+
+func (m *Model) triageItems() []sheetItem {
+	filters := sheetItem{"F", "Filters…", m.openInboxFilters}
+	if _, ok := m.inboxEntry(); !ok {
+		return []sheetItem{filters}
+	}
+	mark := func(act action) func() tea.Cmd { return func() tea.Cmd { return m.markInbox(act) } }
+	return []sheetItem{
+		{"d", "Done", m.markDone},
+		{"s", "Snooze…", m.openSnooze},
+		{"m", "Mark read", mark(actMarkRead)},
+		{"u", "Mark unread", mark(actMarkUnread)},
+		{"M", "Mark read up to here", mark(actMarkThrough)},
+		filters,
+	}
 }
 
 func (m *Model) scheduleWake(at time.Time) tea.Cmd {

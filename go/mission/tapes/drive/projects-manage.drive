@@ -20,15 +20,15 @@ run mission post general "Welcome to the bridge." --as commander
 
 start holotable
 wait /Message #general/
-key C-k
+key /
 type Projects
 key Enter
-wait /◌ dotfiles +no project · \+ makes one/
-expect /◌ work +no project · \+ makes one/
+wait /◌ dotfiles +no project · n makes one/
+expect /◌ work +no project · n makes one/
 capture manage-before
 
 key g g
-key +
+key n
 wait /New project/
 expect /Name +dotfiles/
 expect /3 missions go here now/
@@ -36,7 +36,7 @@ capture create-whole-repo
 key Enter
 wait /◆ dotfiles +every mission in dotfiles +3 live/
 
-key +
+key n
 wait /New project/
 type dotfiles
 key Enter
@@ -56,7 +56,7 @@ wait /◆ Missions +missions labelled project:missions in dotfiles +2 live/
 expect /◆ dotfiles +every mission in dotfiles +1 live/
 capture created
 
-key I
+key Space I
 wait /Import from Linear/
 wait /SOC2 Type I +LAB · In Progress · into work/
 expect /Billing & invoices.*SOC2 Type I.*Security reviews/
@@ -68,26 +68,26 @@ capture import-pick
 key Enter
 wait /◆ SOC2 Type I +its Linear project, in work +2 live/
 expect /◆ Billing invoices +its Linear project, in work +1 live/
-expect /◌ work +no project · \+ makes one +1 live/
+expect /◌ work +no project · n makes one +1 live/
 capture imported
-key I
+key Space I
 wait /imported as SOC2 Type I/
 capture import-again
 key Escape
-wait /space mark/
+wait /x mark/
 
 key g g
-key X
+key Space F
 wait /2 marked/
 expect /■ # bus-store.*■ # zsh-startup/
 capture bulk-marked
-key A
+key Space A
 wait /Archive 2 channels\?/
 expect /# bus-store +✕ canceled.*# zsh-startup +✕ canceled/
 capture bulk-confirm
 key n
 wait /2 channels kept/
-key A
+key Space A
 wait /Archive 2 channels\?/
 key y
 wait /archived 2 channels/
@@ -95,19 +95,19 @@ expect /Missions.*1 live · 1 archived/
 run mission channels
 expect-run /bus-store"[^}]*"archived_at"/
 expect-run /zsh-startup"[^}]*"archived_at"/
-key .
+key Space .
 wait /◌ bus-store/
-key X
+key Space F
 wait /no finished mission has a live channel/
 capture bulk-shown
 key g g
 key j
 wait /◆ Billing/
-key j j Space
+key j j x
 wait /■ ◌ bus-store.*1 marked|1 marked.*■ ◌ bus-store/
 key G
 wait /1 marked/
 key k k k k
-key A
+key Space A
 wait /restored #bus-store/
 expect /2 live · 0 archived|◆ Missions[^◆]*2 live/

@@ -305,7 +305,7 @@ func TestThreadPaneLayout(t *testing.T) {
 	if !strings.HasPrefix(rows[4], "────") || !strings.HasSuffix(rows[4], "─╯") || !strings.HasPrefix(rows[5], "│") {
 		t.Fatalf("the divider joins the header box or starts late: %q / %q", rows[4], rows[5])
 	}
-	if !strings.HasPrefix(trim(5), "Thread") || !strings.HasSuffix(trim(5), "q close") || strings.Contains(threadColumn(m), "# ops · 3 replies") {
+	if !strings.HasPrefix(trim(5), "Thread") || !strings.HasSuffix(trim(5), "esc close") || strings.Contains(threadColumn(m), "# ops · 3 replies") {
 		t.Fatalf("thread title row %q", trim(5))
 	}
 	if !regexp.MustCompile(`^─+ Today ─+$`).MatchString(trim(6)) {

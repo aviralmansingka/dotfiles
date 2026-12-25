@@ -3,6 +3,7 @@ package holotable
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,10 +14,11 @@ import (
 
 const (
 	tallTouchHeight = 30
-	actionsMaxW     = 34
+	actionsMaxW     = 40
 )
 
 type sheetItem struct {
+	key   string
 	label string
 	act   func() tea.Cmd
 }
@@ -24,6 +26,7 @@ type sheetItem struct {
 type actionSheet struct {
 	title string
 	items []sheetItem
+	sel   int
 }
 
 var barLabels = []string{"Reply", "React", "Thread", "More"}
@@ -35,57 +38,6 @@ func (m *Model) touchRows() int {
 	return 1
 }
 
-func (m *Model) openActions() {
-	if m.view.kind == entryScheduled {
-		m.openScheduleActions()
-		return
-	}
-	msg, ok := m.selectedMsg()
-	if !ok {
-		return
-	}
-	inMain := m.focus == PaneMain
-	items := []sheetItem{
-		{"Reply", func() tea.Cmd { return m.startReply(false) }},
-		{"React", func() tea.Cmd { m.openReactions(); return nil }},
-		{"Open thread", nil},
-		{"Label", m.startLabel},
-		{"Copy id", func() tea.Cmd { return m.yank(false) }},
-	}
-	if inMain {
-		items[2].act = m.open
-	}
-	if len(msg.Attachments) > 0 {
-		items = append(items, sheetItem{"View attachment", func() tea.Cmd { return m.fileKey(actViewFile) }},
-			sheetItem{"Open attachment", func() tea.Cmd { return m.fileKey(actOpenFile) }})
-	}
-	if _, id, ok := checkpointOf(msg); ok {
-		items = append(items, sheetItem{"Approve " + id + "…", func() tea.Cmd { return m.startDecide(true) }},
-			sheetItem{"Ask for changes…", func() tea.Cmd { return m.startDecide(false) }})
-	}
-	if t, ok := agentTarget(msg); ok && m.agents != nil {
-		items = append(items, sheetItem{"Open " + t.who(), m.startOpenAgent})
-	}
-	if m.hasLinkPreviews(msg) {
-		items = append(items, sheetItem{"Remove preview", m.removePreview})
-	}
-	if msg.Author == m.actor && msg.DeletedAt == nil {
-		items = append(items, sheetItem{"Edit", m.startEdit}, sheetItem{"Delete", func() tea.Cmd { m.startDelete(); return nil }})
-	}
-	watch := "Watch thread"
-	if slices.Contains(m.watches, bus.FollowTarget{Thread: threadRoot(msg)}) {
-		watch = "Unwatch thread"
-	}
-	items = append(items, sheetItem{watch, m.toggleFollow})
-	mark := sheetItem{label: "Mark read"}
-	items = append(items, mark)
-	if inMain && m.view.kind == entryInbox {
-		items[len(items)-1].act = func() tea.Cmd { return m.markInbox(actMarkRead) }
-		items = append(items, m.triageItems()...)
-	}
-	m.actions = &actionSheet{title: fmt.Sprintf("Message %d", msg.ID), items: items}
-}
-
 var reactNames = []string{"thumbs_up", "heart", "eyes", "white_check_mark", "tada", "smile"}
 
 func (m *Model) openReactions() {
@@ -94,13 +46,13 @@ func (m *Model) openReactions() {
 		return
 	}
 	var items []sheetItem
-	for _, name := range reactNames {
+	for i, name := range reactNames {
 		mine := slices.Contains(msg.Reactions[name], m.actor)
 		label := bus.EmojiGlyph(name) + " " + strings.ReplaceAll(name, "_", " ")
 		if mine {
 			label += " ✓"
 		}
-		items = append(items, sheetItem{label, m.react(msg.ID, name, mine)})
+		items = append(items, sheetItem{strconv.Itoa(i + 1), label, m.react(msg.ID, name, mine)})
 	}
 	m.actions = &actionSheet{title: fmt.Sprintf("Message %d", msg.ID), items: items}
 }
@@ -118,22 +70,27 @@ func (m *Model) react(id int64, name string, remove bool) func() tea.Cmd {
 func (m *Model) actionsBox() (x, y, w int, rows []string) {
 	s := m.actions
 	w = min(actionsMaxW, m.width-4)
-	per := m.touchRows()
+	per := m.sheetRowH()
 	inner := w - 4
-	mu, faint := m.pal.fg(m.pal.muted), m.pal.fg(m.pal.faint)
+	faint, ink := m.pal.fg(m.pal.faint), m.pal.fg(m.pal.insert)
+	first, n := m.sheetWindow()
 	var body []string
-	for i, it := range s.items {
-		label := m.pal.fg(m.pal.text).Bold(true).Render(it.label)
-		if it.act == nil {
-			label = mu.Render(it.label + " · unavailable")
+	for i, it := range s.items[first : first+n] {
+		label := ink.Render(fit(it.key, 2)) + m.pal.fg(m.pal.text).Bold(true).Render(it.label)
+		if first+i == s.sel {
+			label = m.selected(label, inner, true)
 		}
 		body = append(body, label)
-		if per == 2 && i < len(s.items)-1 {
+		if per == 2 && i < n-1 {
 			body = append(body, faint.Render(strings.Repeat("─", inner)))
 		}
 	}
 	h := len(body) + 2
-	box := m.box(w, h, s.title, strings.Join(body, "\n"), true)
+	title := s.title
+	if n < len(s.items) {
+		title += fmt.Sprintf(" · %d–%d of %d", first+1, first+n, len(s.items))
+	}
+	box := m.box(w, h, title, strings.Join(body, "\n"), true)
 	return max(0, (m.width-w)/2), max(0, (m.height-h)/2), w, strings.Split(box, "\n")
 }
 
@@ -143,13 +100,24 @@ func (m *Model) actionsTap(x, y int) tea.Cmd {
 		m.actions = nil
 		return nil
 	}
-	i := (y - by - 1) / m.touchRows()
-	if y == by || y == by+len(rows)-1 || i >= len(m.actions.items) || m.actions.items[i].act == nil {
+	first, n := m.sheetWindow()
+	i := (y - by - 1) / m.sheetRowH()
+	if y == by || y == by+len(rows)-1 || i >= n {
 		return nil
 	}
-	act := m.actions.items[i].act
-	m.actions = nil
-	return act()
+	return m.pickSheet(first + i)
+}
+
+func (m *Model) sheetRowH() int {
+	if per := m.touchRows(); m.drawer() && per*len(m.actions.items)+1 <= m.height {
+		return per
+	}
+	return 1
+}
+
+func (m *Model) sheetWindow() (first, n int) {
+	n = min(len(m.actions.items), max(1, m.height-2))
+	return max(0, min(m.actions.sel-n/2, len(m.actions.items)-n)), n
 }
 
 func (m *Model) phone() bool { return m.tier() == tierPhone }
@@ -206,7 +174,7 @@ func (m *Model) barTap(slot int) tea.Cmd {
 			return m.open()
 		}
 	case "More":
-		m.openActions()
+		m.openMenu()
 	}
 	return nil
 }

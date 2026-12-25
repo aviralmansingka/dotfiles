@@ -12,7 +12,7 @@ start holotable
 wait /≡/
 key g d
 wait /◆ Decisions · 2 waiting/
-expect /h\/l next/
+expect /h l next/
 capture j6-drawer
 key l
 wait /Which checks gate the merge/
@@ -22,10 +22,10 @@ key 1
 key Enter
 wait /◆ Decisions · 1 waiting/
 capture j6-next
-key A
+key Space A
 key h
 wait /answered at/
-key o
+key Space o
 wait /✓ decided/
 capture j6-thread
 run mission read m/sandbox/decisions --label kind=answer --as ""

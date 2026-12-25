@@ -112,7 +112,6 @@ func TestReplyAndQuote(t *testing.T) {
 		t.Fatalf("the Reply composer kept %q after the post", m.reply.Value())
 	}
 	// R on the judge's reply quotes it.
-	press(m, "esc")
 	press(m, "gg")
 	for i := 0; m.thread[m.threadCur].ID != reply.ID; i++ {
 		if i == len(m.thread) {
@@ -120,7 +119,7 @@ func TestReplyAndQuote(t *testing.T) {
 		}
 		press(m, "j")
 	}
-	press(m, "R")
+	press(m, " R")
 	frame := strings.Join(plain(m), "\n")
 	if !strings.Contains(frame, "↪ replying to  J01  Looks right") {
 		t.Fatalf("no quote over the Reply composer:\n%s", frame)
@@ -135,7 +134,7 @@ func TestReplyAndQuote(t *testing.T) {
 	}
 	// R from the main pane quotes the root; esc drops the quote and keeps
 	// the text.
-	press(m, "esc", "shift+tab", "R", "draft")
+	press(m, "shift+tab", " R", "draft")
 	if d := m.drafts[m.threadKey]; d == nil || d.replyTo != root.ID {
 		t.Fatalf("R on the root: %+v", d)
 	}
@@ -305,7 +304,7 @@ func TestDraftsPersistPerChannelAndThread(t *testing.T) {
 	if m.composer.Value() != "" {
 		t.Fatalf("#general shows #bus-store's draft %q", m.composer.Value())
 	}
-	press(m, "i", "for", " ", "general", "esc", "ctrl+o")
+	press(m, "i", "for", " ", "general", "esc", "go")
 	if m.view.path != "m/dotfiles/bus-store" || m.composer.Value() != "for bus-store" {
 		t.Fatalf("ctrl+o to %s: draft %q", m.view.path, m.composer.Value())
 	}
@@ -333,7 +332,7 @@ func TestDraftsPersistPerChannelAndThread(t *testing.T) {
 		t.Fatalf("back on the first thread: %q", m.reply.Value())
 	}
 	selectSide(t, m, "# general")
-	press(m, "enter", "ctrl+o")
+	press(m, "enter", "go")
 	if m.threadID != root.ID || m.reply.Value() != "half a reply" {
 		t.Fatalf("ctrl+o: thread %d draft %q", m.threadID, m.reply.Value())
 	}
@@ -365,7 +364,7 @@ func TestSlashNewCreatesAChannel(t *testing.T) {
 		t.Fatalf("posted %+v", got)
 	}
 	press(m, "i", "/new", " ", "Bad Path", "enter")
-	if m.mode != ModeInsert || !strings.Contains(strings.Join(plain(m), "\n"), "✗ /new PATH [--private]: one path") {
+	if m.mode != ModeInsert || !strings.Contains(strings.Join(plain(m), "\n"), "a new channel takes one PATH and --private") {
 		t.Fatalf("a bad /new shows no error:\n%s", strings.Join(plain(m), "\n"))
 	}
 }

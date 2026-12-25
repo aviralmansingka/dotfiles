@@ -10,7 +10,6 @@ import (
 	"slices"
 	"time"
 
-	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
@@ -40,7 +39,7 @@ const (
 	ModeNormal Mode = iota
 	ModeInsert
 	ModeFilter // typing a / filter
-	ModeJump   // picking from the ctrl+k jump list or the ctrl+a profiles
+	ModeJump   // picking from the / list or the g a profiles
 	ModeLabel  // typing a label to toggle on the selected message
 )
 
@@ -234,8 +233,7 @@ type Model struct {
 	// and hitAt read only its current values.
 	motion  motion
 	help    bool
-	helpOff int // first help body row shown when the table is taller than the terminal
-	pending string
+	helpOff int    // first help body row shown when the table is taller than the terminal
 	flash   string // a one-key notice in the status bar
 	picking *filePick
 
@@ -276,7 +274,7 @@ type Model struct {
 	lastView string
 	// msgChips are the / filter on a message view; changing view drops them.
 	msgChips []chip
-	// jump is the open ctrl+k or ctrl+a list.
+	// jump is the open / or g a list.
 	jump *jumpList
 	// labeling is the message the L prompt toggles a label on.
 	labeling int64
@@ -398,12 +396,12 @@ type Model struct {
 	// opens its thread.
 	wantSel  int64
 	wantOpen bool
-	// history is the ctrl+o stack of places left, newest last. navFrom is
+	// history is the g o stack of places left, newest last. navFrom is
 	// the place a navigating key left, recorded once Update settles.
 	history    []place
 	navFrom    place
 	navigating bool
-	// backTo is a place ctrl+o is going back to, restored once its rows
+	// backTo is a place g o is going back to, restored once its rows
 	// load; wantReply and wantThreadOff restore its thread's selection and
 	// scroll once the thread loads.
 	backTo    *place
@@ -432,7 +430,6 @@ type Model struct {
 
 	editing    *editing
 	confirmDel int64
-	reacting   *reactPick
 	runPick    *runPick
 	decisions  *decisionFloat
 	commands   CommandRunner
@@ -1178,7 +1175,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			}
 		}
 		if !v.refresh && m.wantReply != 0 {
-			keep = m.wantReply // ctrl+o back to a reply
+			keep = m.wantReply // g o back to a reply
 		} else {
 			m.wantThreadAt = nil
 		}
@@ -1233,10 +1230,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.flash = ""
 		m.freeMain, m.freeThread, m.pendingTap = nil, nil, nil
 		if m.actions != nil {
-			if key.Matches(v, binding(actEscape).Binding, binding(actBack).Binding) {
-				m.actions = nil
-			}
-			return nil
+			return m.sheetKey(v)
 		}
 		return m.key(v)
 	case tea.MouseMsg:
@@ -1625,8 +1619,6 @@ func (m *Model) openView(v view) tea.Cmd {
 	return m.loadItems(false)
 }
 
-// key applies one key press. Insert mode hands keys to the composer, and the
-// help overlay swallows keys it does not use; ctrl+c quits from anywhere.
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.mode == ModeFilter {
 		return m.filterKey(msg)
@@ -1653,7 +1645,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.labelKey(msg)
 	}
 	if m.mode == ModeInsert {
-		if key.Matches(msg, binding(actQuit).Binding) {
+		if msg.String() == "ctrl+c" {
 			return tea.Quit
 		}
 		return m.writeKey(msg)
@@ -1673,220 +1665,127 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.projImport != nil {
 		return m.projImportKey(msg)
 	}
-	if m.reacting != nil {
-		return m.reactKey(msg)
-	}
 	if m.runPick != nil {
 		return m.runPickKey(msg)
 	}
 	if m.decisions != nil {
 		return m.decisionKey(msg)
 	}
-	if cmd, ok := m.scheduleKey(msg); ok {
-		return cmd
+	if m.msn.pick != nil && m.focus != PaneSidebar && m.onMissions() {
+		return m.modelKey(msg)
 	}
-	if m.view.kind == entryMissions && m.focus != PaneSidebar && m.opened {
-		if cmd, ok := m.missionKey(msg); ok {
-			return cmd
-		}
+	act := resolve(m.screen(), msg)
+	if m.help {
+		return m.helpAct(act)
 	}
-	if cmd, ok := m.projectKey(msg); ok {
-		return cmd
-	}
-	if cmd, ok := m.clonesKey(msg); ok {
-		return cmd
-	}
-	act, pending := resolve(m.pending, msg)
-	m.pending = pending
-	// r and R are the task card's release and reopen in the tasks view;
-	// everywhere else they reply.
-	if m.view.kind != entryTasks {
-		switch act {
-		case actRelease:
-			act = actReply
-		case actReopen:
-			act = actReplyQuote
-		case actUnblock:
-			act = actMarkUnread
-		}
-	}
-	if m.view.kind == entryTasks && (act == actFollow || act == actAnswer) {
-		return nil
-	}
-	if m.view.kind == entryScheduled && scheduleBlocks(act) {
-		return nil
-	}
-	if act == actQuit {
-		return tea.Quit
-	}
-	if act == actEscape {
-		m.found = nil
-	}
-	if m.drawer() && !m.help && (act == actEscape || act == actBack) {
-		// Narrow, esc and q go back: the drawer closes, then the thread or
-		// card that covers the main pane.
-		if m.focus == PaneSidebar {
-			m.focus = PaneMain
-			return nil
-		}
-		if m.threadOpen && (act == actBack || len(m.msgChips) == 0) {
-			act = actToggleThread
-		}
-	}
-	if cmd, ok := m.segKey(act, msg); ok && !m.help {
-		return cmd
-	}
-	if !m.help && m.historyAct(act) {
+	if m.historyAct(act) {
 		m.navFrom, m.navigating = m.here(), true
 	}
-	if m.help {
-		switch act {
-		case actDown:
-			m.helpOff++
-		case actUp:
-			m.helpOff--
-		case actHalfDown:
-			m.helpOff += m.helpRows() / 2
-		case actHalfUp:
-			m.helpOff -= m.helpRows() / 2
-		case actTop:
-			m.helpOff = 0
-		case actBottom:
-			m.helpOff = 1 << 30
-		}
-		if b := binding(act); b.ClosesHelp {
-			m.help = false
-		}
-		return nil
-	}
+	return m.do(act)
+}
+
+func (m *Model) helpAct(act action) tea.Cmd {
 	switch act {
-	case actJump:
-		return m.startJump(false)
-	case actSearch:
-		return m.startSearch("")
-	case actProfile:
-		return m.startJump(true)
-	case actYank:
-		return m.yank(false)
-	case actYankCmd:
-		return m.yank(true)
-	case actOpenFile, actYankFile, actViewFile:
-		return m.fileKey(act)
-	case actLabel:
-		return m.startLabel()
-	case actApprove, actSendBack:
-		if _, ok := m.archiveTarget(); act == actApprove && (ok || m.view.kind == entryProjects && m.focus == PaneMain) {
-			return m.startArchive()
-		}
-		return m.startDecide(act == actApprove)
-	case actArchived:
-		return m.toggleArchived()
-	case actOpenAgent:
-		return m.startOpenAgent()
-	case actYankRaw:
-		return m.yankRaw()
-	case actRaw:
-		m.toggleRaw()
-	case actPin:
-		m.togglePin()
-	case actRun:
-		return m.startRun()
-	case actAnswer, actDecisions:
-		return m.openDecisions()
-	case actEdit:
-		return m.startEdit()
-	case actDelete:
-		m.startDelete()
-	case actReact:
-		m.startReact()
-	case actGoChannel:
-		return m.focusChannels()
-	case actEscape:
-		return m.clearMsgFilter()
-	case actFollow:
-		return m.toggleFollow()
-	case actMarkRead:
-		if m.maxable() && (m.view.kind != entryInbox || m.focus == PaneThread) {
-			m.toggleMax()
-			return nil
-		}
-		return m.markInbox(act)
-	case actMarkUnread, actMarkThrough:
-		return m.markInbox(act)
-	case actSnooze:
-		return m.startSnooze()
-	case actDone:
-		return m.markDone()
-	case actInboxUnread:
-		if m.view.kind == entryInbox {
-			m.inboxUnread = !m.inboxUnread
-			return m.loadItems(false)
-		}
+	case actQuit:
+		return tea.Quit
+	case actDown:
+		m.helpOff++
+	case actUp:
+		m.helpOff--
+	case actHalfDown:
+		m.helpOff += m.helpRows() / 2
+	case actHalfUp:
+		m.helpOff -= m.helpRows() / 2
+	case actGo:
+		m.helpOff = 0
+	case actBottom:
+		m.helpOff = 1 << 30
+	case actHelp, actEscape:
+		m.help = false
+	}
+	return nil
+}
+
+func (m *Model) do(act action) tea.Cmd {
+	switch act {
+	case actQuit:
+		return tea.Quit
 	case actHelp:
 		m.help, m.helpOff = true, 0
-	case actBack:
-		if !m.threadOpen {
-			return tea.Quit
-		}
-		return m.toggleThread()
-	case actHistoryBack:
-		return m.goBack()
-	case actInsert:
-		return m.insert()
-	case actDrawer:
-		m.toggleDrawer()
-	case actReply, actReplyQuote:
-		return m.startReply(act == actReplyQuote)
+		return nil
+	case actMenu:
+		m.openMenu()
+		return nil
+	case actGo:
+		m.openGo()
+		return nil
+	case actEscape:
+		return m.back()
 	case actFocusNext:
 		m.cycleFocus(1)
+		return nil
 	case actFocusPrev:
 		m.cycleFocus(-1)
+		return nil
+	case actFind:
+		return m.startFind()
+	}
+	switch m.screen() {
+	case screenBoard, screenMission, screenEdits:
+		return m.missionAct(act)
+	case screenClones, screenClonesDay:
+		return m.clonesAct(act)
+	case screenDrawer:
+		switch act {
+		case actLeft:
+			return m.selectSeg(m.seg - 1)
+		case actRight:
+			return m.selectSeg(m.seg + 1)
+		}
+	case screenProjects:
+		switch act {
+		case actNew:
+			return m.startProjForm()
+		case actMark:
+			m.toggleMark()
+			return nil
+		}
+	case screenTasks:
+		switch act {
+		case actLeft:
+			m.setTab(m.taskTab - 1)
+			return nil
+		case actRight:
+			m.setTab(m.taskTab + 1)
+			return nil
+		}
+	case screenTaskCard:
+		if act == actAnswer {
+			return m.taskAction(keyFor(screenTaskCard, actAnswer))
+		}
+	}
+	switch act {
+	case actAnswer:
+		return m.answerMessage()
+	case actMaximize:
+		if m.maxable() {
+			m.toggleMax()
+		}
+	case actSnooze:
+		return m.openSnooze()
+	case actDone:
+		return m.markDone()
+	case actInsert:
+		return m.insert()
+	case actReply:
+		return m.startReply(false)
 	case actOpen:
 		if cmd, ok := m.enterPreview(); ok {
 			return cmd
 		}
 		return m.open()
-	case actToggleThread:
-		return m.toggleThread()
-	case actFold:
-		if m.focus != PaneSidebar && m.selectedID() != 0 {
-			m.togglePin()
-			return nil
-		}
-		return m.fold()
 	case actNextUnread:
-		return m.jumpUnread(1)
-	case actPrevUnread:
-		return m.jumpUnread(-1)
-	case actGoInbox:
-		return m.goView(view{kind: entryInbox})
-	case actGoTasks:
-		return m.goView(view{kind: entryTasks})
-	case actGoClones:
-		return m.goView(view{kind: entryClones})
-	case actGoMissions:
-		if m.msn.src == nil {
-			return nil
-		}
-		return m.goView(view{kind: entryMissions})
-	case actTabPrev:
-		m.setTab(m.taskTab - 1)
-	case actTabNext:
-		m.setTab(m.taskTab + 1)
-	case actTabN:
-		if m.view.kind == entryInbox && msg.Code >= '1' && int(msg.Code-'1') < len(inboxReasons) {
-			m.inboxReason = inboxReasons[msg.Code-'1']
-			return m.loadItems(false)
-		}
-		m.setTab(int(msg.Code - '1'))
-	case actFilter:
-		return m.startFilter()
-	case actUnchip:
-		return m.removeChip()
-	case actGoLink:
-		return m.goLink()
-	case actClaim, actRelease, actRenew, actBlock, actUnblock, actReopen, actCancel:
-		return m.taskAction(act)
+		return m.nextUnread()
 	case actDown:
 		return m.moveBy(1)
 	case actUp:
@@ -1905,10 +1804,66 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+func (m *Model) back() tea.Cmd {
+	if m.found != nil {
+		m.found = nil
+		return nil
+	}
+	switch m.screen() {
+	case screenDrawer:
+		m.focus = PaneMain
+		return nil
+	case screenThread, screenTaskCard:
+		return m.toggleThread()
+	case screenEdits:
+		m.msn.edits = false
+		return nil
+	case screenMission:
+		m.closeCard()
+		return nil
+	case screenClonesDay:
+		if m.clones.window != 0 {
+			m.clones.dayOn, m.clones.zoomSet = false, false
+			return nil
+		}
+	case screenProjects:
+		if len(m.projMarks) > 0 {
+			m.projMarks = nil
+			return nil
+		}
+	case screenTasks:
+		if len(m.taskChips) > 0 {
+			m.taskChips = nil
+			m.keepCardSelected("not in this filter")
+			load := m.loadItems(false)
+			m.noteSeq = m.seq
+			return load
+		}
+	}
+	switch {
+	case len(m.msgChips) > 0 && m.view.kind != entryTasks:
+		return m.clearMsgFilter()
+	case m.threadOpen:
+		return m.toggleThread()
+	}
+	m.flash = "nothing to go back from: g goes places, ctrl+c quits"
+	return nil
+}
+
+func (m *Model) startFind() tea.Cmd {
+	switch m.screen() {
+	case screenBoard, screenMission, screenEdits:
+		return m.startMissionJump()
+	case screenTasks, screenTaskCard:
+		return m.startFilter()
+	}
+	return m.startSearch("")
+}
+
 // insert starts writing in the focused pane's composer.
 func (m *Model) insert() tea.Cmd {
 	if m.view.kind == entryTasks {
-		m.flash = "tasks have no composer: o opens the task's thread"
+		m.flash = "tasks have no composer: space o opens the task's thread"
 		return nil
 	}
 	// In the thread pane, i writes in its Reply composer, as Slack's
@@ -1917,7 +1872,7 @@ func (m *Model) insert() tea.Cmd {
 		return m.startWriting(true)
 	}
 	if m.mainDraftKey() == "" {
-		m.flash = "open a channel to write; r replies in the selected thread"
+		m.flash = "open a channel to write"
 		return nil
 	}
 	m.showMain()
@@ -2008,7 +1963,7 @@ func (m *Model) open() tea.Cmd {
 			return nil
 		}
 		if m.view.kind == entryScheduled {
-			m.openScheduleActions()
+			m.openMenu()
 			return nil
 		}
 		if m.view.kind == entryInbox || m.view.kind == entryThreads || m.view.kind == entryFollowThread {
@@ -2016,30 +1971,6 @@ func (m *Model) open() tea.Cmd {
 		}
 		m.threadOpen, m.focus = true, PaneThread
 		return m.loadThread()
-	}
-	return nil
-}
-
-// fold toggles the section under the cursor. On a channel it folds the
-// section the channel sits in, as vim's za closes the fold around the
-// cursor, and moves the cursor to that section's header.
-func (m *Model) fold() tea.Cmd {
-	if m.sideCur >= len(m.side) {
-		return nil
-	}
-	r := m.side[m.sideCur]
-	switch {
-	case r.foldable:
-		return m.toggleFold(r.path)
-	case r.kind == entryChannel:
-		parent := m.sectionOf(r.path)
-		cmd := m.toggleFold(parent)
-		for i, row := range m.side {
-			if row.path == parent && row.kind == entryGroup {
-				m.sideCur = i
-			}
-		}
-		return cmd
 	}
 	return nil
 }
@@ -2054,25 +1985,13 @@ func (m *Model) toggleFold(path string) tea.Cmd {
 	return m.saveState()
 }
 
-// jumpUnread opens the next (dir 1) or previous (dir -1) channel in sidebar
-// order that has unread messages, wrapping around, folded sections included.
-func (m *Model) jumpUnread(dir int) tea.Cmd {
+func (m *Model) nextUnread() tea.Cmd {
 	order := channelOrder(m.sections())
 	n := len(order)
-	pos := -1
-	if dir < 0 {
-		pos = n
-	}
-	for i, c := range order {
-		if m.view.kind == entryChannel && c.Path == m.view.path {
-			pos = i
-		}
-	}
+	pos := slices.IndexFunc(order, func(c sectionChannel) bool { return m.view.kind == entryChannel && c.Path == m.view.path })
 	for step := 1; step <= n; step++ {
-		c := order[((pos+dir*step)%n+n)%n]
+		c := order[(pos+step)%n]
 		if c.Unread > 0 && !(m.view.kind == entryChannel && c.Path == m.view.path) {
-			// A jump opens the channel, as Slack's does: focus moves into
-			// the main pane, so the channel stays engaged and marks.
 			m.focus = PaneMain
 			return m.openView(view{kind: entryChannel, path: c.Path})
 		}

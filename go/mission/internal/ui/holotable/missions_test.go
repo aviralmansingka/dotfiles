@@ -45,7 +45,7 @@ func TestMissionsBoardFollowsTheTabRepo(t *testing.T) {
 		if strings.Contains(screen, "Quarterly access review") {
 			t.Fatalf("%v: board shows another repo's mission:\n%s", size, screen)
 		}
-		press(m, "a")
+		press(m, " a")
 		assertFrame(t, m, size[0], size[1])
 		if size[0] > 100 && !strings.Contains(screenText(m), "Quarterly access") {
 			t.Fatalf("%v: a does not show every repo:\n%s", size, screenText(m))
@@ -94,7 +94,7 @@ func TestMissionFinishingOnItsPageStaysOpen(t *testing.T) {
 func TestMissionsBoardKeysSitOnTheLastRow(t *testing.T) {
 	m := missionsModel(t, 160, 45, NewDemoMissions(time.Now()))
 	rows := plain(m)
-	if !strings.Contains(rows[len(rows)-1], "h/j/k/l move") {
+	if !strings.Contains(rows[len(rows)-1], "n new") {
 		t.Fatalf("the key hints are not on the last row:\n%s", strings.Join(rows, "\n"))
 	}
 }
@@ -114,9 +114,9 @@ func TestMissionsSidebarCountsYourCalls(t *testing.T) {
 		}
 	}
 	check(2)
-	press(m, "a")
+	press(m, " a")
 	check(3)
-	press(m, "a")
+	press(m, " a")
 	check(2)
 }
 

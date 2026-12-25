@@ -21,7 +21,7 @@ capture narrow-start
 # A tap selects the review thread, a second opens it beside the list.
 click 10 12
 click 10 12
-wait /Thread +q close.*Second reply/
+wait /Thread +esc close.*Second reply/
 expect /Welcome to the bridge/
 expect-not /‹/
 sleep 0.5
@@ -34,10 +34,10 @@ type Replied from a narrow terminal.
 key Enter
 wait /Replied from.*narrow/
 sleep 0.3
-key q
+key Escape
 sleep 1
 expect /3 replies/
-expect-not /q close/
+expect-not /esc close/
 capture narrow-closed
 
 # At 60 columns the list would keep 38: the thread is a sheet, and a tap on

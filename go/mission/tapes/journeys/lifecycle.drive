@@ -13,7 +13,7 @@ wait /Tracker edits flow back/
 key l
 key Enter
 wait /#2 .*◉ running/
-key S
+key Space S
 wait /stop tracker-sync ·/
 key Enter
 wait /dotfiles\/tracker-sync stopped/ 10
@@ -40,12 +40,15 @@ wait /dotfiles\/tape-count defined/ 10
 wait /Count the drive tapes/ 10
 key Enter
 wait /READY +Count the drive tapes/
-expect /s start +X cancel +D brief/
-expect-not /S stop/
+expect /s start/
+key Space
+wait /X Cancel….*D Edit the brief/
+expect-not /S Stop/
+key Escape
 capture lifecycle-defined
 
 run sed -i 's/how many tapes there are/the number of tapes/' "$JOURNEY_ROOT/next.md"
-key D
+key Space D
 wait /The README says the number of tapes/ 10
 
 key s
@@ -53,38 +56,38 @@ wait /enter starts tape-count/
 key Enter
 wait /dotfiles\/tape-count started/ 15
 wait /RUNNING +Count the drive tapes/ 10
-wait /S stop/
+expect-not /s start/
 capture lifecycle-started
-key S
+key Space S
 wait /stop tape-count ·/
 type Wrong repo
 key Enter
 wait /dotfiles\/tape-count stopped/ 10
-wait /u resume/ 10
+wait /s resume/ 10
 expect /STOPPED +Count the drive tapes/
-expect-not /S stop/
+expect-not /RUNNING +Count/
 capture lifecycle-stopped
 run MISSION_ACTOR= mission steps dotfiles/tape-count --record
 expect-run /"status": "stopped"/
-key u
+key s
 wait /dotfiles\/tape-count resumed/ 15
-wait /S stop/ 10
-key X
+wait /RUNNING +Count the drive tapes/ 10
+key Space X
 wait /cancel tape-count ·/
 key Enter
 wait /it needs a note; nothing was sent/
-key X
+key Space X
 type Not worth it
 key Enter
 wait /dotfiles\/tape-count canceled/ 10
-wait /R reopen/ 10
+wait /s reopen/ 10
 expect /CANCELED +Count the drive tapes/
 capture lifecycle-canceled
-key R
+key s
 wait /reopen tape-count ·/
 key Enter
 wait /dotfiles\/tape-count reopened/ 15
-wait /S stop/ 10
+wait /RUNNING +Count the drive tapes/ 10
 key Escape
 wait /YOUR CALL/
 
@@ -95,8 +98,8 @@ key Enter
 wait /Judges vote on step output/
 key k
 wait /S01 · Judge seat and prompt/
-wait /R retry S01/
-key R
+wait /s retry S01/
+key s
 wait /retry S01 judge-panel ·/
 type Score both answers
 key Enter

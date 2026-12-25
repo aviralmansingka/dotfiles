@@ -18,10 +18,10 @@ key g d
 wait /Decisions · 3 waiting/
 expect /▾ sandbox\/decisions 2/
 expect /▾ sandbox\/gates 1/
-type ]
+key Space c
 wait /before it in m\/sandbox\/decisions/
 capture j4-context
-type [
+key Space q
 key Enter
 wait /Decisions · 2 waiting/
 expect /Where should options live/

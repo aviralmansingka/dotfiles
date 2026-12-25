@@ -47,7 +47,7 @@ const (
 
 // draft is one composer's unsent post: a channel's root post, or a reply in
 // one thread. Drafts live in memory per channel and per thread, so leaving
-// a channel or a thread, or going back with ctrl+o, keeps what was written.
+// a channel or a thread, or going back with g o, keeps what was written.
 // The text of the draft a composer shows lives in that composer; text holds
 // it while the composer shows another draft.
 type draft struct {
@@ -276,7 +276,7 @@ func (m *Model) writeKey(msg tea.KeyPressMsg) tea.Cmd {
 	if picked && msg.Text == " " {
 		return nil
 	}
-	if key.Matches(msg, binding(actEscape).Binding) {
+	if msg.Code == tea.KeyEscape {
 		if m.comp != nil {
 			m.compOff, m.comp = m.comp.at, nil
 			return nil
@@ -429,33 +429,35 @@ func (m *Model) slash(name string, d *draft, text string) (tea.Cmd, bool) {
 	case "/later":
 		return m.later(name, d, m.replying, strings.TrimPrefix(text, "/later")), true
 	case "/new":
-		path, private := "", false
-		for _, f := range fields[1:] {
-			switch {
-			case f == "--private":
-				private = true
-			case path == "":
-				path = strings.TrimPrefix(f, "#")
-			default:
-				d.err = errors.New("/new PATH [--private]: one path")
-				return nil, true
-			}
-		}
-		if path == "" {
-			d.err = errors.New("/new PATH [--private]: name the channel")
-			return nil, true
-		}
-		if err := bus.ValidChannel(path); err != nil {
-			d.err = err
-			return nil, true
-		}
-		d.sending, d.err = true, nil
-		ctx, s, actor := m.ctx, m.store, m.actor
-		return func() tea.Msg {
-			return createdMsg{key: name, path: path, err: s.CreateChannel(ctx, path, private, actor)}
-		}, true
+		cmd, err := m.newChannel(name, fields[1:])
+		d.sending, d.err = err == nil, err
+		return cmd, true
 	}
 	return nil, false
+}
+
+func (m *Model) newChannel(key string, fields []string) (tea.Cmd, error) {
+	path, private := "", false
+	for _, f := range fields {
+		switch {
+		case f == "--private":
+			private = true
+		case path == "":
+			path = strings.TrimPrefix(f, "#")
+		default:
+			return nil, errors.New("a new channel takes one PATH and --private")
+		}
+	}
+	if path == "" {
+		return nil, errors.New("name the new channel: PATH [--private]")
+	}
+	if err := bus.ValidChannel(path); err != nil {
+		return nil, err
+	}
+	ctx, s, actor := m.ctx, m.store, m.actor
+	return func() tea.Msg {
+		return createdMsg{key: key, path: path, err: s.CreateChannel(ctx, path, private, actor)}
+	}, nil
 }
 
 // applyCreated opens a channel /new made.
@@ -465,6 +467,9 @@ func (m *Model) applyCreated(v createdMsg) tea.Cmd {
 		d.sending, d.err = false, v.err
 	}
 	if v.err != nil {
+		if d == nil {
+			m.flash = v.err.Error()
+		}
 		return nil
 	}
 	m.setDraftText(v.key, "")
@@ -531,7 +536,9 @@ func (m *Model) updateCompose(msg tea.Msg) (tea.Cmd, bool) {
 	case actorsMsg:
 		if v.err == nil {
 			m.actors = v.actors
-			if m.mode == ModeJump {
+			if m.mode == ModeJump && m.jump.search {
+				return m.runSearch(), true
+			} else if m.mode == ModeJump {
 				m.refreshJump()
 			} else {
 				m.complete()

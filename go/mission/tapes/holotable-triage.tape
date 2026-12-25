@@ -33,12 +33,12 @@ Wait+Screen@15s /Message #general/
 Sleep 800ms
 Type "gi"
 Sleep 800ms
-Type "2"
+Type " F2"
 Sleep 1200ms
 Screenshot tapes/out/holotable-triage-mentions.png
 Sleep 800ms
 
-Type "s"
+Type "ss"
 Sleep 600ms
 Type "4s"
 Sleep 500ms
@@ -54,7 +54,7 @@ Sleep 1200ms
 Screenshot tapes/out/holotable-triage-woke.png
 Sleep 1500ms
 
-Ctrl+K
+Type "/"
 Sleep 500ms
 Type "general"
 Sleep 500ms
@@ -62,12 +62,12 @@ Enter
 Sleep 1s
 Type "G"
 Sleep 600ms
-Type "f"
+Type " f"
 Wait+Screen@10s /★/
 Sleep 3s
 Screenshot tapes/out/holotable-triage-watch.png
 Sleep 1s
-Ctrl+K
+Type "/"
 Sleep 500ms
 Type "Tags"
 Sleep 500ms

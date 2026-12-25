@@ -28,13 +28,13 @@ func TestFullWidthCardSlashAndInsert(t *testing.T) {
 	if _, mainW, _ := m.columns(); m.focus != PaneMain || mainW == 0 {
 		t.Fatalf("after esc focus is %s with main %d", m.focus, mainW)
 	}
-	// The tasks view has no composer: i says so where notices show, the
-	// card's header, and leaves the card open.
+	// The tasks view has no composer: i does nothing
+	// and leaves the card open.
 	press(m, "enter", "i")
-	if !m.threadOpen || m.mode != ModeNormal || m.focus != PaneThread || !strings.Contains(threadColumnOr(m), "tasks have no composer") {
+	if !m.threadOpen || m.mode != ModeNormal || m.focus != PaneThread {
 		t.Fatalf("i under the card: open %v mode %s focus %s:\n%s", m.threadOpen, m.mode, m.focus, threadColumnOr(m))
 	}
-	press(m, "q")
+	press(m, "esc")
 	// Focus never stays on the main pane while the card covers it.
 	press(m, "enter")
 	m.focus = PaneMain
@@ -66,20 +66,21 @@ func TestCardAndHighlightStayInStep(t *testing.T) {
 		t.Fatalf("the card does not say it left the tab:\n%s", threadColumn(m))
 	}
 	// A tab change with the card open keeps the card's task selected.
-	press(m, "l") // waiting
+	press(m, "shift+tab", "l") // waiting
 	if m.taskSel != id || m.taskRows[m.mainCur].ID != id || !strings.Contains(mainColumn(m), "not in this tab") {
 		t.Fatalf("after l: selected %s, rows %v", m.taskSel, rowIDs(m))
 	}
-	press(m, "6") // completed: it belongs here, unmarked
+	press(m, "llll") // completed: it belongs here, unmarked
 	if strings.Contains(mainColumn(m), "in this tab") || m.taskRows[m.mainCur].ID != id {
 		t.Fatalf("in its own tab the row is still marked:\n%s", mainColumn(m))
 	}
-	press(m, "2", "q") // waiting, then close the card: the out row goes
+	toTab(m, "waiting")
+	press(m, "esc") // waiting, then close the card: the out row goes
 	if slices.ContainsFunc(m.taskRows, func(t Task) bool { return t.ID == id }) {
 		t.Fatalf("the out row stayed after the card closed: %v", rowIDs(m))
 	}
 	// A filter that leaves the card's task out says so, once its load lands.
-	press(m, "1")
+	toTab(m, "open")
 	selectTask(t, m, "dotfiles/bus-store/S02")
 	press(m, "enter", "/", "label:area=ui", "enter")
 	if m.taskSel != "dotfiles/bus-store/S02" || !strings.Contains(mainColumn(m), "not in this filter") ||
@@ -103,10 +104,6 @@ func TestChipsWrapAndHeadersAlign(t *testing.T) {
 			if !strings.Contains(frame, chipText(c)) {
 				t.Fatalf("%dx%d: chip %q is hidden:\n%s", w, h, chipText(c), frame)
 			}
-		}
-		press(m, "x")
-		if strings.Contains(strings.Join(plain(m), "\n"), "priority=low") || len(m.taskChips) != 4 {
-			t.Fatalf("%dx%d: x did not remove the last chip shown", w, h)
 		}
 		// The header boxes line up: the sidebar's divider and the main
 		// pane's and the card's bottom edges share one row.
