@@ -1,0 +1,44 @@
+# Both sides edit S03 before a sync: the ticket's acceptance and the mission's model.
+# The page shows both versions, and keeping the ticket's settles it. Then GitHub
+# refuses a write, and the board says how far behind it is until the next sync.
+size 160x45
+run bash "$JOURNEY_SEED"
+start holotable
+wait /◆ Missions/
+key g m
+wait /Tracker edits flow back/
+key l
+key Enter
+wait /RUNS ON/
+key j
+wait /S03 · Revert refused edits with a comment/
+run curl -fsS -X POST -G "$JOURNEY_CONTROL/replace" --data-urlencode key=S03 --data-urlencode "old=The revert comment says why." --data-urlencode "new=The revert comment names the refused field."
+key m
+wait /harness +pi +claude +codex/
+key h
+sleep 0.2
+key Enter
+wait /S03 runs on claude/ 10
+wait /SPEC CONFLICT/ 15
+expect /The revert comment says why\./
+expect /The revert comment names the refused field\./
+expect /harness:claude/
+expect /harness:codex/
+capture spec-conflict-page
+key Escape
+wait /≠ spec conflict/
+capture spec-conflict-board
+
+run MISSION_ACTOR= mission tracker keep dotfiles/tracker-sync tracker
+wait /YOUR CALL 1/ 15
+expect-not /≠ spec conflict/
+run MISSION_ACTOR= mission steps dotfiles/tracker-sync --record
+expect-run /names the refused field/
+
+run curl -fsS -X POST "$JOURNEY_CONTROL/refuse"
+run printf -- '---\ntitle: Written while GitHub is down\ngoal: Wait in the queue.\nkind: research\nsteps:\n- title: Wait\n---\nWait.\n' >"$JOURNEY_ROOT/late.md"
+run MISSION_ACTOR= mission define dotfiles/late --file "$JOURNEY_ROOT/late.md"
+wait /GitHub aviralmansingka\/dotfiles is behind by 1 write/ 15
+capture sync-behind-board
+run mission doctor || true
+expect-run /FAIL +trackers +GitHub aviralmansingka\/dotfiles is behind by 1 write on 1 mission/
