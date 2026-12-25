@@ -59,9 +59,19 @@ The host files say only what makes a host different:
 
 | Host file | Carries |
 | --- | --- |
-| `nix/hosts/homelab.nix` | user `avirus`, home, checkout `/home/avirus/dotfiles`, `sops.defaultSopsFile = secrets/homelab.yaml`, the personal Rex server (`services.rex` with its own Tailscale node `homelab-rex`) |
-| `nix/hosts/devbox.nix` | user `aviral`, home, checkout `/home/aviral/dotfiles` (an assumption the owner confirms), Pi's KV path `shared/opengateway`, `sops.defaultSopsFile = secrets/devbox.yaml`, a Rex server without its own Tailscale node, and the mission dispatcher that answers for the repos and missions homed here |
+| `nix/hosts/homelab.nix` | user `avirus`, home, checkout `/home/avirus/dotfiles`, `sops.defaultSopsFile = secrets/homelab.yaml`, the personal Rex server (`services.rex` with its own Tailscale node `homelab-rex`), `claude-remote-control` |
+| `nix/hosts/devbox.nix` | user `aviral`, home, checkout `/home/aviral/dotfiles` (an assumption the owner confirms), Pi's KV path `shared/opengateway`, `sops.defaultSopsFile = secrets/devbox.yaml`, a Rex server without its own Tailscale node, and the mission dispatcher that answers for the repos and missions homed here, `claude-remote-control` |
 | `nix/hosts/fleet.nix` | user `ubuntu`, home `/home/ubuntu`; no checkout, so every link is pinned; no sops file |
+
+`nix/services/claude-remote-control.nix` keeps `claude remote-control` running in
+`~/dotfiles`, so claude.ai projects list the machine as a device of its own. It stays
+off until the machine is signed in. Once per machine, in a terminal on it:
+
+```sh
+claude auth login
+cd ~/dotfiles && claude remote-control   # answer y to both questions, then Ctrl+C
+systemctl --user start claude-remote-control
+```
 
 The Mac's identity and checkout sit in `nix/modules/macbook/home.nix`, which is
 its host module.

@@ -113,7 +113,8 @@ in layer"
 
 PI_DAEMONS=(pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync)
 MISSION_DAEMONS=(mission-slack mission-dispatch-commander)
-DEVBOX_HOST_UNITS='["sops-nix.service", "rex.service", "mission-dispatch-commander.service"]'
+DIRECT_DEVICE_HOSTS=(homelab devbox)
+DEVBOX_HOST_UNITS='["sops-nix.service", "rex.service", "mission-dispatch-commander.service", "claude-remote-control.service"]'
 DEVBOX_HOST_SECRETS='["openbao-approle.json"]'
 
 STACK_APPLY="ls: let
@@ -450,6 +451,11 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
   if [ -z "$got" ]; then pass "(3) devbox: no user unit has a WantedBy (beyond its own: $(jq -r 'join(", ")' <<<"$DEVBOX_HOST_UNITS"))"; else fail "(3) devbox: user unit(s) with a WantedBy: $got"; fi
   got="$(jq -r '.workstation.units | to_entries | map(select(.value | length > 0) | "\(.key) (WantedBy \(.value | join(" ")))") | join(", ")' "$ST")"
   if [ -z "$got" ]; then pass "(3) workstation layer: no user unit has a WantedBy"; else fail "(3) workstation layer: user unit(s) with a WantedBy: $got"; fi
+
+  for h in "${DIRECT_DEVICE_HOSTS[@]}"; do
+    w="$(jq -r --arg h "$h" '.[$h].systemdUserUnits["claude-remote-control.service"] // [] | join(" ")' "$D")"
+    if [[ " $w " == *" default.target "* ]]; then pass "(4) $h: claude-remote-control.service WantedBy default.target"; else fail "(4) $h: claude-remote-control.service WantedBy [${w}], expected default.target"; fi
+  done
 
   for d in "${PI_DAEMONS[@]}" "${MISSION_DAEMONS[@]}"; do
     w="$(jq -r --arg u "$d.service" '.homelab.systemdUserUnits[$u] // empty | join(" ")' "$D")"

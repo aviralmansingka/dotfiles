@@ -1,6 +1,8 @@
 { lib, ... }:
 
 {
+  imports = [ ../services/claude-remote-control.nix ];
+
   home.username = lib.mkDefault "avirus";
   home.homeDirectory = lib.mkDefault "/home/avirus";
 
