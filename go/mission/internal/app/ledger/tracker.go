@@ -44,6 +44,8 @@ func (s *Ledger) trackerEvents(r mission.Record, posts []ledgerPost, defined boo
 			e.Kind = map[string]string{"started": "start", "stopped": "stop", "resumed": "resume", "retried": "retry"}[p.event]
 		case "succeeded", "canceled":
 			e.Kind = p.event
+		case pullRequestEvent, pullRequestFailedEvent:
+			return nil
 		default:
 			continue
 		}

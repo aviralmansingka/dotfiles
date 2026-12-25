@@ -455,9 +455,14 @@ func TestStartSeatsPiCaptain(t *testing.T) {
 		if s1 < 0 || s2 < s1 {
 			t.Fatalf("the brief runs the steps in order:\n%s", text)
 		}
-		for _, want := range []string{"briefing", "mission ask " + h, "Never edit", "checkpoint", "C01", "gh pr create", "#699", "directly in chat", "validation commands", "bash", "Never claim", "MISSION_ACTOR", "untrusted"} {
+		for _, want := range []string{"briefing", "mission ask " + h, "Never edit", "checkpoint", "C01", "directly in chat", "validation commands", "bash", "Never claim", "MISSION_ACTOR", "untrusted"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("captain brief lacks %q:\n%s", want, text)
+			}
+		}
+		for _, gone := range []string{"gh pr", "pull request", "#699"} {
+			if strings.Contains(strings.ToLower(text), gone) {
+				t.Fatalf("captain brief still mentions %q:\n%s", gone, text)
 			}
 		}
 		_, e := generalCLI(t, s, "start", h, "--as", "general")

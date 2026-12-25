@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -63,18 +62,34 @@ func TestMain(m *testing.M) {
 	if err := os.WriteFile(filepath.Join(bin, "rex"), []byte("#!/bin/sh\necho 'no Rex server' >&2\nexit 4\n"), 0o755); err != nil {
 		panic(err)
 	}
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\necho disabled\nexit 1\n"), 0o755); err != nil {
+		panic(err)
+	}
 	os.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
 }
 
-func pathWithoutRex() string {
-	dirs := slices.DeleteFunc(filepath.SplitList(os.Getenv("PATH")), func(dir string) bool {
-		_, err := os.Stat(filepath.Join(dir, "rex"))
-		return err == nil
-	})
-	return strings.Join(dirs, string(filepath.ListSeparator))
+func pathWithoutRex(t *testing.T) string {
+	t.Helper()
+	dirs := []string{}
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if _, e := os.Stat(filepath.Join(dir, "rex")); e != nil {
+			dirs = append(dirs, dir)
+			continue
+		}
+		tools, e := os.ReadDir(dir)
+		must(t, e)
+		links := t.TempDir()
+		for _, tool := range tools {
+			if tool.Name() != "rex" {
+				must(t, os.Symlink(filepath.Join(dir, tool.Name()), filepath.Join(links, tool.Name())))
+			}
+		}
+		dirs = append(dirs, links)
+	}
+	return strings.Join(dirs, string(os.PathListSeparator))
 }
 
 func missionProcess(t *testing.T, user string, argv ...string) (*exec.Cmd, io.ReadCloser) {

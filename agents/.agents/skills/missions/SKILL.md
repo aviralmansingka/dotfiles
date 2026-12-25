@@ -36,6 +36,7 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 | `revive` | general |
 | `import` | general |
 | `retry` | general, commander, captain |
+| `pr` | general, commander, captain |
 | `claim` | captain, trooper |
 | `complete` | captain, trooper, scout, judge |
 | `fail` | captain, trooper, scout, judge |
@@ -111,6 +112,7 @@ A STEP is `S01` inside `$MISSION_HANDLE`, `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 | `mission complete STEP --brief FILE` | Verify and complete a step; required check failures keep its claim. |
 | `mission fail STEP --brief FILE [--note TEXT]` | Record the failed attempt and its briefing. |
 | `mission retry STEP --note TEXT` | Start a fresh attempt from the recorded step base. It is not mission recovery. |
+| `mission pr REPO/SLUG` | Retry a pull request that failed to open on success. It finds an existing one before it opens another. |
 | `mission progress REPO/SLUG --status working --summary TEXT --event-id ID` | Record progress in the current run. Reuse an event ID only to resend the same event. |
 | `mission heartbeat REPO/SLUG` | Update the machine-local heartbeat for `$MISSION_RUN`. The wrapper does this for its trooper. |
 | `mission open STEP [RUN] [--go]` | Focus a live run or show its transcript or resume command. `--go` runs the command locally when supported. |
@@ -151,8 +153,9 @@ on the step it follows; in Holotable, `A` and `V` do the same. Either clears the
 checkpoint's inbox entries. Otherwise the permitted rank can change an eligible
 definition or retry a failed step. Retry resets the unmerged step branch to its
 recorded base and adds the note to the new briefing. Do not weaken checks to
-get a pass. The repository queue squash-merges the eventual mission PR. On
-success the captain opens that PR; automatic PR opening is follow-up #699.
+get a pass. On success the CLI pushes the mission branch and opens the pull
+request itself; no agent opens one. `mission list` shows its link, or the retry
+command if the push or GitHub failed. The repository queue squash-merges it.
 
 An attempt is one step try, with a budget per step. A sortie is one mission try.
 Both defaults are three. A failure that spends a step's last attempt ends the
