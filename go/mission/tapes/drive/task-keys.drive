@@ -1,6 +1,6 @@
 # Every key on a task card runs its mission command against a real ledger: a
 # trooper claims, renews, blocks, unblocks and releases; the general sends back,
-# accepts, cancels, reopens and resumes. A stub pi stands in for the crew.
+# accepts, cancels, reopens and resumes. Stub pi and rex stand in for the crew.
 # From the repo root:
 #   scripts/holo-drive go/mission/tapes/drive/task-keys.drive
 size 150x44
@@ -8,6 +8,7 @@ env MISSION_HOLOTABLE_MOTION=off
 
 run mkdir -p "$MISSION_STATE/../sandbox" && git init -q "$MISSION_STATE/../sandbox" && mission repo add sandbox --checkout "$MISSION_STATE/../sandbox" --tracker none >/dev/null
 run printf '#!/bin/sh\nexit 0\n' >"$(dirname "$(command -v mission)")/pi" && chmod +x "$(dirname "$(command -v mission)")/pi"
+run printf '#!/bin/sh\nexit 1\n' >"$(dirname "$(command -v mission)")/rex" && chmod +x "$(dirname "$(command -v mission)")/rex"
 run printf '%s\n' '---' 'title: Task keys' 'kind: research' 'goal: Drive every key on the task card' 'steps:' '    - {id: S01, title: Write the note, labels: {harness: pi, attempts: "9"}}' '    - {id: S02, title: Publish the note, labels: {harness: pi}}' 'checkpoints:' '    - {id: C01, after: S01, kind: human, question: "Does the note read well?"}' '---' 'Task keys.' >"$MISSION_STATE/../brief.md"
 run mission define sandbox/task-keys --file "$MISSION_STATE/../brief.md" >/dev/null
 run printf '# Result\n\n## Outcome\nPassed\n\n## Summary\nWrote the note.\n\n## Changes\nAdded the note.\n\n## Evidence\n- note.md\n' >"$MISSION_STATE/../result.md"
