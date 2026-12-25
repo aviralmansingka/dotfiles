@@ -48,6 +48,7 @@ type Sortie struct {
 	Machine string        `yaml:"machine,omitempty" json:"machine,omitempty"`
 	Session string        `yaml:"session_file,omitempty" json:"session_file,omitempty"`
 	Seat    *Seat         `yaml:"seat,omitempty" json:"seat,omitempty"`
+	Revived string        `yaml:"revived_at,omitempty" json:"revived_at,omitempty"`
 }
 
 type Move struct {

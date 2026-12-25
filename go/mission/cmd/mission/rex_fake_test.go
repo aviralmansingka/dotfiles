@@ -25,6 +25,8 @@ type rexFake struct {
 	spawn    func(block string, options map[string]any)
 }
 
+const leftover = "\x00"
+
 type fakeFloat struct {
 	session, window, layer, block, state, label string
 	bounds                                      any
@@ -82,7 +84,7 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		for _, win := range f.windows[label] {
 			id := f.windowID(label, win)
 			out = append(out, map[string]any{
-				"label":     win,
+				"label":     strings.TrimSuffix(win, leftover),
 				"window_id": id,
 				"layers": append([]any{map[string]any{
 					"kind":   "tiled",
@@ -149,6 +151,32 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		return map[string]any{"window_id": text(a["window_id"])}, nil
 	case "session.focus_block":
 		return map[string]any{"block_id": text(a["block_id"])}, nil
+	case "session.move_block":
+		for label, wins := range f.windows {
+			for _, win := range wins {
+				if f.rootBlock(label, win) != text(a["anchor_block_id"]) {
+					continue
+				}
+				id, moved := f.windowID(label, win), text(a["block_id"])
+				f.floats = slices.DeleteFunc(f.floats, func(l fakeFloat) bool { return l.block == moved })
+				f.splits[id] = append(f.splits[id], moved)
+				f.windows[label] = slices.DeleteFunc(f.windows[label], func(win string) bool {
+					return strings.HasSuffix(win, leftover) && len(f.floatsIn(f.windowID(label, win))) == 0
+				})
+				return map[string]any{"created_split_id": f.id("split")}, nil
+			}
+		}
+		return nil, fmt.Errorf("block not found: %v (code=not_found)", a["anchor_block_id"])
+	case "session.float_block":
+		for id, blocks := range f.splits {
+			if i := slices.Index(blocks, text(a["block_id"])); i >= 0 {
+				f.splits[id] = slices.Delete(blocks, i, i+1)
+				l := fakeFloat{session: f.labelOf(text(a["session_id"])), window: id, layer: f.id("layer"), block: text(a["block_id"]), state: "normal", bounds: a["bounds"]}
+				f.floats = append(f.floats, l)
+				return map[string]any{"layer_id": l.layer}, nil
+			}
+		}
+		return nil, fmt.Errorf("block not found: %v (code=not_found)", a["block_id"])
 	case "block.method":
 		child := map[string]any{"pid": 7.0, "argv0": "/bin/mission"}
 		if f.shells[text(a["block_id"])] {
@@ -198,6 +226,20 @@ func (f *rexFake) restart() {
 func (f *rexFake) close(block string) {
 	f.floats = slices.DeleteFunc(f.floats, func(l fakeFloat) bool { return l.block == block })
 	for label, wins := range f.windows {
+		for i, win := range wins {
+			id := f.windowID(label, win)
+			if f.rootBlock(label, win) != block || len(f.splits[id]) > 0 || len(f.floatsIn(id)) == 0 {
+				continue
+			}
+			for j := range f.floats {
+				if f.floats[j].window == id {
+					f.floats[j].state = "normal"
+				}
+			}
+			wins[i] = win + leftover
+			f.ids[label+"/"+wins[i]], f.blocks[label+"/"+wins[i]] = id, ""
+			return
+		}
 		f.windows[label] = slices.DeleteFunc(wins, func(win string) bool { return f.rootBlock(label, win) == block })
 	}
 	maps.DeleteFunc(f.labels, func(_, b string) bool { return b == block })
@@ -255,7 +297,10 @@ func (f *rexFake) args(method string) []map[string]any {
 }
 
 func (f *rexFake) tiled(label, win, id string) []any {
-	out := []any{map[string]any{"block_id": f.rootBlock(label, win)}}
+	out := []any{}
+	if root := f.rootBlock(label, win); root != "" {
+		out = append(out, map[string]any{"block_id": root})
+	}
 	for _, b := range f.splits[id] {
 		out = append(out, map[string]any{"block_id": b})
 	}

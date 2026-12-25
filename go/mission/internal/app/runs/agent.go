@@ -532,7 +532,7 @@ func (s *Agents) Revival(profile, cwd string) (Revived, error) {
 		out.Env, message = append(out.Env, "MISSION_REVIVED="+message), ""
 	}
 	argv := harness.Expand(hs.Resume, map[string]string{"session": session, "message": message})
-	out.Argv = hs.WithModel(slices.DeleteFunc(argv, func(s string) bool { return s == "" }), a.Model)
+	out.Argv = hs.WithModel(slices.DeleteFunc(argv, func(s string) bool { return s == "" }), a.RunModel())
 	return out, nil
 }
 

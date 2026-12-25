@@ -221,6 +221,13 @@ func (a *Attempt) Exited(code int) {
 
 func (a *Attempt) AdoptProcess(pid int) { a.PID = pid }
 
+func (a Attempt) RunModel() string {
+	if a.Model != "" || a.Definition == nil {
+		return a.Model
+	}
+	return a.Definition.Labels["model"]
+}
+
 func (r Record) PreviousRun(current Attempt) *Attempt {
 	for i := len(r.State.Attempts) - 1; i >= 0; i-- {
 		a := r.State.Attempts[i]

@@ -18,6 +18,7 @@ import (
 	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/artifacts"
+	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/git"
 	"mission.local/prototype/internal/ports/missions"
 	"mission.local/prototype/internal/ports/proc"
@@ -38,6 +39,8 @@ type Captains struct {
 	Host      git.Host
 	Procs     proc.Starter
 	Watcher   Watcher
+	Beats     bus.Heartbeats
+	Bus       func() (bus.Store, error)
 	Exe       string
 	BeatEvery time.Duration
 }
@@ -154,6 +157,9 @@ func (s *Captains) Seat(h string, resume bool) (CaptainView, error) {
 	}); e != nil {
 		return v, e
 	}
+	if e = s.Beats.Beat(ledger.CaptainBeat(r), time.Now()); e != nil {
+		s.Ledger.Log(r, "", e)
+	}
 	if resume {
 		args = append(args, "--resume")
 	}
@@ -246,6 +252,8 @@ func (s *Captains) SuperviseCaptain(h string, n int, headless, resume bool) (any
 	go func() {
 		tick := time.NewTicker(s.BeatEvery)
 		defer tick.Stop()
+		pulse := captainPulse{Captains: s, record: r}
+		pulse.beat(time.Now())
 		for {
 			select {
 			case <-done:
@@ -261,6 +269,7 @@ func (s *Captains) SuperviseCaptain(h string, n int, headless, resume bool) (any
 					}
 					return
 				}
+				pulse.beat(time.Now())
 				if e := s.Watcher.Watch(h, n, time.Now()); e != nil {
 					s.watchLog(h, n, e)
 				}

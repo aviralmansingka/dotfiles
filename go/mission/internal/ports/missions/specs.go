@@ -38,6 +38,7 @@ type Comment struct {
 
 type Snapshot struct {
 	Name     string    `json:"name"`
+	Project  string    `json:"project,omitempty"`
 	Spec     Spec      `json:"spec"`
 	Items    []Item    `json:"items"`
 	Comments []Comment `json:"comments"`

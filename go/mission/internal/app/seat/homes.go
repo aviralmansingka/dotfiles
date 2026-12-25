@@ -57,7 +57,7 @@ func (s *Homes) project(r mission.Record) (name, id string, err error) {
 			return "", "", err
 		}
 	}
-	name = mission.ProjectName(projects, r.Mission.Repo, r.Mission.Labels)
+	name = mission.ProjectName(projects, r.Mission.Repo, r.Facets())
 	id, err = s.labelled(name)
 	return name, id, err
 }
@@ -105,4 +105,47 @@ func (s *Homes) holding(block string) (string, error) {
 	r, _ := results[0].(map[string]any)
 	t, _ := r["target"].(map[string]any)
 	return text(t["session_id"]), nil
+}
+
+func (s *Homes) ClosePane(session, block string) error {
+	if _, e := s.Rex.Call("block.close", map[string]any{"session_id": session, "block_id": block}); e != nil {
+		return rexProblem("block.close", e)
+	}
+	return nil
+}
+
+func (s *Homes) adopt(session, anchor string, floats []string) {
+	for i, block := range floats {
+		offset := floatBase + floatStep*float64(i%floatSteps)
+		if _, e := s.Rex.Call("session.move_block", map[string]any{"session_id": session, "block_id": block, "anchor_block_id": anchor, "direction": "horizontal", "side": "after"}); e != nil {
+			continue
+		}
+		v, e := s.Rex.Call("session.float_block", map[string]any{"session_id": session, "block_id": block, "bounds": map[string]any{"x": offset, "y": offset, "w": floatSize, "h": floatSize}})
+		if e == nil {
+			_, _ = s.Rex.Call("session.set_layer_state", map[string]any{"session_id": session, "layer_id": text(v["layer_id"]), "state": "minimized"})
+		}
+	}
+}
+
+func floatsLeftIn(view map[string]any, label string) []string {
+	var out []string
+	windows, _ := view["windows"].([]any)
+	for _, w := range windows {
+		wm, _ := w.(map[string]any)
+		if text(wm["label"]) != label {
+			continue
+		}
+		layers, _ := wm["layers"].([]any)
+		for _, l := range layers {
+			lm, _ := l.(map[string]any)
+			blocks, _ := lm["blocks"].([]any)
+			for _, b := range blocks {
+				bm, _ := b.(map[string]any)
+				if id := text(bm["block_id"]); id != "" && text(lm["kind"]) == "floating" {
+					out = append(out, id)
+				}
+			}
+		}
+	}
+	return out
 }
