@@ -98,35 +98,24 @@ func (s *Claims) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 			return e
 		}
 		previous := ""
-		if r.State.Active != "" {
-			a, e := mission.FindAttempt(&r.State, r.State.Active)
-			if e != nil {
-				return e
-			}
+		ready := mission.ReadySteps(r.Mission, r.State)
+		if a := r.State.Claim(stepID); a != nil && (stepID != "" || len(ready) == 0) {
 			v, e := s.ClaimOf(*a)
 			if e != nil {
 				s.Ledger.Log(*r, a.ID, e)
 			}
 			switch {
-			case stepID != "" && stepID != a.Step:
-				return mission.Problem("busy", "%s", HolderLine(r.Handle, *a, v))
 			case v.State == ClaimLive:
 				return mission.Problem("claim_held", "%s", HolderLine(r.Handle, *a, v))
 			case v.State == ClaimUnknown && !rs.Take:
 				return mission.Problem("claim_unknown", "%s\nIt never sent a heartbeat; take it over with --take", HolderLine(r.Handle, *a, v))
 			}
 			r.State.TakeOver(a, fmt.Sprintf("claim %s, taken over by %s", v.State, rs.Actor), s.Heartbeat(*r, a.ID))
-			previous = a.ID
+			previous, stepID = a.ID, a.Step
 		}
-		st, e := mission.NextStep(r.Mission, r.State)
+		st, e := s.claimed(*r, stepID)
 		if e != nil {
 			return e
-		}
-		if stepID != "" && stepID != st.ID {
-			if _, e := r.Mission.StepIndex(stepID); e != nil {
-				return e
-			}
-			return mission.Problem("step_blocked", "%s is not ready; the next step is %s", stepID, st.ID)
 		}
 		if st.Agent != "any" && rs.Actor != st.Agent {
 			return mission.Problem("agent_mismatch", "%s expects agent %s", st.ID, st.Agent)
@@ -234,6 +223,30 @@ func (s *Claims) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 	return claim, e
 }
 
+func (s *Claims) claimed(r mission.Record, stepID string) (mission.Step, error) {
+	if stepID == "" {
+		return mission.NextStep(r.Mission, r.State)
+	}
+	i, e := r.Mission.StepIndex(stepID)
+	if e != nil {
+		return mission.Step{}, e
+	}
+	if mission.Ready(r.Mission, r.State, stepID) {
+		return r.Mission.Steps[i], nil
+	}
+	for _, need := range r.Mission.Unmet(r.State, stepID) {
+		if a := r.State.Claim(need); a != nil {
+			v, _ := s.ClaimOf(*a)
+			return mission.Step{}, mission.Problem("busy", "%s", HolderLine(r.Handle, *a, v))
+		}
+	}
+	next, e := mission.NextStep(r.Mission, r.State)
+	if e != nil {
+		return mission.Step{}, e
+	}
+	return mission.Step{}, mission.Problem("step_blocked", "%s is not ready; the next step is %s", stepID, next.ID)
+}
+
 func (s *Claims) Heartbeat(r mission.Record, run string) string {
 	beat, ok, e := s.Beats.LastBeat(run)
 	if e != nil {
@@ -244,13 +257,6 @@ func (s *Claims) Heartbeat(r mission.Record, run string) string {
 		return ""
 	}
 	return beat.UTC().Format(time.RFC3339Nano)
-}
-
-func (s *Claims) ActiveHeartbeat(r mission.Record) string {
-	if r.State.Active == "" {
-		return ""
-	}
-	return s.Heartbeat(r, r.State.Active)
 }
 
 func Claimable(r mission.Record) error {

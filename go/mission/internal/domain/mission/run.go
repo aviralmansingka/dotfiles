@@ -146,7 +146,7 @@ func (s *State) RecordHook(a *Attempt, ev Event, finger string) (bool, error) {
 	ev.Fingerprint = finger
 	a.Events = append(a.Events, ev)
 	a.Updated = ev.At
-	if s.Active == a.ID && (ev.Type == "question" || ev.Type == "session-end" && a.Execution == "pi") {
+	if s.Holds(*a) && (ev.Type == "question" || ev.Type == "session-end" && a.Execution == "pi") {
 		s.Status = StatusWaiting
 	}
 	return true, nil

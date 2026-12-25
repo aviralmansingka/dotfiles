@@ -664,7 +664,8 @@ func sameStep(a, b mission.Step) bool {
 	return a.ID == b.ID && strings.TrimSpace(a.Title) == strings.TrimSpace(b.Title) &&
 		strings.TrimSpace(a.Instructions) == strings.TrimSpace(b.Instructions) &&
 		strings.TrimSpace(a.Acceptance) == strings.TrimSpace(b.Acceptance) &&
-		slices.Equal(mission.StepChecks(a), mission.StepChecks(b)) && maps.Equal(a.Labels, b.Labels)
+		slices.Equal(mission.StepChecks(a), mission.StepChecks(b)) &&
+		(a.Needs == nil) == (b.Needs == nil) && slices.Equal(a.Needs, b.Needs) && maps.Equal(a.Labels, b.Labels)
 }
 
 func keepUnchanged(next *mission.Mission, ours mission.Mission) {

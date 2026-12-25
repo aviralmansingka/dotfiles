@@ -385,30 +385,32 @@ func attemptEvents(r mission.Record, a mission.Attempt, s *Source) []Event {
 }
 
 func readyAt(r mission.Record, i int) (time.Time, bool) {
-	if i == 0 {
-		if len(r.State.Sorties) == 0 {
-			return time.Time{}, false
-		}
-		return parse(r.State.Sorties[0].Started), true
-	}
-	prev := r.Mission.Steps[i-1].ID
-	if !r.State.Passed(prev) {
+	if len(r.State.Sorties) == 0 {
 		return time.Time{}, false
 	}
-	for _, cp := range r.Mission.Checkpoints {
-		if cp.After != prev {
-			continue
-		}
-		if r.State.Checkpoints[cp.ID].Status != mission.CheckpointAccepted {
+	at := parse(r.State.Sorties[0].Started)
+	for _, need := range r.Mission.StepNeeds(i) {
+		merged, ok := mergedAt(r, need)
+		if !ok {
 			return time.Time{}, false
 		}
-		for _, d := range slices.Backward(r.State.Decisions) {
-			if d.Checkpoint == cp.ID && d.Decision == mission.RulingAccept {
-				return parse(d.At), true
-			}
+		if merged.After(at) {
+			at = merged
 		}
 	}
-	a, e := mission.FindAttempt(&r.State, r.State.Steps[prev].Attempt)
+	return at, true
+}
+
+func mergedAt(r mission.Record, step string) (time.Time, bool) {
+	if !mission.Merged(r.Mission, r.State, step) {
+		return time.Time{}, false
+	}
+	for _, d := range slices.Backward(r.State.Decisions) {
+		if d.Decision == mission.RulingAccept && d.Attempt == r.State.Steps[step].Attempt {
+			return parse(d.At), true
+		}
+	}
+	a, e := mission.FindAttempt(&r.State, r.State.Steps[step].Attempt)
 	if e != nil {
 		return time.Time{}, false
 	}
@@ -423,10 +425,11 @@ func reachedAt(r mission.Record, attempt string) time.Time {
 }
 
 func needs(r mission.Record, i int) []string {
-	if i <= 0 {
-		return nil
+	var out []string
+	for _, need := range r.Mission.StepNeeds(i) {
+		out = append(out, r.Handle+"/"+need)
 	}
-	return []string{r.Handle + "/" + r.Mission.Steps[i-1].ID}
+	return out
 }
 
 func endNote(a *mission.Attempt, typ string) string {

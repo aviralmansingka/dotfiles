@@ -12,6 +12,8 @@ Write a brief, define the mission from it, start its crew, and watch it run.
 2. Write the brief, for example `brief.md`. Give each step instructions, acceptance
    and checks. `mission checks` lists the presets. Run every `cmd:` check in the
    checkout first. A checkpoint stops after its step until you accept it.
+   Steps run one after another. `needs: [S01]` makes a step wait only for the steps it
+   names, and `needs: []` for none, so independent steps can run at the same time.
 
    ```yaml
    ---
@@ -68,6 +70,8 @@ Label the GitHub issue or Linear ticket `mission`. Within a minute it is in `mis
 on Holotable's Missions page, `ready` and not started. Nothing else is needed: skip steps 2 and 3.
 
 - Its sub-issues are the steps, in order. Without sub-issues, the whole issue is one step.
+- A list under `## Needs` in a sub-issue names the steps it waits for, such as `- S01`, or
+  `- none`. Without it, a step waits for the one before it.
 - Text under `## Goal` is the goal and under `## Brief` the brief. Without those headings, a
   first paragraph of one line is the goal and the rest is the brief.
 - To pick the handle on GitHub, end the body with `<!-- mission {"handle":"REPO/SLUG"} -->`, using a

@@ -106,8 +106,8 @@ func status(r mission.Record) string {
 	for _, st := range m.Steps {
 		ss := s.Steps[st.ID]
 		state := string(cmp.Or(ss.Status, mission.StepPending))
-		if ss.Status == mission.StepRunning && s.Active != "" {
-			state += " (" + s.Active + ")"
+		if ss.Status == mission.StepRunning && s.Claim(st.ID) != nil {
+			state += " (" + ss.Attempt + ")"
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %d of %d |\n", st.ID, cell(st.Title), state, ss.Attempts, m.AttemptBudget(st.ID))
 		for _, cp := range m.Checkpoints {

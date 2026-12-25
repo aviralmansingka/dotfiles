@@ -72,15 +72,17 @@ func (s *Views) Ready(repo string) ([]mission.Work, error) {
 		if r.State.Status == ledger.ClosedStatus {
 			continue
 		}
-		st, e := mission.NextStep(r.Mission, r.State)
-		if e != nil {
+		ready := mission.ReadySteps(r.Mission, r.State)
+		if len(ready) == 0 {
 			continue
 		}
 		rr, e := s.Repos.Repo(r.Mission.Repo)
 		if e != nil {
 			return nil, e
 		}
-		out = append(out, mission.Work{Handle: r.Handle, Title: r.Mission.Title, Step: st, Goal: r.Mission.Goal, Cwd: rr.Bindings[s.Host.Machine()]})
+		for _, st := range ready {
+			out = append(out, mission.Work{Handle: r.Handle, Title: r.Mission.Title, Step: st, Goal: r.Mission.Goal, Cwd: rr.Bindings[s.Host.Machine()]})
+		}
 	}
 	return out, nil
 }

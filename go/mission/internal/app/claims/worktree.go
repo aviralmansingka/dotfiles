@@ -273,7 +273,7 @@ func (s *Worktree) CheckoutDir(repo mission.Repo, cwd string) (string, error) {
 
 func (s *Worktree) PrepareCompletion(h, step string) error {
 	r, e := s.Ledger.Load(h)
-	if e != nil || r.Mission.Kind != "implementation" || r.State.Active != "" || r.State.Runtime != nil {
+	if e != nil || r.Mission.Kind != "implementation" || r.State.Claim(step) != nil || r.State.Runtime != nil {
 		return e
 	}
 	if _, e := r.Mission.StepIndex(step); e != nil {

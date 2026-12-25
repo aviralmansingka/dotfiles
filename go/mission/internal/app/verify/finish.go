@@ -22,7 +22,7 @@ func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Recor
 		if e = r.RequireOpen(); e != nil {
 			return r, e
 		}
-		if r.State.Pending != "" && r.State.Checkpoints[r.State.Pending].Attempt != id {
+		if r.State.Pending != "" && r.State.Checkpoints[r.State.Pending].Attempt != id && len(r.State.Held()) == 0 {
 			return r, mission.Problem("review_pending", "review %s is waiting. Decide with:\n  %s", r.State.Pending, mission.AcceptCommand(r.Handle, r.State.Pending, ""))
 		}
 		a, e := mission.FindAttempt(&r.State, id)

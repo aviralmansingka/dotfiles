@@ -81,7 +81,7 @@ func (s *State) HeldRun(run string) (*Attempt, error) {
 	if e != nil {
 		return nil, e
 	}
-	if s.Active == a.ID && Active(*a) {
+	if s.Holds(*a) {
 		return a, nil
 	}
 	if a.TakenOverBy != "" {
@@ -98,14 +98,17 @@ func (r *Record) ClaimedRun(step, run string) (*Attempt, error) {
 		}
 		return a, e
 	}
-	if r.State.Active == "" {
-		return nil, Problem("not_claimed", "%s has no claim to end", cmp.Or(step, r.Handle))
+	held := r.State.Held()
+	if step == "" && len(held) > 1 {
+		return nil, Problem("usage", "%s has %d claims; name the step", r.Handle, len(held))
 	}
-	a, e := FindAttempt(&r.State, r.State.Active)
-	if e == nil && step != "" && a.Step != step {
-		return a, Problem("not_claimed", "%s has no claim; run %s holds %s", step, a.ID, a.Step)
+	if a := r.State.Claim(step); a != nil {
+		return a, nil
 	}
-	return a, e
+	if len(held) > 0 {
+		return held[0], Problem("not_claimed", "%s has no claim; run %s holds %s", step, held[0].ID, held[0].Step)
+	}
+	return nil, Problem("not_claimed", "%s has no claim to end", cmp.Or(step, r.Handle))
 }
 
 func (r Record) HasAttemptsLeft(step string) error {
@@ -117,7 +120,7 @@ func (r Record) HasAttemptsLeft(step string) error {
 
 func (r *Record) RetryTarget(step string) (*Attempt, error) {
 	old, e := FindAttempt(&r.State, r.State.Steps[step].Attempt)
-	if e != nil || old.Sortie != r.State.Sortie || !old.Status.Ended() && r.State.Active != old.ID {
+	if e != nil || old.Sortie != r.State.Sortie || !old.Status.Ended() && !r.State.Holds(*old) {
 		return nil, Problem("not_retryable", "%s needs a stale claim, failed attempt, or unmerged completed attempt to retry", step)
 	}
 	return old, nil
@@ -179,8 +182,16 @@ func (s *State) EndRun(a *Attempt, status AttemptStatus, note, heartbeat string)
 	a.Events = append(a.Events, Event{ID: UID("event-"), Type: "run-" + strings.ReplaceAll(string(status), "_", "-"), At: at, Summary: note})
 	if s.Active == a.ID {
 		s.Active = ""
+		if held := s.Held(); len(held) > 0 {
+			last := held[len(held)-1]
+			s.Active, s.Current = last.ID, last.Step
+			return
+		}
 		if s.Sortie == 0 {
 			s.Status = StatusReady
+		}
+		if s.Pending != "" && s.Status == StatusRunning {
+			s.Status = StatusWaiting
 		}
 	}
 }
@@ -201,16 +212,12 @@ func (s *State) TakeOver(a *Attempt, note, heartbeat string) {
 	s.returnStep(a)
 }
 
-func (s *State) StopRun(note string) error {
-	if s.Active == "" {
-		return nil
+func (s *State) StopRuns(note string) {
+	for _, a := range s.Held() {
+		if a.Status != AttemptStopped {
+			a.Stop(note)
+		}
 	}
-	a, e := FindAttempt(s, s.Active)
-	if e != nil || a.Status == AttemptStopped {
-		return e
-	}
-	a.Stop(note)
-	return nil
 }
 
 func (s State) StoppedRuns() []Attempt {
@@ -236,7 +243,26 @@ func (s *State) succeed(force bool) {
 	}
 }
 
+func (s *State) nextPending() {
+	s.Pending = ""
+	if ids := s.PendingReviews(); len(ids) > 0 {
+		s.Pending = ids[0]
+	}
+}
+
 func (r *Record) advance(force bool) error {
+	r.State.nextPending()
+	if r.State.Active != "" {
+		return nil
+	}
+	if r.State.Pending != "" {
+		r.State.Status, r.State.Current = StatusWaiting, stepBefore(r.Mission, r.State.Pending)
+		return nil
+	}
+	if r.State.Question != "" {
+		r.State.Status = StatusWaiting
+		return nil
+	}
 	next, e := NextStep(r.Mission, r.State)
 	if e == nil {
 		r.State.Current = next.ID
@@ -269,9 +295,6 @@ func (r *Record) CompleteRun(a *Attempt, note, heartbeat string) error {
 	r.State.Steps[a.Step] = ss
 	if cp := checkpointAfter(r.Mission, a.Step); cp != "" {
 		r.State.Checkpoints[cp] = CheckState{Status: CheckpointPending, Attempt: a.ID, Evidence: a.Artifact, Hash: a.ArtifactHash}
-		r.State.Pending = cp
-		r.State.Status = StatusWaiting
-		return nil
 	}
 	return r.advance(false)
 }
@@ -293,6 +316,12 @@ func (r *Record) FailRun(a *Attempt, note, heartbeat string) error {
 	if st.Status == StatusFailed {
 		st.ClosedAt = Now()
 	}
+	if ended := st.Status; ended == StatusRetrying || ended == StatusFailed {
+		for _, other := range st.Held() {
+			st.Release(other, a.Step+" failed its last attempt, which ended the sortie", "")
+		}
+		st.Status = ended
+	}
 	r.State = st
 	return nil
 }
@@ -307,10 +336,10 @@ func (r Record) UnfinishedSteps() []string {
 	return out
 }
 
-func openWork(active string, steps []string) string {
+func openWork(held []*Attempt, steps []string) string {
 	parts := []string{}
-	if active != "" {
-		parts = append(parts, "active attempt "+active)
+	for _, a := range held {
+		parts = append(parts, "active attempt "+a.ID)
 	}
 	if len(steps) > 0 {
 		parts = append(parts, "steps not passed: "+strings.Join(steps, ", "))
@@ -323,8 +352,8 @@ func (r *Record) Close(note string, force bool) (bool, error) {
 		return true, nil
 	}
 	open := r.UnfinishedSteps()
-	if !force && (r.State.Active != "" || len(open) > 0) {
-		return false, Problem("unfinished", "%s still has open work: %s. The general can cancel it with:\n  mission cancel %s --note %q", r.Handle, openWork(r.State.Active, open), r.Handle, cmp.Or(strings.TrimSpace(note), "worktree retired by /cleanup"))
+	if held := r.State.Held(); !force && (len(held) > 0 || len(open) > 0) {
+		return false, Problem("unfinished", "%s still has open work: %s. The general can cancel it with:\n  mission cancel %s --note %q", r.Handle, openWork(held, open), r.Handle, cmp.Or(strings.TrimSpace(note), "worktree retired by /cleanup"))
 	}
 	r.State.Status = StatusCanceled
 	r.State.ClosedAt = Now()
@@ -332,24 +361,17 @@ func (r *Record) Close(note string, force bool) (bool, error) {
 	return false, nil
 }
 
-func (r *Record) Cancel(note, heartbeat string) error {
-	return r.end("cancel", "mission canceled: ", note, heartbeat)
+func (r *Record) Cancel(note string, beat func(run string) string) error {
+	return r.end("cancel", "mission canceled: ", note, beat)
 }
 
-func (r *Record) Complete(note, heartbeat string) error {
-	return r.end("close", "mission closed: ", note, heartbeat)
+func (r *Record) Complete(note string, beat func(run string) string) error {
+	return r.end("close", "mission closed: ", note, beat)
 }
 
-func (r *Record) end(event, why, note, heartbeat string) error {
-	if r.State.Active != "" {
-		a, e := FindAttempt(&r.State, r.State.Active)
-		if e != nil {
-			return e
-		}
-		r.State.EndRun(a, AttemptReleased, why+note, heartbeat)
-		ss := r.State.Steps[a.Step]
-		ss.Status = StepPending
-		r.State.Steps[a.Step] = ss
+func (r *Record) end(event, why, note string, beat func(run string) string) error {
+	for _, a := range r.State.Held() {
+		r.State.Release(a, why+note, beat(a.ID))
 	}
 	state, e := Transition(*r, Move{Event: event, At: Now()}, "general")
 	if e != nil {
@@ -394,48 +416,24 @@ func (r *Record) Decide(id string, ruling Ruling, actor, note string) error {
 	cs.Actor = actor
 	cs.Note = note
 	cs.Status = CheckpointAccepted
-	r.State.Pending = ""
 	r.State.Status = StatusRunning
 	if ruling == RulingRevise {
 		cs.Status = CheckpointChangesRequested
-		r.requestChanges(id)
-	}
-	r.State.Decisions = append(r.State.Decisions, Decision{Checkpoint: id, Decision: ruling, Attempt: cs.Attempt, EvidenceHash: cs.Hash, Actor: actor, Note: note, At: Now()})
-	r.State.Checkpoints[id] = cs
-	if ruling != RulingAccept {
-		return nil
-	}
-	if ids := r.State.PendingReviews(); len(ids) > 0 {
-		r.State.Pending, r.State.Status = ids[0], StatusWaiting
-		return nil
-	}
-	if r.State.Question != "" {
-		r.State.Status = StatusWaiting
-		return nil
-	}
-	return r.advance(true)
-}
-
-func (r *Record) requestChanges(id string) {
-	invalidate := false
-	for _, step := range r.Mission.Steps {
-		if step.ID == r.State.Current {
-			invalidate = true
-		}
-		if !invalidate {
-			continue
-		}
-		ss := r.State.Steps[step.ID]
+		step := stepBefore(r.Mission, id)
+		ss := r.State.Steps[step]
 		ss.Status, ss.Evidence = StepPending, ""
-		r.State.Steps[step.ID] = ss
+		r.State.Steps[step] = ss
 		for _, c := range r.Mission.Checkpoints {
-			if c.After == step.ID && c.ID != id {
+			if r.Mission.upstream(c.After)[step] {
 				other := r.State.Checkpoints[c.ID]
 				other.Status = CheckpointInvalidated
 				r.State.Checkpoints[c.ID] = other
 			}
 		}
 	}
+	r.State.Decisions = append(r.State.Decisions, Decision{Checkpoint: id, Decision: ruling, Attempt: cs.Attempt, EvidenceHash: cs.Hash, Actor: actor, Note: note, At: Now()})
+	r.State.Checkpoints[id] = cs
+	return r.advance(ruling == RulingAccept)
 }
 
 func (s *State) RefreshEvidence(checkpoint, hash string) {
@@ -446,9 +444,10 @@ func (s *State) RefreshEvidence(checkpoint, hash string) {
 
 func (r Record) MissingBefore(id string) error {
 	missing := []string{}
+	upstream := r.Mission.upstream(id)
 	for _, st := range r.Mission.Steps {
-		if st.ID == id {
-			break
+		if !upstream[st.ID] {
+			continue
 		}
 		if !r.State.Passed(st.ID) {
 			missing = append(missing, st.ID)
@@ -623,10 +622,7 @@ func (r *Record) Redefine(next Mission, hash string) error {
 	}
 	r.Mission = next
 	if r.State.Checkpoints[r.State.Pending].Status != CheckpointPending {
-		r.State.Pending = ""
-		if ids := r.State.PendingReviews(); len(ids) > 0 {
-			r.State.Pending = ids[0]
-		}
+		r.State.nextPending()
 	}
 	if r.State.Status == StatusWaiting && r.State.Pending == "" && r.State.Question == "" {
 		r.State.Status = StatusRunning
@@ -662,28 +658,31 @@ func (r *Record) AdoptAttempts(found []Attempt) int {
 			r.State.Steps[a.Step] = StepState{Status: StepPassed, Attempt: a.ID, Evidence: a.Artifact}
 		}
 	}
-	owner := ""
+	owners := []string{}
 	for i := len(r.State.Attempts) - 1; i >= 0; i-- {
-		a := r.State.Attempts[i]
-		if !Active(a) {
+		a := &r.State.Attempts[i]
+		if !Active(*a) || r.State.Passed(a.Step) {
 			continue
 		}
-		owner = a.ID
-		r.State.Active = a.ID
-		r.State.Current = a.Step
-		r.State.Status = StatusRunning
-		r.State.Steps[a.Step] = StepState{Status: StepRunning, Attempt: a.ID}
-		break
-	}
-	for i := range r.State.Attempts {
-		a := &r.State.Attempts[i]
-		if !Active(*a) || a.ID == owner || r.State.Passed(a.Step) {
+		up := r.Mission.upstream(a.Step)
+		owner := slices.IndexFunc(owners, func(id string) bool {
+			o, _ := FindAttempt(&r.State, id)
+			return o.Step == a.Step || up[o.Step] || r.Mission.upstream(o.Step)[a.Step]
+		})
+		if owner < 0 {
+			if len(owners) == 0 {
+				r.State.Active, r.State.Current, r.State.Status = a.ID, a.Step, StatusRunning
+			}
+			owners = append(owners, a.ID)
+			r.State.Steps[a.Step] = StepState{Status: StepRunning, Attempt: a.ID}
 			continue
 		}
 		a.Status = AttemptInterrupted
 		a.Ended, a.Updated = Now(), Now()
-		a.Note("Repair closed this attempt: attempt " + owner + " owns the ledger")
-		r.State.Steps[a.Step] = StepState{Status: StepFailed, Attempt: a.ID}
+		a.Note("Repair closed this attempt: attempt " + owners[owner] + " owns the ledger")
+		if r.State.Steps[a.Step].Status != StepRunning {
+			r.State.Steps[a.Step] = StepState{Status: StepFailed, Attempt: a.ID}
+		}
 	}
 	return len(found)
 }
