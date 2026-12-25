@@ -43,7 +43,7 @@ func TestRexProfileMapsToTheManagedHostOutput(t *testing.T) {
 
 const pinnedFlakeRef = "git+https://github.com/aviralmansingka/dotfiles?rev=" + pinnedRevision
 
-const pinnedRevision = "704777b201e001fa6883426bd1205f1f18494f75"
+const pinnedRevision = "46cf2491eeb8591b22bc9982e2de1248a45d97ab"
 
 var shippedFlakeRefPattern = regexp.MustCompile(`^(git\+https://[A-Za-z0-9.-]+/[A-Za-z0-9._/-]+)\?rev=([0-9a-f]{40})$`)
 
