@@ -1,5 +1,5 @@
 usage() {
-  echo "usage: mission-backup {db|files|claim|check|restore TARGET [TIME]}" >&2
+  echo "usage: mission-backup {db|files|evict|fetch|claim|check|restore TARGET [TIME]}" >&2
   exit 64
 }
 
@@ -88,6 +88,12 @@ case "$command" in
     [ -d "$bus.files" ] || exit 0
     copy_files "$bus.files" "r2:$bucket"
     ;;
+  evict)
+    [ -d "$bus.files" ] || exit 0
+    copy_files "$bus.files" "r2:$bucket"
+    rclone move --max-depth 1 --filter "- .tmp-*" --checksum --min-age 1h "$bus.files" "r2:$bucket"
+    ;;
+  fetch) restore_files "$bus.files" ;;
   claim | check)
     scratch="$(mktemp -d)"
     trap 'rm -rf "$scratch"' EXIT

@@ -47,10 +47,11 @@ type Files interface {
 }
 
 type Store struct {
-	db    *sql.DB
-	path  string
-	blobs Files
-	now   func() time.Time
+	db     *sql.DB
+	path   string
+	blobs  Files
+	bucket blob.Bucket
+	now    func() time.Time
 }
 
 var _ bus.Store = (*Store)(nil)
@@ -87,6 +88,8 @@ func Open(ctx context.Context, path string, files Files) (*Store, error) {
 	}
 	return s, nil
 }
+
+func (s *Store) UseBucket(b blob.Bucket) { s.bucket = b }
 
 func (s *Store) Close() error { return s.db.Close() }
 
@@ -164,16 +167,37 @@ ON CONFLICT(path) DO NOTHING`, path, private, by, at)
 }
 
 func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, error) {
+	files, err := bus.PrepareAttachments(in.Attachments)
+	if err != nil {
+		return bus.PostResult{}, err
+	}
+	for i, f := range files {
+		if err := s.Put(ctx, f.SHA256, in.Attachments[i].Data); err != nil {
+			return bus.PostResult{}, err
+		}
+	}
+	return s.postTx(ctx, in, files)
+}
+
+func (s *Store) PostStored(ctx context.Context, in bus.PostInput, files []bus.Attachment) (bus.PostResult, error) {
+	stored, err := blob.Uploaded(ctx, s.bucket, files)
+	if err != nil {
+		return bus.PostResult{}, err
+	}
+	return s.postTx(ctx, in, stored)
+}
+
+func (s *Store) postTx(ctx context.Context, in bus.PostInput, files []bus.Attachment) (bus.PostResult, error) {
 	var res bus.PostResult
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var err error
-		res, err = s.post(ctx, tx, in)
+		res, err = s.post(ctx, tx, in, files)
 		return err
 	})
 	return res, err
 }
 
-func (s *Store) post(ctx context.Context, tx *sql.Tx, in bus.PostInput) (bus.PostResult, error) {
+func (s *Store) post(ctx context.Context, tx *sql.Tx, in bus.PostInput, files []bus.Attachment) (bus.PostResult, error) {
 	if err := bus.ValidActor(in.Author); err != nil {
 		return bus.PostResult{}, err
 	}
@@ -191,10 +215,6 @@ func (s *Store) post(ctx context.Context, tx *sql.Tx, in bus.PostInput) (bus.Pos
 	if err := bus.ValidLabels(in.Labels, in.Reserved); err != nil {
 		return bus.PostResult{}, err
 	}
-	files, err := bus.PrepareAttachments(in.Attachments)
-	if err != nil {
-		return bus.PostResult{}, err
-	}
 	reason := in.Labels["mission.reason"]
 	mentions := make(map[string]bool, len(in.Mentions))
 	for _, actor := range in.Mentions {
@@ -205,7 +225,7 @@ func (s *Store) post(ctx context.Context, tx *sql.Tx, in bus.PostInput) (bus.Pos
 	}
 
 	var res bus.PostResult
-	err = func() error {
+	err := func() error {
 		channel, root := in.Channel, in.Re
 		if root != 0 {
 			var ch string
@@ -258,11 +278,6 @@ func (s *Store) post(ctx context.Context, tx *sql.Tx, in bus.PostInput) (bus.Pos
 			}
 		}
 
-		for i, f := range files {
-			if err := s.blobs.Put(ctx, f.SHA256, in.Attachments[i].Data); err != nil {
-				return err
-			}
-		}
 		at := s.stamp()
 		if err := s.touchActor(ctx, tx, in.Author, in.AuthorName, at); err != nil {
 			return err
@@ -745,7 +760,7 @@ func (s *Store) Attachment(ctx context.Context, ref string) (bus.Attachment, str
 	if err != nil {
 		return a, "", err
 	}
-	path, err := s.blobs.Path(ctx, a.SHA256)
+	path, err := s.Path(ctx, a.SHA256)
 	if err != nil {
 		return a, "", fmt.Errorf("%w: attachment %s bytes: %v", bus.ErrNotFound, ref, err)
 	}

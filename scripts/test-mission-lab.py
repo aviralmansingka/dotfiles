@@ -47,6 +47,7 @@ in {
   services = m.config.systemd.user.services;
   timers = m.config.systemd.user.timers;
   busOption = m.options.fleet.mission.bus;
+  filesOption = m.options.fleet.mission.files;
   dispatchText = m.options.fleet.mission.dispatchConfig.default.text;
 }"""
 
@@ -57,8 +58,8 @@ def nix() -> str | None:
     return found or (fallback if os.access(fallback, os.X_OK) else None)
 
 
-def evaluate(bus: str, repos: tuple[str, ...] = (), linear: bool = False) -> dict:
-    args = json.dumps({"bus": bus, "githubRepos": list(repos), "linear": linear})
+def evaluate(bus: str, repos: tuple[str, ...] = (), linear: bool = False, files: str = "local") -> dict:
+    args = json.dumps({"bus": bus, "files": files, "githubRepos": list(repos), "linear": linear})
     expr = f"({STUB.replace('@MODULE@', str(ROOT / 'nix/services/mission.nix'))}) (builtins.fromJSON ''{args}'')"
     got = subprocess.run([NIX, "--extra-experimental-features", "nix-command", "eval", "--impure", "--json", "--expr", expr],
                          capture_output=True, text=True, timeout=60)
@@ -140,6 +141,15 @@ class LabUnits(unittest.TestCase):
         self.assertEqual(self.local["timers"]["mission-backup-files"]["Install"]["WantedBy"], ["timers.target"])
         for name in ("mission-serve", "mission-slack", "mission-dispatch-commander"):
             self.assertNotIn("mission-cloud", self.local["services"][name]["Service"]["ExecStart"])
+
+    def test_files_in_r2_give_every_bus_process_the_bucket_and_clear_the_labs_copies(self):
+        r2 = evaluate("local", files="r2")["services"]
+        for name in ("mission-serve", "mission-slack", "mission-dispatch-commander"):
+            want = self.local["services"][name]["Service"]["ExecStart"]
+            self.assertEqual(r2[name]["Service"]["ExecStart"], f"{BAO} shared/mission-cloud -- {want}")
+        self.assertTrue(r2["mission-backup-files"]["Service"]["ExecStart"].endswith("/bin/mission-backup evict"))
+        self.assertEqual(r2["mission-backup"], self.local["services"]["mission-backup"])
+        self.assertEqual(self.local["filesOption"]["default"], "local")
 
     def test_linear_turns_read_the_oauth_entry(self):
         unit = evaluate("postgres", linear=True)["services"]["mission-dispatch-commander"]

@@ -60,10 +60,14 @@ grant (run `just switch`, then `openbao-hosts converge`, on the lab).
 
 ## 4. Back up the bus to R2 (lab)
 
-The bus is a SQLite file on the lab. This streams it to R2 within seconds of each change, and copies its
-attachments and mission evidence there every five minutes.
+The bus is a SQLite file on the lab, and this streams it to R2 within seconds of each change. Attachments and
+mission evidence live in the bucket itself, because `nix/hosts/homelab.nix` sets `fleet.mission.files = "r2"`.
+Devices send and fetch them there directly, and the lab drops any copy it fetched after an hour.
 
-1. In Cloudflare R2, create the bucket `mission-attachments` with public access off. Then, under
+With that setting the bus services need `shared/mission-cloud`, so on a new lab do steps 1 and 2's
+`just mission-cloud-init` before section 1.
+
+1. In Cloudflare R2, create a bucket with public access off (the lab's is `battlefront`). Then, under
    **Manage API tokens**, create a token with **Object Read & Write** on that bucket only. Copy the
    account ID, the access key ID and the secret access key; the secret shows once.
 2. On the lab, after step 1's `just switch`:
@@ -79,6 +83,12 @@ attachments and mission evidence there every five minutes.
 
    `mission-lab-backup` starts the backup, then restores a copy from R2 and compares it with the live
    bus. Expected: `restored a copy from R2 up to message N, with all K files`.
+
+**Move existing files off the lab.** After `fleet.mission.files` first becomes `"r2"`, run section 1's
+`install-missions`, `just switch` and restart together. The old `mission-serve` cannot read a file once it has
+left the lab. Then `systemctl --user start mission-backup-files` sends what is left and deletes local copies
+older than an hour, each only after R2's checksum matches. To go back, set `"local"`, switch, and copy the
+files down before the restart: `bao-exec shared/mission-cloud -- mission-backup fetch`.
 
 Check it again at any time: `bao-exec shared/mission-cloud -- mission-backup check`. A message posted in
 the last few seconds can make it say `the backup is behind`; run it again.

@@ -9,7 +9,8 @@ let
   cfg = config.fleet.mission;
   baoExec = import ../lib/bao-exec.nix { inherit lib pkgs; };
   postgres = cfg.bus == "postgres";
-  storeEntries = lib.optional postgres "shared/mission-cloud";
+  filesInR2 = (cfg.files or "local") == "r2";
+  storeEntries = lib.optional (postgres || filesInR2) "shared/mission-cloud";
   githubRepos = cfg.githubRepos or [ ];
   github = githubRepos != [ ];
   dispatchEntries = storeEntries ++ lib.optional github "shared/mission-github-app" ++ lib.optional (cfg.linear or false) "shared/mission-linear";
@@ -120,6 +121,19 @@ in
       '';
     };
 
+    files = lib.mkOption {
+      type = lib.types.enum [
+        "local"
+        "r2"
+      ];
+      default = "local";
+      description = ''
+        Where a "local" bus keeps attachments and mission evidence. "local": beside its SQLite file,
+        copied to R2 once the backup is on. "r2": in the bucket shared/mission-cloud names, which has
+        to exist first; the lab drops its own copies an hour after it last fetched them.
+      '';
+    };
+
     githubRepos = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -152,7 +166,7 @@ in
 
   config.systemd.user.timers = lib.optionalAttrs (!postgres) {
     mission-backup-files = {
-      Unit.Description = "Copy the lab bus's attachments and evidence to R2 every five minutes";
+      Unit.Description = "Send the lab bus's attachments and evidence to R2 every five minutes";
       Timer = {
         OnCalendar = "*:0/5";
         Persistent = true;
@@ -216,8 +230,8 @@ in
     mission-backup-files =
       removeAttrs
         (backupUnit {
-          description = "Copy the lab bus's attachments and evidence to R2";
-          command = "files";
+          description = "Send the lab bus's attachments and evidence to R2";
+          command = if filesInR2 then "evict" else "files";
           type = "oneshot";
         })
         [ "Install" ];

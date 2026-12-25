@@ -204,26 +204,9 @@ func (s *Store) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, err
 
 // PostStored posts attachments whose bytes a client already put in the bucket.
 func (s *Store) PostStored(ctx context.Context, in bus.PostInput, files []bus.Attachment) (bus.PostResult, error) {
-	if s.bucket == nil {
-		return bus.PostResult{}, fmt.Errorf("%w: no bucket is configured", bus.ErrInvalid)
-	}
-	if len(files) > bus.MaxAttachments {
-		return bus.PostResult{}, fmt.Errorf("%w: %d attachments; a message carries at most %d", bus.ErrInvalid, len(files), bus.MaxAttachments)
-	}
-	stored := make([]bus.Attachment, 0, len(files))
-	for _, f := range files {
-		named, err := bus.PrepareAttachments([]bus.AttachmentInput{{Name: f.Name, ContentType: f.ContentType}})
-		if err != nil {
-			return bus.PostResult{}, err
-		}
-		size, err := s.bucket.Size(ctx, f.SHA256)
-		if err != nil {
-			return bus.PostResult{}, fmt.Errorf("%w: upload %s before posting it: %v", bus.ErrInvalid, f.Name, err)
-		}
-		if size > bus.MaxAttachmentSize {
-			return bus.PostResult{}, fmt.Errorf("%w: %s is %d bytes; the limit is %d", bus.ErrTooLarge, f.Name, size, bus.MaxAttachmentSize)
-		}
-		stored = append(stored, bus.Attachment{Name: f.Name, ContentType: named[0].ContentType, Size: size, SHA256: f.SHA256})
+	stored, err := blob.Uploaded(ctx, s.bucket, files)
+	if err != nil {
+		return bus.PostResult{}, err
 	}
 	return s.postTx(ctx, in, stored)
 }
