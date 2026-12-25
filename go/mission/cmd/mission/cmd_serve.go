@@ -83,7 +83,7 @@ func runServe(ctx context.Context, a Args) error {
 		srv.Shutdown(sctx)
 	}()
 	go sendDueEvery(ctx, store, time.Second)
-	go followTrackers(ctx, statePath(a), store, 10*time.Second, reportRefresh)
+	go followTrackers(ctx, statePath(a), store, 10*time.Second, true, reportRefresh)
 	return srv.Serve(ln)
 }
 
