@@ -58,6 +58,10 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       the step it follows; the result shows in the status bar. Tags lists
       one root per followed thread with unread messages and its count,
       then the watched threads.
+      The Projects view lists each project with its channels. + makes a
+      project; I imports projects from Linear, whose tickets then sit under
+      them; space marks a channel or a whole project, X marks every finished
+      mission, and A archives the marks (or restores archived ones).
       Outside tasks, f watches or unwatches: the sidebar selects a channel;
       the main or thread pane selects a thread (Watch thread on the phone
       sheet). Stars mark watches in the sidebar, with unread counts.
@@ -204,7 +208,7 @@ func cmdHolotable(a Args, parseErr error) int {
 			return emit(nil, err)
 		}
 		go tasks.Run(ctx, every)
-		opts = append(opts, holotable.WithTasks(tasks), holotable.WithProjects(holotable.DemoProjects{}), holotable.WithMissions(holotable.NewDemoMissions(time.Now())), holotable.WithMissionRepo("dotfiles"))
+		opts = append(opts, holotable.WithTasks(tasks), holotable.WithProjects(holotable.NewDemoProjects()), holotable.WithMissions(holotable.NewDemoMissions(time.Now())), holotable.WithMissionRepo("dotfiles"))
 	}
 	if !a.Has("demo") {
 		go followTrackers(ctx, statePath(a), s, 10*time.Second, func(context.Context, error) {})

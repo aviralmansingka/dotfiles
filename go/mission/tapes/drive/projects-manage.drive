@@ -1,0 +1,113 @@
+# Journey: run projects without the CLI. + makes a project, first for a whole
+# repo, then for a label; I lists a Linear team's projects and imports two of
+# them, whose tickets then sit under them; space, X and A archive and restore
+# many channels at once. Linear is a read-only fake. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/projects-manage.drive
+size 140x44
+env MISSION_HOLOTABLE_MOTION=off
+env MISSION_LINEAR_API_URL=http://127.0.0.1:47881
+env LINEAR_API_KEY=lin_api_fake
+
+run python3 "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/linear.py" 47881 &
+run for i in $(seq 50); do (: </dev/tcp/127.0.0.1/47881) 2>/dev/null && exit 0; sleep 0.1; done; exit 1
+run git init -q "$MISSION_STATE/../dotfiles" && mission repo add dotfiles --checkout "$MISSION_STATE/../dotfiles" --tracker none
+run git init -q "$MISSION_STATE/../work" && mission repo add work --checkout "$MISSION_STATE/../work" --tracker linear --linear-team LAB --read-only yes
+run for m in 'bus-store:{project: missions}' 'tracker-sync:{project: missions}' 'zsh-startup:{area: shell}'; do printf '%s\n' '---' "title: ${m%%:*}" 'kind: research' 'goal: Try projects' "labels: ${m#*:}" 'steps:' '    - {id: S01, title: Do it}' '---' 'Brief.' >"$MISSION_STATE/../m.md"; mission define "dotfiles/${m%%:*}" --file "$MISSION_STATE/../m.md" && mission post "m/dotfiles/${m%%:*}" "On deck." --as "captain-${m%%:*}"; done
+run for s in bus-store zsh-startup; do mission cancel "dotfiles/$s" --note "Done elsewhere" --actor general; done
+run mission tracker sync
+run for s in access-review-lab-1 evidence-folder-lab-2 retry-failed-charges-lab-3 rename-the-team-lab-4; do mission post "m/work/$s" "On deck." --as "captain-$s"; done
+run mission post general "Welcome to the bridge." --as commander
+
+start holotable
+wait /Message #general/
+key C-k
+type Projects
+key Enter
+wait /◌ dotfiles +no project · \+ makes one/
+expect /◌ work +no project · \+ makes one/
+capture manage-before
+
+key g g
+key +
+wait /New project/
+expect /Name +dotfiles/
+expect /3 missions go here now/
+capture create-whole-repo
+key Enter
+wait /◆ dotfiles +every mission in dotfiles +3 live/
+
+key +
+wait /New project/
+type dotfiles
+key Enter
+wait /a project named dotfiles already exists/
+key C-u
+type Missions
+key Tab Tab Right
+wait /missions with a label/
+key Tab
+type pro
+wait /→ project:missions \(2\) · area:shell \(1\)/
+key Right
+wait /2 missions go here now, from dotfiles/
+capture create-label
+key Enter
+wait /◆ Missions +missions labelled project:missions in dotfiles +2 live/
+expect /◆ dotfiles +every mission in dotfiles +1 live/
+capture created
+
+key I
+wait /Import from Linear/
+wait /SOC2 Type I +LAB · In Progress · into work/
+expect /Billing & invoices.*SOC2 Type I.*Security reviews/
+expect-not /Old launch/
+key Space Space
+wait /import 2/
+expect /nothing is written to Linear/
+capture import-pick
+key Enter
+wait /◆ SOC2 Type I +its Linear project, in work +2 live/
+expect /◆ Billing invoices +its Linear project, in work +1 live/
+expect /◌ work +no project · \+ makes one +1 live/
+capture imported
+key I
+wait /imported as SOC2 Type I/
+capture import-again
+key Escape
+wait /space mark/
+
+key g g
+key X
+wait /2 marked/
+expect /■ # bus-store.*■ # zsh-startup/
+capture bulk-marked
+key A
+wait /Archive 2 channels\?/
+expect /# bus-store +✕ canceled.*# zsh-startup +✕ canceled/
+capture bulk-confirm
+key n
+wait /2 channels kept/
+key A
+wait /Archive 2 channels\?/
+key y
+wait /archived 2 channels/
+expect /Missions.*1 live · 1 archived/
+run mission channels
+expect-run /bus-store"[^}]*"archived_at"/
+expect-run /zsh-startup"[^}]*"archived_at"/
+key .
+wait /◌ bus-store/
+key X
+wait /no finished mission has a live channel/
+capture bulk-shown
+key g g
+key j
+wait /◆ Billing/
+key j j Space
+wait /■ ◌ bus-store.*1 marked|1 marked.*■ ◌ bus-store/
+key G
+wait /1 marked/
+key k k k k
+key A
+wait /restored #bus-store/
+expect /2 live · 0 archived|◆ Missions[^◆]*2 live/

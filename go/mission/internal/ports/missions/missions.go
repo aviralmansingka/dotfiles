@@ -70,6 +70,10 @@ type Projects interface {
 	DeleteMissionProject(ctx context.Context, name string) error
 }
 
+type TrackerProjects interface {
+	TrackerProjects(ctx context.Context) ([]mission.TrackerProject, error)
+}
+
 type Repos interface {
 	MissionRepo(ctx context.Context, slug string) (mission.Repo, error)
 	MissionRepos(ctx context.Context) ([]mission.Repo, error)
