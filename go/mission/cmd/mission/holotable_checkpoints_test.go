@@ -1,10 +1,12 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/bus"
 )
 
 func (f *ledgerCLI) inProcess(t *testing.T) holotableCheckpoints {
@@ -57,4 +59,7 @@ func TestHolotableSendsBackThroughTheRetryUseCase(t *testing.T) {
 	if entries := s03Entries(t, f.ok("", "inbox")); len(entries) != 0 {
 		t.Fatalf("sending back must clear the general's inbox: %+v", entries)
 	}
+	waitFor(t, "the retried run to exit", func() bool {
+		return slices.ContainsFunc(f.messages(), func(m bus.Message) bool { return m.Labels["mission.event"] == "process-exit" })
+	})
 }
