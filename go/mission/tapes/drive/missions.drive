@@ -11,10 +11,47 @@ wait /Tracker edits flow back to/
 expect /YOUR CALL 1/
 expect /Judges vote on step output/
 expect-not /Quarterly access review/
+expect /✓ done 1/
+expect /d show done/
+expect-not /DONE|The ledger lives on the bus/
 capture missions-board
+key d
+wait /d hide done/
+expect /✓ done 1/
+expect /DONE 1/
+expect /The ledger lives on the bus/
+expect /claude-sonnet-5-5 ↻.*2\/3/
+capture missions-board-done
+key d
+wait /d show done/
+expect /✓ done 1/
+expect-not /DONE|The ledger lives on the bus/
+capture missions-board-hidden-again
 
+size 48x40
+wait /≡ .*missions/
+expect /✓ done 1/
+expect /d show done/
+expect-not /DONE|The ledger lives on the bus/
+capture missions-phone-hidden
+click 43 4
+wait /d hide done/
+expect /✓ done 1/
+expect /✓ DONE/
+expect /The ledger lives on the bus/
+expect /succeeded.*╰─/
+capture missions-phone-done
+key d
+wait /d show done/
+expect /✓ done 1/
+expect-not /DONE|The ledger lives on the bus/
+capture missions-phone-hidden-again
+
+size 160x45
+wait /YOUR CALL 1/
 key a
 wait /Quarterly access review/
+expect-not /DONE|The ledger lives on the bus/
 capture missions-board-all
 key a
 sleep 0.3

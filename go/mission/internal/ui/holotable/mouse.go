@@ -76,6 +76,7 @@ const (
 	zoneMission
 	zoneMissionBack
 	zoneMissionRepos
+	zoneMissionDone
 )
 
 // hit is a mouse cell's zone and the row under it: an index into side,
@@ -381,8 +382,14 @@ func (m *Model) click(h hit) tea.Cmd {
 		return m.tapSend(h.row == 1)
 	case zoneMission:
 		return m.tapMission(h.row)
-	case zoneMissionRepos:
-		if m.focus = PaneMain; m.msn.pick == nil && m.msn.note == nil {
+	case zoneMissionRepos, zoneMissionDone:
+		m.focus = PaneMain
+		if m.msn.pick != nil || m.msn.note != nil {
+			return nil
+		}
+		if h.zone == zoneMissionDone {
+			m.toggleDone()
+		} else {
 			m.toggleRepos()
 		}
 	case zoneMissionBack:

@@ -2,6 +2,7 @@ package holotable
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,6 +53,44 @@ func TestMissionsBoardFollowsTheTabRepo(t *testing.T) {
 	}
 }
 
+func TestPhoneTallyKeepsLargeDoneCount(t *testing.T) {
+	src := NewDemoMissions(time.Now())
+	src.cards = slices.Repeat(src.cards, 128)
+	m := missionsModel(t, 48, 40, src)
+	seesAll(t, m, "◆ 128", "◉ 256", "○ 128", "✓ done 128")
+}
+
+func TestOnlyDoneMissionsStillOpenByHandle(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {48, 40}} {
+		src := NewDemoMissions(time.Now())
+		src.cards = []MissionCard{{Handle: "dotfiles/last", Repo: "dotfiles", Title: "Last mission", Lane: LaneDone, Status: "succeeded"}}
+		m := missionsModel(t, size[0], size[1], src)
+		seesAll(t, m, "Nothing running or ready", "d shows 1 done")
+		press(m, "jl", "enter")
+		if m.msn.sel != "" || m.msn.open != "" {
+			t.Fatalf("%v selected or opened a hidden card", size)
+		}
+		m.msn.open = "dotfiles/last"
+		seesAll(t, m, "Last mission", "dotfiles/last")
+		press(m, "d", "esc")
+		seesAll(t, m, "d shows 1 done")
+		press(m, "d", "enter")
+		seesAll(t, m, "Last mission", "dotfiles/last")
+	}
+}
+
+func TestMissionFinishingOnItsPageStaysOpen(t *testing.T) {
+	src := NewDemoMissions(time.Now())
+	src.cards = src.cards[:1]
+	m := missionsModel(t, 160, 45, src)
+	press(m, "enter")
+	src.cards[0].Status, src.cards[0].Lane = "succeeded", LaneDone
+	drain(m, m.loadMissions())
+	seesAll(t, m, "dotfiles/tracker-sync", "DONE")
+	press(m, "esc")
+	seesAll(t, m, "d shows 1 done")
+}
+
 func TestMissionsBoardKeysSitOnTheLastRow(t *testing.T) {
 	m := missionsModel(t, 160, 45, NewDemoMissions(time.Now()))
 	rows := plain(m)
@@ -61,16 +100,24 @@ func TestMissionsBoardKeysSitOnTheLastRow(t *testing.T) {
 }
 
 func TestMissionsSidebarCountsYourCalls(t *testing.T) {
-	m := missionsModel(t, 160, 45, NewDemoMissions(time.Now()))
-	for _, r := range m.side {
-		if r.kind == entryMissions {
-			if r.count != 2 {
-				t.Fatalf("Missions counts %d, want one mission waiting on a checkpoint and one on a spec edit", r.count)
-			}
-			return
+	src := NewDemoMissions(time.Now())
+	src.cards = append(src.cards, MissionCard{Handle: "other/broken", Repo: "other", Title: "Broken", Lane: LaneCall, Status: "failed"})
+	m := missionsModel(t, 160, 45, src)
+	check := func(want int) {
+		t.Helper()
+		i := slices.IndexFunc(m.side, func(r sideRow) bool { return r.kind == entryMissions })
+		if i < 0 {
+			t.Fatal("the sidebar has no Missions row")
+		}
+		if got := m.side[i].count; got != want {
+			t.Fatalf("Missions counts %d, want %d", got, want)
 		}
 	}
-	t.Fatal("the sidebar has no Missions row")
+	check(2)
+	press(m, "a")
+	check(3)
+	press(m, "a")
+	check(2)
 }
 
 func TestMissionPageFocusesTheRunningStep(t *testing.T) {

@@ -789,8 +789,9 @@ Getting around (S05):
 
 Missions, decisions and agents:
 
-- **Missions** (`g m`) is a board of the current repo's missions in four lanes: your call,
-  running, ready and done. `a`, or a tap on the page's first line, shows every repo. `enter` opens a mission: its steps beside an
+- **Missions** (`g m`) shows the current repo's missions in three lanes: your call (including
+  failed missions), running and ready. `d` or a tap on the tally shows or hides the done lane.
+  `a` or a tap on the page's first line shows every repo. `enter` opens a mission: its steps beside an
   inspector with the focused step's model, verdicts, acceptance and attempts. `m` picks a
   step's harness and model, which the next attempt uses; `tab` there picks its judge's model.
   A passed step still takes a judge's model until it merges; merged steps are frozen.

@@ -8,15 +8,22 @@ wait /missions +dotfiles +a every repo/
 wait /YOUR CALL 1/
 expect /RUNNING 1/
 expect /READY 1/
-expect /DONE 1/
+expect /done 1/
+expect-not /DONE 1/
 expect /Judges vote on step output/
 expect /C01 Is a 1-1 split the/
 expect /Tracker edits flow back/
 expect /◉ S02 claude-opus-5-5 2\/3/
 expect /A Missions page in/
-expect /The ledger lives on the bus/
+expect-not /The ledger lives on the bus/
 expect-not /Quarterly access review/
 capture triage-board
+key d
+wait /DONE 1/
+expect /The ledger lives on the bus/
+key d
+wait /d show done/
+expect-not /The ledger lives on the bus/
 
 key a
 wait /Quarterly access/
