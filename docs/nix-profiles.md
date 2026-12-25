@@ -60,7 +60,7 @@ The host files say only what makes a host different:
 | Host file | Carries |
 | --- | --- |
 | `nix/hosts/homelab.nix` | user `avirus`, home, checkout `/home/avirus/dotfiles`, `sops.defaultSopsFile = secrets/homelab.yaml`, the personal Rex server (`services.rex` with its own Tailscale node `homelab-rex`), `claude-remote-control` |
-| `nix/hosts/devbox.nix` | user `aviral`, home, checkout `/home/aviral/dotfiles` (an assumption the owner confirms), Pi's KV path `shared/opengateway`, `sops.defaultSopsFile = secrets/devbox.yaml`, a Rex server without its own Tailscale node, and the mission dispatcher that answers for the repos and missions homed here, `claude-remote-control` |
+| `nix/hosts/devbox.nix` | user `aviral`, home, checkout `/home/aviral/dotfiles` (an assumption the owner confirms), Pi's KV path `shared/opengateway`, `sops.defaultSopsFile = secrets/devbox.yaml`, the personal Rex server (`services.rex` with its own Tailscale node `devbox-rex`), and the mission dispatcher that answers for the repos and missions homed here, `claude-remote-control` |
 | `nix/hosts/fleet.nix` | user `ubuntu`, home `/home/ubuntu`; no checkout, so every link is pinned; no sops file |
 
 `nix/services/claude-remote-control.nix` keeps `claude remote-control` running in
