@@ -17,14 +17,15 @@ type Worktrees interface {
 	CreateBranch(checkout, branch, base string) error
 	MarkOwner(checkout, branch, owner string) error
 	Ensure(checkout, cwd, branch string) error
+	StepTree(checkout, dir, branch, base string) (tip string, err error)
 }
 
 type Branches interface {
 	Cut(cwd, branch, base string) error
-	Switch(cwd, branch string) error
 	ResetStep(cwd, branch, base string) error
+	MergeInto(cwd, from string) (bool, error)
 	SquashStep(cwd, branch, into, base, tip, title, body string) error
-	DeleteBranch(cwd, branch string) error
+	RetireStep(cwd, branch, into string) error
 }
 
 type Changes interface {
@@ -105,7 +106,7 @@ func (s *Worktree) Workspace(h, cwd, base, root string) (mission.Record, error) 
 				return mission.Problem("wrong_machine", "worktree is bound on %s", b.Machine)
 			}
 			branch := b.Branch
-			if a, e := mission.FindAttempt(&r.State, r.State.Steps[r.State.Current].Attempt); e == nil && ManagedStep(*r, *a) && !mission.Merged(r.Mission, r.State, a.Step) {
+			if a, e := mission.FindAttempt(&r.State, r.State.Steps[r.State.Current].Attempt); e == nil && a.Cwd == b.Cwd && ManagedStep(*r, *a) && !mission.Merged(r.Mission, r.State, a.Step) {
 				branch = a.Branch
 			}
 			if e = s.Worktrees.Ensure(checkout, b.Cwd, branch); e != nil {

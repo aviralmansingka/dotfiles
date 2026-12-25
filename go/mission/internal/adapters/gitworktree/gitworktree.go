@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
@@ -175,11 +176,6 @@ func (Workspace) Cut(cwd, branch, base string) error {
 	return e
 }
 
-func (Workspace) Switch(cwd, branch string) error {
-	_, e := gitText(cwd, "switch", "--no-guess", "--", branch)
-	return e
-}
-
 func (Workspace) ResetStep(cwd, branch, base string) error {
 	if actual, e := checkoutBranch(cwd); e != nil || actual != branch || branch == "" || base == "" {
 		return mission.Problem("worktree_mismatch", "refuse to reset %s: expected step branch %s at the worktree root", cwd, branch)
@@ -191,7 +187,25 @@ func (Workspace) ResetStep(cwd, branch, base string) error {
 	return e
 }
 
-func (w Workspace) SquashStep(cwd, branch, into, base, tip, title, body string) error {
+func (Workspace) MergeInto(cwd, from string) (bool, error) {
+	if _, e := gitText(cwd, "merge-base", "--is-ancestor", from, "HEAD"); e == nil {
+		return false, nil
+	}
+	_, e := gitText(cwd, "merge", "--no-edit", from)
+	if e == nil {
+		return true, nil
+	}
+	files, _ := gitText(cwd, "diff", "--name-only", "--diff-filter=U")
+	if _, abort := gitText(cwd, "merge", "--abort"); abort != nil && files != "" {
+		return false, errors.Join(e, abort)
+	}
+	if files == "" {
+		return false, e
+	}
+	return false, mission.Problem("merge_conflict", "%s conflicts in %s", from, strings.ReplaceAll(files, "\n", ", "))
+}
+
+func (Workspace) SquashStep(cwd, branch, into, base, tip, title, body string) error {
 	if actual, e := checkoutBranch(cwd); e != nil || actual != branch || branch == "" || branch == into {
 		return mission.Problem("worktree_mismatch", "expected step branch %s at the worktree root %s", branch, cwd)
 	}
@@ -199,38 +213,98 @@ func (w Workspace) SquashStep(cwd, branch, into, base, tip, title, body string) 
 	if head, e := catalog.Ref(cwd, branch); e != nil || head != tip {
 		return mission.Problem("evidence_changed", "%s no longer points to the checked commit %s", branch, tip)
 	}
-	if head, e := catalog.Ref(cwd, into); e != nil || head != base {
-		return mission.Problem("mission_tip_changed", "%s no longer points to the recorded step base %s", into, base)
-	}
 	if _, e := gitText(cwd, "merge-base", "--is-ancestor", base, tip); e != nil {
 		return mission.Problem("step_base_changed", "%s does not descend from its recorded base %s", branch, base)
 	}
-	if e := w.Switch(cwd, into); e != nil {
-		return e
-	}
-	_, e := gitText(cwd, "merge", "--squash", "--no-commit", tip)
-	if e == nil {
-		cmd := exec.Command("git", "-C", cwd, "commit", "--allow-empty", "--cleanup=verbatim", "-F", "-")
-		cmd.Stdin = strings.NewReader(title + "\n\n" + body + "\n")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			e = mission.Problem("git_error", "commit squash on %s: %s", into, strings.TrimSpace(string(out)))
-		}
-	}
+	unlock, e := landing(cwd)
 	if e != nil {
-		if _, rollback := gitText(cwd, "reset", "--merge"); rollback != nil {
-			return errors.Join(e, rollback)
-		}
-		if rollback := w.Switch(cwd, branch); rollback != nil {
-			return errors.Join(e, rollback)
-		}
 		return e
 	}
-	return w.DeleteBranch(cwd, branch)
+	defer unlock()
+	head, e := catalog.Ref(cwd, into)
+	if e != nil {
+		return e
+	}
+	if _, e := gitText(cwd, "merge-base", "--is-ancestor", head, tip); e != nil {
+		return mission.Problem("mission_tip_changed", "%s moved to %s, which %s does not contain", into, head, branch)
+	}
+	cmd := exec.Command("git", "-C", cwd, "commit-tree", tip+"^{tree}", "-p", head, "-F", "-")
+	cmd.Stdin = strings.NewReader(title + "\n\n" + body + "\n")
+	out, e := cmd.Output()
+	if e != nil {
+		return mission.Problem("git_error", "commit squash on %s: %v", into, e)
+	}
+	squash := strings.TrimSpace(string(out))
+	holder, e := branchWorktree(cwd, into)
+	if e != nil {
+		return e
+	}
+	if holder != "" {
+		_, e = gitText(holder, "merge", "--ff-only", squash)
+	} else {
+		_, e = gitText(cwd, "update-ref", "refs/heads/"+into, squash, head)
+	}
+	if e == nil {
+		return nil
+	}
+	if now, _ := catalog.Ref(cwd, into); now != head {
+		return mission.Problem("mission_tip_changed", "%s moved while %s was merging", into, branch)
+	}
+	return e
 }
 
-func (Workspace) DeleteBranch(cwd, branch string) error {
+func landing(cwd string) (unlock func() error, e error) {
+	common, e := gitCommon(cwd)
+	if e != nil {
+		return nil, e
+	}
+	f, e := os.OpenFile(filepath.Join(common, "mission-landing.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if e != nil {
+		return nil, e
+	}
+	if e = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); e != nil {
+		return nil, errors.Join(e, f.Close())
+	}
+	return f.Close, nil
+}
+
+func (Workspace) RetireStep(cwd, branch, into string) error {
+	args := []string{"switch", "--detach"}
+	if into != "" {
+		args = []string{"switch", "--no-guess", "--", into}
+	}
+	if _, e := gitText(cwd, args...); e != nil {
+		return e
+	}
 	_, e := gitText(cwd, "branch", "-D", "--", branch)
 	return e
+}
+
+func (Workspace) StepTree(checkout, dir, branch, base string) (string, error) {
+	catalog := Catalog{}
+	tip, e := catalog.Ref(checkout, branch)
+	if e != nil {
+		if _, e = gitText(checkout, "branch", "--no-track", branch, base); e != nil {
+			return "", e
+		}
+		tip = base
+	} else if base != "" {
+		if _, e := gitText(checkout, "merge-base", "--is-ancestor", tip, base); e != nil {
+			return "", mission.Problem("branch_exists", "%s already holds commits from outside this mission; rename or delete it first", branch)
+		}
+	}
+	if head, e := checkoutBranch(dir); e != nil || head != "" {
+		return tip, ensureWorktree(checkout, dir, branch)
+	}
+	dirty, e := gitText(dir, "status", "--porcelain", "--untracked-files=normal")
+	if e != nil {
+		return "", e
+	}
+	if dirty != "" {
+		return "", mission.Problem("worktree_dirty", "%s has uncommitted changes; commit or stash them before starting %s", dir, branch)
+	}
+	_, e = gitText(dir, "switch", "--no-guess", "--", branch)
+	return tip, e
 }
 
 func checkoutBranch(cwd string) (string, error) {

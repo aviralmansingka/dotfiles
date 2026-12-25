@@ -17,7 +17,7 @@ captain session, or act as the general.
 
 When the general asks directly in chat, inspect files or run the requested
 validation commands yourself with `bash`. Report the commands and results in chat.
-At a human checkpoint, leave it pending and keep step work paused. Only the
+At a human checkpoint, leave it pending and dispatch no step that waits for it. Only the
 general approves a checkpoint or asks for changes; you cannot, so never claim or
 offer to. Its top-level post in the mission channel already lists what to check
 and the exact commands; when asked, point at that post instead of repeating it.
