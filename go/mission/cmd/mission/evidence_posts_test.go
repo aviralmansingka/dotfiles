@@ -71,6 +71,12 @@ mission complete "$MISSION_HANDLE" "$MISSION_STEP" --brief "$MISSION_TEST_BRIEF"
 		if post.Data.Message.Labels[fmt.Sprintf("evidence.%d.path", i+1)] != want.Path || post.Data.Message.Labels[fmt.Sprintf("evidence.%d.sha256", i+1)] != want.Hash {
 			t.Errorf("evidence labels missing: %+v", post.Data.Message.Labels)
 		}
+		must(t, os.Remove(path))
+		var kept evidenceFile
+		must(t, json.Unmarshal(f.ok(ledgerCaptain, "evidence", want.Hash), &kept))
+		if got := fileText(t, kept.Path); got != fmt.Sprintf("evidence %d", i) {
+			t.Errorf("the bus kept %q for %s", got, path)
+		}
 	}
 	if post.Data.Message.Re != f.rootID("S01") {
 		t.Fatal("evidence post must be in the step thread")
