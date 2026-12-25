@@ -3,8 +3,10 @@ package main
 import (
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
+	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/views"
 	"mission.local/prototype/internal/domain/mission"
 )
@@ -88,6 +90,65 @@ func TestIndependentStepsAreClaimedTogether(t *testing.T) {
 	must(t, finishByHand(t, s, h, "S04"))
 	if r, e = s.ledger().Load(h); e != nil || r.State.Status != mission.StatusSucceeded {
 		t.Fatalf("mission is %s, %v", r.State.Status, e)
+	}
+}
+
+func TestEachParallelRunReadsItsOwnContext(t *testing.T) {
+	s, h := diamondFixture(t)
+	must(t, finishByHand(t, s, h, "S01"))
+	claimed := map[string]mission.Claim{}
+	for _, step := range []string{"S02", "S03"} {
+		v, e := cli(t, s, "claim", h, step, "--agent", "worker")
+		must(t, e)
+		claimed[step] = v.(mission.Claim)
+	}
+	for step, title := range map[string]string{"S02": "Left", "S03": "Right"} {
+		run := claimed[step].Attempt.ID
+		v, e := cli(t, s, "steps", h, "--record", "--attempt", run)
+		must(t, e)
+		got := v.(claims.ContextView)
+		if !strings.Contains(got.Context, step+" — "+title) || !strings.Contains(got.Context, "Attempt "+run+" on step "+step) || !strings.Contains(strings.Join(got.Driver, "\n"), run) {
+			t.Fatalf("%s was given another step's context:\n%s\n%s", step, got.Context, got.Driver)
+		}
+		if got.State.Active != claimed["S03"].Attempt.ID {
+			t.Fatalf("reading %s changed the record's latest claim to %s", step, got.State.Active)
+		}
+	}
+}
+
+func TestTroopersThatStartTogetherGetDifferentNames(t *testing.T) {
+	s, e := openApp(t, t.TempDir())
+	must(t, e)
+	_, e = s.Store.AddRepo("dotfiles", t.TempDir(), "")
+	must(t, e)
+	h, steps := "dotfiles/fan", []string{"S01", "S02", "S03", "S04", "S05", "S06"}
+	brief := "---\ntitle: Fan\nkind: research\ngoal: Start together\nsteps:\n"
+	for _, step := range steps {
+		brief += "  - {id: " + step + ", title: Part " + step + ", needs: []}\n"
+	}
+	_, e = cli(t, s, "define", h, "--file", testBrief(t, brief+"---\nBrief body.\n"))
+	must(t, e)
+	var ready, done sync.WaitGroup
+	ready.Add(len(steps))
+	for _, step := range steps {
+		done.Go(func() {
+			ready.Done()
+			ready.Wait()
+			_, _ = cli(t, s, "run", h, step, "--as", "captain-fan", "--", "/bin/sh", "-c", "exit 0")
+		})
+	}
+	done.Wait()
+	r, e := s.ledger().Load(h)
+	must(t, e)
+	names := map[string]string{}
+	for _, a := range r.State.Attempts {
+		if other := names[a.Agent]; other != "" {
+			t.Errorf("%s and %s both run as %s", other, a.Step, a.Agent)
+		}
+		names[a.Agent] = a.Step
+	}
+	if len(r.State.Attempts) < 2 {
+		t.Fatalf("%d runs started", len(r.State.Attempts))
 	}
 }
 

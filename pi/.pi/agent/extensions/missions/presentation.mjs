@@ -11,6 +11,15 @@ export function parseJSON(text) {
   try { return JSON.parse(text); } catch { return undefined; }
 }
 
+export function runningAttempts(state) {
+  return list(state?.attempts).filter(a => a?.id && (a.id === state.active_attempt || ["running", "reported"].includes(a.status)));
+}
+
+function focused(state, step) {
+  const running = runningAttempts(state);
+  return step ? running.findLast(a => a.step === step) : running.find(a => a.id === state.active_attempt);
+}
+
 function pending(record) {
   const state = record.state;
   const ids = new Set([record.pending_review?.id, state?.pending_checkpoint, record.checkpoint,
@@ -24,7 +33,9 @@ function pending(record) {
 function board(rows, review, status, filtered) {
   const passed = rows.filter(r => r.state === "passed").length;
   const count = filtered ? `${rows.length} ${filtered}` : `${passed}/${rows.length} passed`;
-  const active = rows.find(r => r.state === "running" || r.state === "reported");
+  const running = rows.filter(r => r.state === "running" || r.state === "reported");
+  const troubled = r => r.progress?.blocker || r.progress?.status === "needs-input" || ["stale", "unknown"].includes(r.claim);
+  const active = running.find(troubled) || running[0];
   const blocked = rows.find(r => ["failed", "blocked", "needs_changes"].includes(r.state));
   const focus = active || blocked || rows.find(r => r.state === "ready");
   const issue = rows.find(r => /: (failed|inconclusive|not_run)\b/.test(clean(r.checks)));
@@ -34,12 +45,13 @@ function board(rows, review, status, filtered) {
     : review || progress?.status === "needs-input" ? "?" : issue || trouble ? "!"
     : status === "stopped" ? "○" : active ? "●" : "◆";
   return outcome(mark, count, review, status && status !== focus?.state && status !== "running" && status,
-    focus && `${clean(focus.step)} ${status === "stopped" ? "" : clean(focus.state)}`, active?.holder, trouble, issue?.checks);
+    focus && `${clean(focus.step)} ${status === "stopped" ? "" : clean(focus.state)}`, active?.holder, trouble,
+    ...running.filter(r => r !== active).map(r => join(`${clean(r.step)} ${clean(r.state)}`, r.holder)), issue?.checks);
 }
 
 function recordBoard(record) {
   const { state } = record;
-  const active = list(state?.attempts).find(a => a?.id && a.id === state.active_attempt);
+  const running = runningAttempts(state);
   const steps = list(record.mission?.steps);
   const ids = steps.length ? steps.map(s => clean(s?.id)) : Object.keys(state?.steps ?? {});
   const review = pending(record);
@@ -52,9 +64,9 @@ function recordBoard(record) {
   const gated = list(record.mission?.checkpoints).some(c => c?.after && state.steps[c.after]?.status === "passed" && state.checkpoints?.[c.id]?.status !== "accepted");
   const rows = ids.map(step => {
     const current = state.steps[step].status;
+    const active = running.find(a => a.step === step);
     const ready = !review && !gated && !state.active_attempt && next === step && current === "pending" && ["ready", "running"].includes(status);
-    return { step, state: ready ? "ready" : current, holder: active?.step === step && active.agent,
-      progress: active?.step === step && list(active.progress).at(-1) };
+    return { step, state: ready ? "ready" : current, holder: active?.agent, progress: list(active?.progress).at(-1) };
   });
   return board(rows, review, status);
 }
@@ -188,7 +200,7 @@ function summarize(args, data) {
   const state = data.state;
   const status = clean(state?.status || data.status);
   const attempts = list(state?.attempts);
-  const attempt = object(data.attempt) ? data.attempt : attempts.find(a => a?.id && a.id === state.active_attempt);
+  const attempt = object(data.attempt) ? data.attempt : focused(state, args.step);
   const revision = data.revision ?? state?.revision;
   if (clean(data.usage)) return outcome("◆", "CLI help", /mission steps\b/.test(data.usage) && "steps available");
   switch (action) {
@@ -307,7 +319,7 @@ function detailRows(args, data, issue, exit) {
   };
   const record = r => {
     const state = r.state;
-    const focus = list(state?.attempts).find(a => a?.id && a.id === state.active_attempt);
+    const running = runningAttempts(state);
     const steps = list(r.mission?.steps);
     add(r.handle || "Mission", join(r.mission?.title || r.title, state?.status || r.status,
       typeof r.step === "string" && r.step, field("review pending", r.checkpoint), Number.isInteger(state?.revision) && `revision ${state.revision}`));
@@ -316,17 +328,19 @@ function detailRows(args, data, issue, exit) {
     ids.forEach((step, i) => {
       if (!step) return;
       const current = state?.steps?.[step];
-      stepRow({ step, state: current?.status, title: steps[i]?.title }, focus?.step === step && focus.agent);
+      stepRow({ step, state: current?.status, title: steps[i]?.title }, running.find(a => a.step === step)?.agent);
       if (current?.evidence !== r.pending_review?.evidence) add("Evidence", current?.evidence);
     });
     const checkpoint = clean(r.pending_review?.id || state?.pending_checkpoint);
     const gate = list(r.mission?.checkpoints).find(c => c?.id === checkpoint);
     add(checkpoint || "Decision", r.pending_review?.question || gate?.question || state?.question, "warning");
     add("Evidence", r.pending_review?.evidence || state?.checkpoints?.[checkpoint]?.evidence);
-    if (focus) add("Owner", join(focus.agent, focus.machine, focus.harness, focus.id));
-    for (const report of list(focus?.reports)) add(report?.trooper || "Report", join(report?.status, report?.summary));
-    const latest = list(focus?.progress).at(-1);
-    if (args.action !== "progress") add("Progress", join(latest?.status, latest?.blocker, latest?.summary, latest?.next));
+    for (const run of running) {
+      add("Owner", join(running.length > 1 && run.step, run.agent, run.machine, run.harness, run.id));
+      for (const report of list(run.reports)) add(report?.trooper || "Report", join(report?.status, report?.summary));
+      const latest = list(run.progress).at(-1);
+      if (args.action !== "progress") add("Progress", join(latest?.status, latest?.blocker, latest?.summary, latest?.next));
+    }
     const decision = list(state?.decisions).at(-1);
     if (decision) add("Decision", join(decision.checkpoint, decision.decision, decision.actor, decision.note));
     add("Branch", join(state?.runtime?.branch, state?.runtime?.machine));
@@ -351,8 +365,7 @@ function detailRows(args, data, issue, exit) {
   const d = data ?? {};
   const state = d.state;
   const attempts = list(state?.attempts);
-  const active = attempts.find(a => a?.id && a.id === state.active_attempt);
-  const attempt = object(d.attempt) ? d.attempt : active || attempts.findLast(a => a?.id && (!args.step || a.step === args.step));
+  const attempt = object(d.attempt) ? d.attempt : focused(state, args.step) || attempts.findLast(a => a?.id && (!args.step || a.step === args.step));
   if (state && !["progress", "fail", "release"].includes(args.action)) record(d);
   if (["define", "edit"].includes(args.action)) {
     const step = list(d.mission?.steps).find(s => s?.id === args.step);
@@ -409,7 +422,7 @@ function detailRows(args, data, issue, exit) {
       add("Evidence", d.pending_review?.evidence);
     }
   }
-  add("Artifact", d.artifact || d.environment?.MISSION_ARTIFACT || active?.artifact);
+  add("Artifact", d.artifact || d.environment?.MISSION_ARTIFACT || focused(state, args.step)?.artifact);
   add("Remote", d.remote);
   add("Channel", d.channel);
   add("Command", d.command);

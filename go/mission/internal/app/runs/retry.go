@@ -57,6 +57,7 @@ func (s *Runs) Retry(h, step, actor, note string) (mission.Claim, error) {
 			return e
 		}
 		req = labeledRun(*r, step)
+		req.Agent = r.NextTrooper()
 		if st.Agent != "any" {
 			req.Agent = st.Agent
 		}
