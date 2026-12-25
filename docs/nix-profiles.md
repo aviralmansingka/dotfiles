@@ -60,7 +60,7 @@ The host files say only what makes a host different:
 | Host file | Carries |
 | --- | --- |
 | `nix/hosts/homelab.nix` | user `avirus`, home, checkout `/home/avirus/dotfiles`, `sops.defaultSopsFile = secrets/homelab.yaml`, the personal Rex server (`services.rex` with its own Tailscale node `homelab-rex`) |
-| `nix/hosts/devbox.nix` | user `aviral`, home, checkout `/home/aviral/dotfiles` (an assumption the owner confirms), Pi's KV path `shared/opengateway`; no sops file yet |
+| `nix/hosts/devbox.nix` | user `aviral`, home, checkout `/home/aviral/dotfiles` (an assumption the owner confirms), Pi's KV path `shared/opengateway`, `sops.defaultSopsFile = secrets/devbox.yaml`, a Rex server without its own Tailscale node, and the mission dispatcher that answers for the repos and missions homed here |
 | `nix/hosts/fleet.nix` | user `ubuntu`, home `/home/ubuntu`; no checkout, so every link is pinned; no sops file |
 
 The Mac's identity and checkout sit in `nix/modules/macbook/home.nix`, which is
@@ -394,7 +394,7 @@ is missing).
 | Mode | Holds |
 | --- | --- |
 | `core` | every output evaluates on its own system, the Mac included; core alone declares no unit, agent, secret or host path; core's packages are in every output |
-| `layers` | the devbox is the homelab minus the control-plane packages, with no OpenBao, provisioning or semianalysis unit and no `WantedBy`; the homelab starts the Pi daemons |
+| `layers` | the devbox is the homelab minus the control-plane packages, with no OpenBao, provisioning or semianalysis unit, and no `WantedBy` beyond its own Rex server and mission dispatcher; the homelab starts the Pi daemons |
 | `fleet` | only Rex's two units, no package outside core + linux + fleet, no sops secret, no CUDA path, Rex on `127.0.0.1:7297` behind `tailscale serve` on 443 |
 | `pi` | one Pi per output, the `nix/packages/pi` build (keyed where a KV path is set), settings as activation copies |
 | `links` | live links into each checkout, store links on the fleet, the link sets per output, web-fetch on the fleet, terminal-browser nowhere, the SSH rewrite on live hosts only |

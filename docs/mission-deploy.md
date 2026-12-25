@@ -49,6 +49,21 @@ still acts as your bus user. `mission` uses that bus whenever `MISSION_BUS` is u
 environment, and so do Pi's missions extension and anything else that runs `mission`. An exported
 `MISSION_BUS` still wins. Delete `remote.env` to return a device to its local bus.
 
+### Run agents on another machine (devbox)
+
+The devbox's Nix config runs `mission-dispatch-commander` with `homed_only: true`, so it answers only
+for repos and missions that name it. On that machine, after the steps above:
+
+```sh
+just switch
+mission repo add REPO --checkout ~/REPO
+mission repo machine REPO "$(hostname)"
+```
+
+A `machine:HOSTNAME` label on one issue does the same for one mission. `mission repo machine REPO any`
+gives the repo back to the lab. Update the lab first: the devbox's dispatcher needs a `mission-serve` that
+serves the queue.
+
 ## 3. Verify
 
 - `mission doctor` on each device prints `ok` on every line.

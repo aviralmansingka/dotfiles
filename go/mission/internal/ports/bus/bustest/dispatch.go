@@ -21,11 +21,11 @@ func RunDispatchScope(t *testing.T, s bus.Store, q bus.DispatchQueue) {
 	if n := ok(q.QueueDispatch(ctx, floor)).get(t); n != 3 {
 		t.Fatalf("queued %d jobs, want 3", n)
 	}
-	lab := bus.DispatchScope(func(a string) bool { return strings.HasSuffix(a, "/commander") })
-	others := bus.DispatchScope(func(a string) bool { return !lab(a) })
+	lab := bus.DispatchScope(func(j bus.DispatchJob) bool { return strings.HasSuffix(j.Actor, "/commander") })
+	others := bus.DispatchScope(func(j bus.DispatchJob) bool { return !lab(j) })
 	open := func(name string, scope bus.DispatchScope, want int) {
 		t.Helper()
-		if got := ok(q.DispatchOpen(ctx, scope)).get(t); got != want {
+		if got := ok(bus.CountDispatch(ctx, q, scope)).get(t); got != want {
 			t.Fatalf("%s = %d, want %d", name, got, want)
 		}
 	}
@@ -33,25 +33,72 @@ func RunDispatchScope(t *testing.T, s bus.Store, q bus.DispatchQueue) {
 	open("open, lab", lab, 1)
 	open("open, others", others, 2)
 
-	first := ok(q.ClaimDispatch(ctx, 1, time.Hour, others)).get(t)
-	if len(first) != 1 || first[0].Actor != "ana/captain-x" {
+	first := ok(bus.ClaimDispatch(ctx, q, 1, time.Hour, others)).get(t)
+	if len(first) != 1 || first[0].Actor != "ana/captain-x" || first[0].Channel != "general" {
 		t.Fatalf("others's first claim = %+v, want captain-x past the commander's earlier job", first)
 	}
-	rest := ok(q.ClaimDispatch(ctx, 10, time.Hour, others)).get(t)
+	rest := ok(bus.ClaimDispatch(ctx, q, 10, time.Hour, others)).get(t)
 	if len(rest) != 1 || rest[0].Actor != "ana/captain-y" {
 		t.Fatalf("others's second claim = %+v", rest)
 	}
-	if again := ok(q.ClaimDispatch(ctx, 10, time.Hour, others)).get(t); len(again) != 0 {
+	if again := ok(bus.ClaimDispatch(ctx, q, 10, time.Hour, others)).get(t); len(again) != 0 {
 		t.Fatalf("others claimed %+v, which it must leave to the lab", again)
+	}
+	if taken := ok(q.TakeDispatch(ctx, first[0].ID, time.Hour)).get(t); taken {
+		t.Fatal("a running job was taken twice")
 	}
 	open("open, others, while its jobs run", others, 2)
 	open("open, lab, still waiting", lab, 1)
 
-	mine := ok(q.ClaimDispatch(ctx, 10, time.Hour, lab)).get(t)
+	mine := ok(bus.ClaimDispatch(ctx, q, 10, time.Hour, lab)).get(t)
 	if len(mine) != 1 || mine[0].Actor != "ana/commander" || mine[0].Tries != 1 {
 		t.Fatalf("lab claimed %+v", mine)
 	}
 	open("open, every actor, all running", nil, 3)
+
+	noErr(t, q.RenewDispatch(ctx, mine[0].ID, -time.Second))
+	if again := ok(bus.ClaimDispatch(ctx, q, 10, time.Hour, lab)).get(t); len(again) != 1 || again[0].Tries != 2 {
+		t.Fatalf("after the lease lapsed lab claimed %+v", again)
+	}
+}
+
+func RunDispatchRace(t *testing.T, s bus.Store, a, b bus.DispatchQueue) {
+	ctx := context.Background()
+	noErr(t, s.RegisterActor(ctx, "ana/commander", ""))
+	floor := ok(a.DispatchFloor(ctx)).get(t)
+	const tags = 20
+	for range tags {
+		post(t, s, bus.PostInput{Channel: "general", Author: "ana", Text: "@commander status?", Mentions: []string{"ana/commander"}})
+	}
+	ok(a.QueueDispatch(ctx, floor)).get(t)
+	if n := ok(b.QueueDispatch(ctx, floor)).get(t); n != 0 {
+		t.Fatalf("the second dispatcher queued %d of the same tags again", n)
+	}
+	type claim struct {
+		jobs []bus.DispatchJob
+		err  error
+	}
+	claims := make(chan claim)
+	for _, q := range []bus.DispatchQueue{a, b} {
+		go func() {
+			jobs, err := bus.ClaimDispatch(ctx, q, tags, time.Hour, nil)
+			claims <- claim{jobs, err}
+		}()
+	}
+	owned := map[int64]bool{}
+	for range 2 {
+		c := <-claims
+		noErr(t, c.err)
+		for _, j := range c.jobs {
+			if owned[j.ID] {
+				t.Fatalf("both dispatchers took job %d", j.ID)
+			}
+			owned[j.ID] = true
+		}
+	}
+	if len(owned) != tags {
+		t.Fatalf("%d of %d jobs were taken", len(owned), tags)
+	}
 }
 
 func RunCommanderConversation(t *testing.T, s bus.Store, q bus.DispatchQueue) {
@@ -70,7 +117,7 @@ func RunCommanderConversation(t *testing.T, s bus.Store, q bus.DispatchQueue) {
 	if n := ok(q.QueueDispatch(ctx, floor)).get(t); n != 3 {
 		t.Fatalf("queued %d jobs, want 3", n)
 	}
-	jobs := ok(q.ClaimDispatch(ctx, 10, time.Hour, nil)).get(t)
+	jobs := ok(bus.ClaimDispatch(ctx, q, 10, time.Hour, nil)).get(t)
 	want := []bus.DispatchJob{{Actor: "ana/commander", Thread: 0, Message: top.ID}, {Actor: "ana/commander", Thread: top.ID, Message: tag.ID}}
 	if len(jobs) != 2 || jobs[0].Actor != want[0].Actor || jobs[0].Thread != 0 || jobs[0].Message != top.ID ||
 		jobs[1].Actor != want[1].Actor || jobs[1].Thread != top.ID || jobs[1].Message != tag.ID {
@@ -78,7 +125,7 @@ func RunCommanderConversation(t *testing.T, s bus.Store, q bus.DispatchQueue) {
 	}
 	noErr(t, q.SetDispatchSession(ctx, bus.DispatchSession{Actor: "ana/commander", Harness: "pi", Session: "s1", LastMessage: top.ID}))
 	noErr(t, q.EndDispatch(ctx, jobs[0].ID, "done", ""))
-	rest := ok(q.ClaimDispatch(ctx, 10, time.Hour, nil)).get(t)
+	rest := ok(bus.ClaimDispatch(ctx, q, 10, time.Hour, nil)).get(t)
 	if len(rest) != 1 || rest[0].Thread != 0 || rest[0].Message != next.ID {
 		t.Fatalf("claimed %+v, want the next top-level post", rest)
 	}

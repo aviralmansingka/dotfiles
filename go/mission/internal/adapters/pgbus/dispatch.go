@@ -59,45 +59,32 @@ ON CONFLICT(actor, message) DO NOTHING`, now, now, now, floor, now))
 	return n, err
 }
 
-func (s *Store) ClaimDispatch(ctx context.Context, limit int, lease time.Duration, scope bus.DispatchScope) ([]bus.DispatchJob, error) {
-	if limit <= 0 {
-		return nil, nil
+const dispatchReady = `((j.state = 'queued' AND j.not_before <= ?) OR (j.state = 'running' AND j.lease_until <= ?))
+	AND NOT EXISTS (SELECT 1 FROM dispatch_jobs o WHERE o.actor = j.actor AND o.thread = j.thread AND o.id < j.id AND o.state IN ('queued', 'running'))`
+
+func (s *Store) OpenDispatch(ctx context.Context) ([]bus.DispatchJob, error) {
+	now := s.stamp()
+	rows, err := s.q().QueryContext(ctx, `SELECT j.id, j.actor, j.thread, j.message, m.channel, j.state, j.tries, j.note, `+dispatchReady+`
+FROM dispatch_jobs j JOIN messages m ON m.id = j.message WHERE j.state IN ('queued', 'running') ORDER BY j.id`, now, now)
+	if err != nil {
+		return nil, err
 	}
-	var jobs []bus.DispatchJob
-	err := s.tx(ctx, func(tx q) error {
-		now := s.stamp()
-		rows, err := tx.QueryContext(ctx, `SELECT id, actor, thread, message, tries FROM dispatch_jobs j
-WHERE ((state = 'queued' AND not_before <= ?) OR (state = 'running' AND lease_until <= ?))
-	AND NOT EXISTS (SELECT 1 FROM dispatch_jobs o WHERE o.actor = j.actor AND o.thread = j.thread AND o.id < j.id AND o.state IN ('queued', 'running'))
-ORDER BY id`, now, now)
-		if err != nil {
-			return err
+	defer rows.Close()
+	var out []bus.DispatchJob
+	for rows.Next() {
+		var j bus.DispatchJob
+		if err := rows.Scan(&j.ID, &j.Actor, &j.Thread, &j.Message, &j.Channel, &j.State, &j.Tries, &j.Note, &j.Ready); err != nil {
+			return nil, err
 		}
-		for rows.Next() {
-			var j bus.DispatchJob
-			if err := rows.Scan(&j.ID, &j.Actor, &j.Thread, &j.Message, &j.Tries); err != nil {
-				rows.Close()
-				return err
-			}
-			if !scope.Claims(j.Actor) || len(jobs) == limit {
-				continue
-			}
-			j.Tries++
-			j.State = "running"
-			jobs = append(jobs, j)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		for _, j := range jobs {
-			if _, err := tx.ExecContext(ctx, `UPDATE dispatch_jobs SET state = 'running', tries = ?, lease_until = ? WHERE id = ?`, j.Tries, now.Add(lease), j.ID); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	return jobs, err
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) TakeDispatch(ctx context.Context, id int64, lease time.Duration) (bool, error) {
+	now := s.stamp()
+	n, err := affected(s.q().ExecContext(ctx, `UPDATE dispatch_jobs AS j SET state = 'running', tries = tries + 1, lease_until = ? WHERE j.id = ? AND `+dispatchReady, now.Add(lease), id, now, now))
+	return n == 1, err
 }
 
 func (s *Store) RenewDispatch(ctx context.Context, id int64, lease time.Duration) error {
@@ -130,25 +117,6 @@ func (s *Store) DispatchJobs(ctx context.Context) ([]bus.DispatchJob, error) {
 		out = append(out, j)
 	}
 	return out, rows.Err()
-}
-
-func (s *Store) DispatchOpen(ctx context.Context, scope bus.DispatchScope) (int, error) {
-	rows, err := s.q().QueryContext(ctx, `SELECT actor FROM dispatch_jobs WHERE state IN ('queued', 'running')`)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	n := 0
-	for rows.Next() {
-		var actor string
-		if err := rows.Scan(&actor); err != nil {
-			return 0, err
-		}
-		if scope.Claims(actor) {
-			n++
-		}
-	}
-	return n, rows.Err()
 }
 
 func (s *Store) DispatchSession(ctx context.Context, actor string, thread int64) (bus.DispatchSession, error) {
