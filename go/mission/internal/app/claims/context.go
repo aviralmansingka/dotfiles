@@ -71,8 +71,12 @@ type ContextView struct {
 	Driver  []string `json:"driver"`
 }
 
-func ContextOf(r mission.Record) ContextView {
-	return ContextView{RecordView: ledger.View(r), Context: stepContext(r), Driver: driverLines(r)}
+func ContextOf(r mission.Record, run string) ContextView {
+	mine := r
+	if a, e := r.State.HeldRun(run); e == nil {
+		mine.State.Active, mine.State.Current = a.ID, a.Step
+	}
+	return ContextView{RecordView: ledger.View(r), Context: stepContext(mine), Driver: driverLines(mine)}
 }
 
 func (s *Claims) EmitClaim(r mission.Record, a mission.Attempt) (mission.Claim, error) {

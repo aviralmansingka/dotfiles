@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runningAttempts } from "./presentation.mjs";
 
 const exec = promisify(execFile);
 const BUS_WAIT = "25s";
@@ -78,11 +79,12 @@ export function driverStatus(record) {
   const status = id => state.steps?.[id]?.status || "pending";
   const lines = [`Mission ${record.handle} is ${state.status}.`];
   const attempts = state.attempts || [];
-  const running = attempts.find(a => a.id === state.active_attempt);
-  const report = running?.progress?.at(-1);
-  if (running) {
+  const live = runningAttempts(state);
+  for (const running of live) {
+    const report = running.progress?.at(-1);
     lines.push(`Running step ${running.step} (${title(running.step)}) under attempt ${running.id}${report ? `; last report: ${report.summary}` : ""}.`);
-  } else if (state.current_step && status(state.current_step) !== "passed") {
+  }
+  if (!live.length && state.current_step && status(state.current_step) !== "passed") {
     lines.push(`Current step ${state.current_step} (${title(state.current_step)}) is ${status(state.current_step)}.`);
   }
   const passed = steps.filter(s => status(s.id) === "passed").map(s => `${s.id} (${s.title})`);
@@ -529,21 +531,24 @@ export class MissionBridge {
   async current(ctx) {
     if (!this.hint) return null;
     if (this.surfaceSession !== ctx.sessionManager.getSessionId()) throw new Error("Restore the mission's attachment before continuing.");
-    const r = await this.call(["steps", this.hint.handle, "--record"]);
+    const run = this.hint.wrapped || this.hint.attempt;
+    const r = await this.call(["steps", this.hint.handle, "--record", ...(run ? ["--attempt", run] : [])]);
     if (this.hint.wrapped) {
       const a = (r.state.attempts || []).find(x => x.id === this.hint.wrapped);
       if (!a || a.harness !== "pi" || a.cwd !== realpathSync(ctx.cwd) || a.session_file !== ctx.sessionManager.getSessionFile())
         throw new Error("The mission run does not match this Pi session.");
       this.runSession = a.session_id;
-      this.ledgerAttempt = r.state.active_attempt === a.id && active(a) ? a.id : null;
+      this.ledgerAttempt = active(a) ? a.id : null;
       return { record: r, attempt: this.ledgerAttempt ? a : null };
     }
     const b = r.state.runtime;
     if (!b || b.session_id !== ctx.sessionManager.getSessionId() || b.cwd !== realpathSync(ctx.cwd) || b.session_file !== realpathSync(ctx.sessionManager.getSessionFile() || ""))
       throw new Error("Mission owner differs from this session; tracking is suspended.");
-    const a = (r.state.attempts || []).find(x => x.id === r.state.active_attempt) || null;
-    const mine = Boolean(a?.session_id) && a.session_id === ctx.sessionManager.getSessionId();
-    if (mine && this.hint.attempt !== a.id) { this.hint.attempt = a.id; this.save(ctx); }
+    const attempts = r.state.attempts || [];
+    const own = x => Boolean(x?.session_id) && x.session_id === ctx.sessionManager.getSessionId();
+    const a = attempts.findLast(x => active(x) && own(x)) || attempts.find(x => x.id === r.state.active_attempt) || null;
+    const mine = own(a);
+    if (mine && this.hint.attempt !== a.id) { this.hint.attempt = a.id; this.save(ctx); return this.current(ctx); }
     if (active(a) && !mine) throw new Error("Mission attempt changed; explicitly attach before continuing.");
     this.ledgerAttempt = a?.id ?? null;
     return { record: r, attempt: a };

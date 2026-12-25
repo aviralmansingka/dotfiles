@@ -18,7 +18,7 @@ func TestContextNeverNamesAnAttemptTheLedgerDoesNotList(t *testing.T) {
 	lost := load(t, s, h)
 	lost.State.Attempts = nil
 	for _, text := range []string{
-		emittedContext(ContextOf(lost)),
+		emittedContext(ContextOf(lost, "")),
 		strings.Join(driverLines(lost), "\n"),
 		stepContext(lost),
 	} {
@@ -31,7 +31,7 @@ func TestContextNeverNamesAnAttemptTheLedgerDoesNotList(t *testing.T) {
 	}
 	older := load(t, s, h)
 	older.State.Active = "attempt-000000000000000000000000"
-	if ids := named(emittedContext(ContextOf(older))); len(ids) != 0 {
+	if ids := named(emittedContext(ContextOf(older, ""))); len(ids) != 0 {
 		t.Fatalf("context named an unlisted attempt: %v", ids)
 	}
 	_, e := s.EmitClaim(lost, c.Attempt)

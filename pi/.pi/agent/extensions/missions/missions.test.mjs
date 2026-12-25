@@ -578,6 +578,9 @@ test("the driver's status answer is built from the ledger alone", () => {
   assert.equal(lines[1], "Running step S01 (Inspect hooks) under attempt attempt-1; last report: Mapped hooks.");
   assert.equal(lines[2], "Nothing has passed yet.");
   assert.equal(lines[3], "Next: S02 (Implement recovery).");
+  const parallel = driverStatus({ ...record, state: { ...record.state, steps: { S01: { status: "running" }, S02: { status: "running" } },
+    attempts: [{ id: "attempt-1", step: "S01", status: "running" }, { id: "attempt-2", step: "S02", status: "running" }] } }).join("\n");
+  assert.match(parallel, /Running step S01 .*attempt-1\.\nRunning step S02 .*attempt-2\./);
   const held = driverStatus({ ...record, state: { ...record.state, status: "waiting", active_attempt: "", pending_checkpoint: "C01",
     steps: { S01: { status: "passed" }, S02: { status: "passed" } },
     attempts: [{ id: "attempt-1", step: "S01", progress: [{ status: "blocked", summary: "Stopped", blocker: "The Rex block closed" }] }] } }).join("\n");
@@ -954,7 +957,14 @@ test("a wrapped Pi session records only its existing run and keeps its session f
   assert.equal(hook[hook.indexOf("--session-id")+1],file);
   await assert.rejects(bridge.action(f.ctx,{action:"attach"}),/wrapper owns/);
   await assert.rejects(bridge.action(f.ctx,{action:"run",step:"S02"}),/already owns a run/);
-  f.record.state.active_attempt="another-attempt";
+  f.record.state.attempts.push({id:"attempt-sibling",step:"S02",status:"running"});
+  f.record.state.active_attempt="attempt-sibling";
+  calls.length=0;
+  assert.equal((await bridge.current(f.ctx)).attempt.id,a.id);
+  assert.deepEqual(calls[0],["mission-fake","steps",f.handle,"--record","--attempt",a.id]);
+  await bridge.record(f.ctx,{type:"tool-start"});
+  assert.equal(calls.at(-1)[calls.at(-1).indexOf("--attempt")+1],a.id);
+  a.status="taken_over";
   assert.equal((await bridge.current(f.ctx)).attempt,null);
 });
 
@@ -981,6 +991,18 @@ test("a re-claim is named by the new attempt and no turn names an unlisted one",
   const lost=await turn();
   assert.doesNotMatch(lost,/attempt-\d/,lost);
   assert.match(lost,/No active step/,lost);
+});
+
+test("an attached session keeps its step while a sibling step runs",async t=>{
+  const f=attachFixture(t);
+  const bridge=new MissionBridge({env:f.env,run:f.run});
+  await bridge.restore(f.ctx);
+  const claim=await bridge.action(f.ctx,{action:"attach",handle:f.handle});
+  f.record.state.attempts.push({id:"attempt-sibling",step:"S02",status:"running",session_id:"another-pi"});
+  f.record.state.active_attempt="attempt-sibling";
+  assert.equal((await bridge.current(f.ctx)).attempt.id,claim.attempt);
+  f.record.state.attempts[0].status="taken_over";
+  await assert.rejects(bridge.current(f.ctx),/Mission attempt changed/);
 });
 
 test("a hook the ledger cannot take is dropped and a transient failure retries",async t=>{
