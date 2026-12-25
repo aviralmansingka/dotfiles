@@ -20,6 +20,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"mission.local/prototype/internal/app/harness"
+	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/grant"
@@ -664,7 +665,7 @@ func env(j bus.DispatchJob) []string {
 		case "MISSION_ACTOR", "MISSION_HANDLE", "MISSION_RUN", "MISSION_SORTIE", "MISSION_DISPATCH_CONFIG":
 			continue
 		}
-		if Withheld(k) || k == "MISSION_BUS" && strings.HasPrefix(kv, "MISSION_BUS=postgres") {
+		if Withheld(k) || k == "MISSION_BUS" && ledger.KeyedBus() {
 			continue
 		}
 		env = append(env, kv)
