@@ -558,6 +558,23 @@ tab through a folder in the state directory, so the tab holds no presence lease 
 only its own project. It stays open; if it is closed, the next message opens it again. Only
 a machine that runs the dispatcher opens one.
 
+Several machines may run a dispatcher on one bus; a machine that is not the lab reaches the
+queue through `mission serve`, and a user's token dispatches only that user's agents. One rule
+says which of them takes a tag:
+
+1. A captain, trooper, scout or judge that has run answers on the machine it ran on.
+2. In `m/REPO/SLUG`, and for a captain that has not started, a `machine:NAME` label on the
+   mission decides, and else the repo's machine: `mission repo machine REPO NAME` (`any` unsets it).
+3. Everything else goes to the dispatcher whose config has no `homed_only: true`. Leave that line
+   out on exactly one machine.
+
+NAME is the machine's `hostname`, as in `mission repo list`, and the repo needs a checkout there.
+`mission start` refuses on any other machine.
+
+When a dispatcher starts it also looks for this machine's running and waiting missions whose
+captain's Rex pane is gone, as after a reboot. It seats the captain again with its session, and
+restarts the step it was running with the same run id and session.
+
 Every other agent, and crew on other harnesses,
 answers headless:
 
@@ -590,6 +607,7 @@ model: ""              # passed as --model
 cwd: ~/dotfiles        # where sessions start (default: dispatch's directory)
 concurrency: 4
 tries: 4               # 1-5
+homed_only: false      # true: only work that names this machine
 backoff: 2s
 lease: 5m
 timeout: 10m

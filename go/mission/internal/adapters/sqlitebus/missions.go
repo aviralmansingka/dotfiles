@@ -287,7 +287,7 @@ func loadRepo(ctx context.Context, q querier, slug string) (mission.Repo, error)
 	if err != nil {
 		return r, err
 	}
-	if err := json.Unmarshal([]byte(settings), &r.TrackerSettings); err != nil {
+	if err := missions.DecodeRepoSettings(settings, &r); err != nil {
 		return r, err
 	}
 	rows, err := q.QueryContext(ctx, `SELECT machine, path FROM mission_checkouts WHERE repo = ?`, slug)
@@ -345,12 +345,12 @@ func (s *Store) PutMissionRepo(ctx context.Context, next mission.Repo) (mission.
 		if out, err = missions.MergeRepo(old, next); err != nil {
 			return err
 		}
-		settings, err := json.Marshal(out.TrackerSettings)
+		settings, err := missions.EncodeRepoSettings(out)
 		if err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO mission_repos(slug, id, settings, remote) VALUES (?, ?, ?, ?)
-ON CONFLICT (slug) DO UPDATE SET settings = excluded.settings, remote = excluded.remote`, out.Slug, out.ID, string(settings), out.Remote); err != nil {
+ON CONFLICT (slug) DO UPDATE SET settings = excluded.settings, remote = excluded.remote`, out.Slug, out.ID, settings, out.Remote); err != nil {
 			return err
 		}
 		for machine, path := range next.Bindings {

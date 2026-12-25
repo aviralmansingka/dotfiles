@@ -113,7 +113,7 @@ in layer"
 
 PI_DAEMONS=(pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync)
 MISSION_DAEMONS=(mission-slack mission-dispatch-commander)
-DEVBOX_HOST_UNITS='["sops-nix.service"]'
+DEVBOX_HOST_UNITS='["sops-nix.service", "rex.service", "mission-dispatch-commander.service"]'
 DEVBOX_HOST_SECRETS='["openbao-approle.json"]'
 
 STACK_APPLY="ls: let
@@ -433,8 +433,8 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
   fi
 
   for pat in openbao fleet-provision semianalysis-sync mission-; do
-    got="$(jq -r --arg p "$pat" '.devbox.systemdUserUnits | keys | map(select(startswith($p))) | join(", ")' "$D")"
-    if [ -z "$got" ]; then pass "(3) devbox: no $pat unit"; else fail "(3) devbox: declares $pat unit(s): $got"; fi
+    got="$(jq -r --arg p "$pat" --argjson own "$DEVBOX_HOST_UNITS" '.devbox.systemdUserUnits | keys - $own | map(select(startswith($p))) | join(", ")' "$D")"
+    if [ -z "$got" ]; then pass "(3) devbox: no $pat unit of the control plane"; else fail "(3) devbox: declares $pat unit(s): $got"; fi
   done
   got="$(jq -r --slurpfile st "$ST" --argjson own "$DEVBOX_HOST_UNITS" '
     (($st[0].controlPlane.units | keys) - ($st[0].workstation.units | keys) - $own) as $cp
@@ -447,7 +447,7 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
   cp_secrets="$(jq -r '.controlPlane.secrets - .workstation.secrets | length' "$ST")"
   if [ -z "$got" ]; then pass "(3) devbox: none of the $cp_secrets sops secrets the control-plane layer declares"; else fail "(3) devbox: declares control-plane sops secret(s): $got"; fi
   got="$(jq -r --argjson own "$DEVBOX_HOST_UNITS" '.devbox.systemdUserUnits | to_entries | map(select(.value | length > 0) | select(.key as $k | $own | index($k) | not) | "\(.key) (WantedBy \(.value | join(" ")))") | join(", ")' "$D")"
-  if [ -z "$got" ]; then pass "(3) devbox: no user unit has a WantedBy (beyond its own sops-nix)"; else fail "(3) devbox: user unit(s) with a WantedBy: $got"; fi
+  if [ -z "$got" ]; then pass "(3) devbox: no user unit has a WantedBy (beyond its own: $(jq -r 'join(", ")' <<<"$DEVBOX_HOST_UNITS"))"; else fail "(3) devbox: user unit(s) with a WantedBy: $got"; fi
   got="$(jq -r '.workstation.units | to_entries | map(select(.value | length > 0) | "\(.key) (WantedBy \(.value | join(" ")))") | join(", ")' "$ST")"
   if [ -z "$got" ]; then pass "(3) workstation layer: no user unit has a WantedBy"; else fail "(3) workstation layer: user unit(s) with a WantedBy: $got"; fi
 
