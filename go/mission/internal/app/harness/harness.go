@@ -112,6 +112,14 @@ func WithArgs(argv []string, args ...string) []string {
 	return append(append([]string{argv[0]}, args...), argv[1:]...)
 }
 
+func (h Harness) Reopen(session string) []string {
+	argv := h.Resume[:len(h.Resume)-1]
+	if strings.HasPrefix(argv[len(argv)-1], "-") {
+		argv = argv[:len(argv)-1]
+	}
+	return Expand(argv, map[string]string{"session": session})
+}
+
 func Expand(template []string, vars map[string]string) []string {
 	out := make([]string, 0, len(template))
 	for _, part := range template {
