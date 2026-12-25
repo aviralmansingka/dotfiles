@@ -58,8 +58,10 @@ rm -f "$out/latency.tsv"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/holo-drive.XXXXXX")
 bg_pids=() app_pid= server_pid=
 cleanup() {
+	local app_pids
+	app_pids="$app_pid $([[ -z $app_pid ]] || pgrep -P "$app_pid")"
 	tmux -S "$tmp/tmux.sock" kill-server 2>/dev/null
-	for p in $app_pid $server_pid; do
+	for p in $app_pids $server_pid; do
 		for _ in {1..30}; do alive "$p" || break; sleep 0.1; done
 		kill -KILL "$p" 2>/dev/null
 	done
@@ -113,6 +115,15 @@ poll() {
 	until "$@"; do
 		((${EPOCHREALTIME/./} < deadline)) || return 1
 		sleep 0.1
+	done
+}
+whole_frame() {
+	local before after
+	for _ in {1..20}; do
+		before=$(t capture-pane -p -t holo) && t capture-pane -e -N -p -t holo >"$1.ansi" &&
+			t capture-pane -p -t holo >"$1.txt" || return 1
+		after=$(<"$1.txt")
+		[[ $before == "$after" ]] && return
 	done
 }
 screen_matches() { screen; [[ $screen =~ $re ]]; }
@@ -235,8 +246,7 @@ while IFS= read -r line || [[ -n $line ]]; do
 	capture)
 		need_started
 		[[ $rest =~ ^[A-Za-z0-9._-]+$ ]] || fail "expected a file name"
-		{ t capture-pane -e -N -p -t holo >"$out/$rest.ansi" && t capture-pane -p -t holo >"$out/$rest.txt"; } ||
-			fail "capture failed" ;;
+		whole_frame "$out/$rest" || fail "capture failed" ;;
 	sleep)
 		sleep "$rest" || fail "bad duration" ;;
 	*)

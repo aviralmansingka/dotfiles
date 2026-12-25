@@ -814,7 +814,8 @@ whatever the hour it runs.
 
 Drives run the real binary in a private tmux server, without VHS. From the repo root,
 `scripts/verify-missions ui` runs every `tapes/drive/*.drive` scenario through
-`go test ./internal/e2e` (opt-in with `MISSION_E2E=1`; it skips without tmux), checks
+`go test ./internal/e2e` (opt-in with `MISSION_E2E=1`; it skips without tmux; CI runs it
+through `scripts/test-holotable-ui.sh`), checks
 that no tmux server or process outlives a run, and turns each capture into a PNG under
 `tapes/out/drive/<scenario>/`. One scenario: `scripts/holo-drive
 go/mission/tapes/drive/desktop-chat.drive`; `scripts/holo-drive` with no arguments prints
