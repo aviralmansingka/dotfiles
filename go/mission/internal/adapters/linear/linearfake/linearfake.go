@@ -595,6 +595,9 @@ func (s *Server) serve(op string, req request) (object, error) {
 }
 
 func (s *Server) labelIDs(in map[string]any) ([]string, error) {
+	if v, ok := in["labelIds"]; ok && v == nil {
+		return nil, fmt.Errorf("labelIds should not be null")
+	}
 	raw, _ := in["labelIds"].([]any)
 	var out []string
 	for _, x := range raw {
