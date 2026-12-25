@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"reflect"
 	"strconv"
 	"strings"
@@ -284,18 +285,17 @@ func TestStepThreadFromCaptain(t *testing.T) {
 	if reply.Message.Author != "ledger-test" || len(reply.Message.Mentions) != 0 {
 		t.Fatalf("the human reply must have no mention: %+v", reply.Message)
 	}
-	var inbox struct {
-		Entries []bus.InboxEntry `json:"entries"`
-	}
-	must(t, json.Unmarshal(f.ok(ledgerCaptain, "inbox", "--unread"), &inbox))
-	found := false
-	for _, entry := range inbox.Entries {
-		if entry.Message.ID == reply.Message.ID {
-			found = entry.Reason == bus.ReasonThread
+	hears := func(actor string) bool {
+		var inbox struct {
+			Entries []bus.InboxEntry `json:"entries"`
 		}
+		must(t, json.Unmarshal(f.ok(actor, "inbox", "--unread"), &inbox))
+		return slices.ContainsFunc(inbox.Entries, func(e bus.InboxEntry) bool {
+			return e.Message.ID == reply.Message.ID && e.Reason == bus.ReasonThread
+		})
 	}
-	if !found {
-		t.Fatalf("the untagged reply did not reach the captain as thread: %+v", inbox.Entries)
+	if !hears(ledgerTrooper) || hears(ledgerCaptain) {
+		t.Fatalf("an untagged reply must reach the trooper and not the captain: trooper %v, captain %v", hears(ledgerTrooper), hears(ledgerCaptain))
 	}
 	second := f.claim("S01", "--take")
 	if second.Attempt.ID == first.Attempt.ID || f.rootID("S01") != root {

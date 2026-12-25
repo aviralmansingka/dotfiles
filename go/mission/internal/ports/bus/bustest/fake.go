@@ -474,3 +474,7 @@ func (f *Fake) SetSlackCursor(_ context.Context, seq int64) error {
 	}
 	return nil
 }
+
+func (f *Fake) Follow(context.Context, string, bus.FollowTarget) error { return nil }
+
+func (f *Fake) Unfollow(context.Context, string, bus.FollowTarget) error { return nil }

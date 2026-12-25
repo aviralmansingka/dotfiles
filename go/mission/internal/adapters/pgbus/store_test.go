@@ -36,6 +36,11 @@ func TestCommanderConversation(t *testing.T) {
 	bustest.RunCommanderConversation(t, s, s)
 }
 
+func TestThreadReplies(t *testing.T) {
+	s := open(t, ScratchURL(t))
+	bustest.RunThreadReplies(t, s, s)
+}
+
 func TestPortConformance(t *testing.T) {
 	bustest.Run(t, func(t *testing.T) (bus.Store, func(*testing.T) bus.Store) {
 		dsn := ScratchURL(t)

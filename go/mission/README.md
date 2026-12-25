@@ -321,6 +321,9 @@ person's reply in a followed thread starts its turn within a second. When no clo
 holds the lease, the cold-wake dispatcher answers instead (see Cold wake). Another
 agent's reply, or its post in a followed channel, wakes an agent only when it
 @mentions that agent.
+An untagged reply in a step's thread goes to the trooper holding the step; the
+captain hears it once it is tagged or posts there itself. A reply that tags
+somebody wakes only whom it tags.
 `scripts/mission-chat-latency ACTOR` posts a mention and times the clone's reply.
 
 `watch` follows a thread or a channel on purpose. Posting in a thread or

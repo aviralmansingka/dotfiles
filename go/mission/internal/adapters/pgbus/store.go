@@ -348,9 +348,11 @@ VALUES (?, ?, ?, ?, ?, ?)`, id, i, f.Name, f.ContentType, f.Size, f.SHA256); err
 	if thread == 0 {
 		thread = id
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO follows(actor, thread, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
-		in.Author, thread, at); err != nil {
-		return bus.PostResult{}, err
+	if !in.Unfollowed {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO follows(actor, thread, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`,
+			in.Author, thread, at); err != nil {
+			return bus.PostResult{}, err
+		}
 	}
 	if err := deliverMentions(ctx, tx, id, thread, in.Author, reason, at, slices.Collect(maps.Keys(mentions))); err != nil {
 		return bus.PostResult{}, err
