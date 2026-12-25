@@ -1,0 +1,24 @@
+ [0m[38;2;235;219;178mfile[0m
+
+ [0m[38;2;184;187;38m◆[0m [0m[1m[38;2;235;219;178mbash[0m [0m[38;2;102;92;84m$ grep -qx base base.txt && git add -- base.txt && git commit -m [0m…
+ [0m[38;2;80;73;69m└─[0m [0m[38;2;184;187;38mdone[0m[38;2;102;92;84m · 3 lines[0m
+
+ [0m[38;2;184;187;38m◆[0m [0m[1m[38;2;235;219;178mwrite[0m[38;2;102;92;84m /home/avirus/tmp-885/state/missions/live885/fan/artifacts/001/step-0[0m...
+ [0m[38;2;80;73;69m└─[0m [0m[38;2;184;187;38mSuccessfully wrote to /home/avirus/tmp-885/state/missions/live885/fan/art[0m...
+
+ [0m[38;2;184;187;38m◆[0m [0m[1m[38;2;235;219;178mbash[0m [0m[38;2;102;92;84m$ mission complete live885/fan S01 --brief "$MISSION_ARTIFACT"[0m
+ [0m[38;2;80;73;69m└─[0m [0m[38;2;184;187;38mdone[0m[38;2;102;92;84m · 12 lines[0m
+
+ S01 completed successfully. Committed [0m[38;2;242;133;52mbase.txt[0m containing [0m[38;2;242;133;52mbase[0m as [0m[38;2;242;133;52m9ba03b2[0m.     
+ Both required checks passed.                                                   
+
+[0m[38;2;250;189;47m────────────────────────────────────────────────────────────────────────────────[0m
+ [0m[1m[38;2;250;189;47mUpdate Available[0m                                                               
+ [0m[38;2;146;131;116mNew version 1.11.0 is available. Run [0m[38;2;242;133;52mpi update[0m                                 
+ [0m[38;2;146;131;116mChangelog: [0m[38;2;242;133;52m]8;;https://pi.dev/changelog\https://pi.dev/changelog[0m]8;;\                                            
+[0m[38;2;250;189;47m────────────────────────────────────────────────────────────────────────────────[0m
+
+[0m[38;2;242;133;52m╭───────────────────────────────────────────────────────────────── ⚡ -- tok/s ╮[0m
+[0m[38;2;242;133;52m│[0m[7m [0m                                                                             [0m[38;2;242;133;52m│[0m
+[0m[38;2;242;133;52m╰──────────────────────────────────────────────────────────────────────────────╯[0m
+[0m[38;2;102;92;84m~/.local/share/rex/worktrees/live885/mission-fan-S01-S01-revive (detached)[0m  [0m[38;2;102;92;84m$0.1[0m
