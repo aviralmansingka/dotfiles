@@ -258,8 +258,16 @@ func (d *Deployer) activate(ctx context.Context, req ports.DeployRequest, pinned
 		return err
 	}
 	script := bootstrapScript(pinned)
-	fetch := command{"curl", "-fsSL", "--proto", "=https", "--create-dirs", "-o", script, url}
-	result, err := d.call(req, "fetch-bootstrap", d.cfg.CommandTimeout).run(ctx, fetch)
+	mkdir := command{"install", "-d", "-m", "0755", DefaultBootstrapScriptDir}
+	result, err := d.call(req, "bootstrap-dir", d.cfg.CommandTimeout).run(ctx, mkdir)
+	if err != nil {
+		return fmt.Errorf("create the bootstrap directory on %s: %w", req.InstanceID, err)
+	}
+	if err := succeeded("create the bootstrap directory", result); err != nil {
+		return err
+	}
+	fetch := command{"curl", "-fsSL", "--proto", "=https", "-o", script, url}
+	result, err = d.call(req, "fetch-bootstrap", d.cfg.CommandTimeout).run(ctx, fetch)
 	if err != nil {
 		return fmt.Errorf("fetch scripts/bootstrap.sh at %s on %s: %w", shortRevision(pinned), req.InstanceID, err)
 	}

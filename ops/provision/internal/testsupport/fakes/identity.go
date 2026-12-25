@@ -11,26 +11,28 @@ import (
 )
 
 type IdentityBackend struct {
-	mu        sync.Mutex
-	roles     map[string]ports.IdentityRole
-	claims    map[string]string
-	tokens    map[string]ports.TokenAccessorInfo
-	accessor  int
-	mints     []string
-	revoked   []string
-	err       error
-	mintErr   error
-	lookupErr error
-	revokeErr error
-	roleIDErr error
-	wrapTok   string
+	mu         sync.Mutex
+	roles      map[string]ports.IdentityRole
+	claims     map[string]string
+	tokens     map[string]ports.TokenAccessorInfo
+	unreadable map[string]bool
+	accessor   int
+	mints      []string
+	revoked    []string
+	err        error
+	mintErr    error
+	lookupErr  error
+	revokeErr  error
+	roleIDErr  error
+	wrapTok    string
 }
 
 func NewIdentityBackend() *IdentityBackend {
 	return &IdentityBackend{
-		roles:  map[string]ports.IdentityRole{},
-		claims: map[string]string{},
-		tokens: map[string]ports.TokenAccessorInfo{},
+		roles:      map[string]ports.IdentityRole{},
+		claims:     map[string]string{},
+		tokens:     map[string]ports.TokenAccessorInfo{},
+		unreadable: map[string]bool{},
 	}
 }
 
@@ -175,6 +177,9 @@ func (b *IdentityBackend) LookupTokenAccessor(_ context.Context, accessor string
 	if b.lookupErr != nil {
 		return ports.TokenAccessorInfo{}, false, b.lookupErr
 	}
+	if b.unreadable[accessor] {
+		return ports.TokenAccessorInfo{}, false, ports.ErrTokenUnreadable
+	}
 	info, ok := b.tokens[accessor]
 	return info, ok, nil
 }
@@ -204,6 +209,12 @@ func (b *IdentityBackend) IssueToken(roleName string, policies ...string) string
 		RoleName: roleName,
 	}
 	return accessor
+}
+
+func (b *IdentityBackend) MakeUnreadable(accessor string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.unreadable[accessor] = true
 }
 
 func (b *IdentityBackend) IssueAppRoleToken(roleName string, defaults ...string) string {

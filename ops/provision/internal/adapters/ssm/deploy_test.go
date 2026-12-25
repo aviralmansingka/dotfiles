@@ -60,6 +60,7 @@ func TestDeployActivatesTheProfileInTheOrderTheProfileNeeds(t *testing.T) {
 
 	want := []string{
 		"recorded-deploy",
+		"bootstrap-dir",
 		"fetch-bootstrap",
 		"activate",
 		"flake-metadata",
@@ -109,8 +110,13 @@ func TestDeployActivatesWithBootstrapAtThePinnedRevision(t *testing.T) {
 		t.Fatalf("DeployProfile: %v", err)
 	}
 
+	mkdir := argvOf(runner.programFor(t, "bootstrap-dir", 0))
+	wantMkdir := []string{"install", "-d", "-m", "0755", ssm.DefaultBootstrapScriptDir}
+	if !equalArgv(mkdir, wantMkdir) {
+		t.Fatalf("bootstrap directory argv = %q, want one the account can enter: %q", mkdir, wantMkdir)
+	}
 	fetch := argvOf(runner.programFor(t, "fetch-bootstrap", 0))
-	wantFetch := []string{"curl", "-fsSL", "--proto", "=https", "--create-dirs", "-o", bootstrapPath, bootstrapURL}
+	wantFetch := []string{"curl", "-fsSL", "--proto", "=https", "-o", bootstrapPath, bootstrapURL}
 	if !equalArgv(fetch, wantFetch) {
 		t.Fatalf("bootstrap fetch argv = %q, want %q", fetch, wantFetch)
 	}
