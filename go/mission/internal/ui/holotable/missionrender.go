@@ -185,11 +185,13 @@ func (m *Model) missionCard(c MissionCard, w int, selected bool) []string {
 func (m *Model) missionHeader(w int) []string {
 	es := m.pal.fg(m.frameColor(false))
 	row := func(s string) string { return es.Render("│") + fit(s, w-2) + es.Render("│") }
-	scope := m.pal.fg(m.pal.bright).Render(cmp.Or(m.msn.repo, "all repos"))
-	if m.msn.repo != "" && !m.msn.all {
-		scope += m.pal.fg(m.pal.muted).Render("  ⇠ follows this tab's repo")
-	} else if m.msn.all {
-		scope = m.pal.fg(m.pal.bright).Render("all repos")
+	scope, other := cmp.Or(m.msn.repo, "all repos"), "every repo"
+	if m.msn.all {
+		scope, other = "all repos", "only "+m.msn.repo
+	}
+	scope = m.pal.fg(m.pal.bright).Render(scope)
+	if m.msn.repo != "" {
+		scope += "  " + m.pal.fg(m.pal.accent).Render("a") + m.pal.fg(m.pal.muted).Render(" "+other)
 	}
 	title := m.burger() + " " + m.titleStyle(true).Render("missions") + "  " + scope
 	behind := m.behindLines(m.shownMissions())
@@ -197,11 +199,15 @@ func (m *Model) missionHeader(w int) []string {
 	for _, l := range missionLanes {
 		counts = append(counts, m.laneMark(l)+" "+m.pal.fg(m.pal.text).Render(strings.ToLower(laneNames[l]))+" "+m.pal.fg(m.pal.faint).Render(fmt.Sprint(len(m.laneCards(l)))))
 	}
+	tally := strings.Join(counts, m.pal.fg(m.pal.faint).Render(" │ "))
+	if lg.Width(tally) > w-3 {
+		tally = strings.Join(counts, " ")
+	}
 	lines := []string{m.edge(w, "╭", "╮", false), row(title)}
 	for _, l := range behind {
 		lines = append(lines, row(" "+l))
 	}
-	lines = append(lines, m.edge(w, "├", "┤", false), row(" "+strings.Join(counts, m.pal.fg(m.pal.faint).Render(" │ "))))
+	lines = append(lines, m.edge(w, "├", "┤", false), row(" "+tally))
 	return append(lines, m.bottomEdgeAt(w, w, m.notice(), false))
 }
 
@@ -276,17 +282,21 @@ func onlyIn(body, other string) []string {
 	return out
 }
 
+func (m *Model) noMissions(w int) string {
+	empty := "No missions in " + cmp.Or(m.msn.repo, "any repo") + "."
+	if m.msn.repo != "" && !m.msn.all {
+		empty += " a shows every repo."
+	}
+	return fit(" "+m.pal.fg(m.pal.muted).Render(empty), w)
+}
+
 func (m *Model) missionBoard(w, h int) []string {
 	out := m.missionHeader(w)
 	if !m.msn.loaded {
 		return pad(append(out, fit(" "+m.pal.fg(m.pal.muted).Render("Loading…"), w)), w, h)
 	}
 	if len(m.shownMissions()) == 0 {
-		empty := "No missions in " + cmp.Or(m.msn.repo, "any repo") + "."
-		if m.msn.repo != "" && !m.msn.all {
-			empty += " a shows every repo."
-		}
-		return pad(append(out, fit(" "+m.pal.fg(m.pal.muted).Render(empty), w)), w, h)
+		return pad(append(out, m.noMissions(w)), w, h)
 	}
 	cw := w / len(missionLanes)
 	rows := h - len(out) - 1
@@ -304,9 +314,6 @@ func (m *Model) missionBoard(w, h int) []string {
 	}
 	sel, _, _ := m.selectedCard()
 	foot := m.keyHints(append([]string{"h/j/k/l", "move", "↵", "open", "a", "all repos", "n", "new"}, m.lifecycleHints(sel)...)...)
-	if m.msn.note != nil {
-		foot = m.filter.View()
-	}
 	out = append(out, fit(" "+foot, w))
 	return pad(out, w, h)
 }
@@ -586,16 +593,25 @@ func (m *Model) missionsPane(w, h int) []string {
 	if c, ok := m.openMission(); ok {
 		return m.missionPage(c, w, h)
 	}
+	var board []string
 	if m.phone() {
-		return m.phoneBoard(w, h)
+		board = m.phoneBoard(w, h)
+	} else {
+		board = m.missionBoard(w, h)
 	}
-	return m.missionBoard(w, h)
+	if m.msn.note != nil && len(board) > 0 {
+		board[len(board)-1] = fit(" "+m.filter.View(), w)
+	}
+	return board
 }
 
 func (m *Model) phoneBoard(w, h int) []string {
 	out := m.missionHeader(w)
 	if !m.msn.loaded {
 		return pad(append(out, fit(" "+m.pal.fg(m.pal.muted).Render("Loading…"), w)), w, h)
+	}
+	if len(m.shownMissions()) == 0 {
+		return pad(append(out, m.noMissions(w)), w, h)
 	}
 	cards, _, sel := m.phoneCards(w)
 	return pad(append(out, cards[m.scrolledTo(sel-1, len(cards), h-len(out)):]...), w, h)

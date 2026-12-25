@@ -49,6 +49,8 @@ key D
 wait /The README says the number of tapes/ 10
 
 key s
+wait /enter starts tape-count/
+key Enter
 wait /dotfiles\/tape-count started/ 15
 wait /RUNNING +Count the drive tapes/ 10
 wait /S stop/

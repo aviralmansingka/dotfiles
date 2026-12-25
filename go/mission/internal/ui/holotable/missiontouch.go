@@ -13,6 +13,14 @@ func (m *Model) openCard(c MissionCard) {
 
 func (m *Model) closeCard() { m.msn.open, m.msn.free = "", nil }
 
+func (m *Model) toggleRepos() {
+	if m.msn.repo == "" {
+		return
+	}
+	m.msn.all, m.msn.free = !m.msn.all, nil
+	m.keepMissionSel()
+}
+
 func (m *Model) scrolledTo(auto, n, room int) int {
 	if m.msn.free != nil {
 		auto = *m.msn.free
@@ -28,6 +36,9 @@ func (m *Model) missionHit(x, y, w, h int) hit {
 		if x < 1+lg.Width(m.burger()) {
 			return hit{zone: zoneBurger, row: -1}
 		}
+	}
+	if y == 1 && m.msn.open == "" {
+		return hit{zone: zoneMissionRepos, row: -1}
 	}
 	return hit{zone: zoneMission, row: m.missionRowAt(x, y, w, h)}
 }

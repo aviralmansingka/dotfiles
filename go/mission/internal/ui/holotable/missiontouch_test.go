@@ -93,3 +93,38 @@ func TestClickSelectsThenOpensAMissionOnAWideScreen(t *testing.T) {
 		t.Fatalf("the second click opened %q", m.msn.open)
 	}
 }
+
+func TestTapOnTheHeaderSwitchesBetweenOneRepoAndAll(t *testing.T) {
+	m := missionsModel(t, 48, 40, NewDemoMissions(time.Now()))
+	m.msn.repo = "mohzi"
+	m.keepMissionSel()
+	one := len(m.shownMissions())
+	touch(t, m, tapSteps(cellOf(t, m, "every repo"))...)
+	if !m.msn.all || len(m.shownMissions()) <= one {
+		t.Fatalf("a tap still shows %d of %d missions", len(m.shownMissions()), len(m.msn.cards))
+	}
+	assertFrame(t, m, 48, 40)
+	touch(t, m, tapSteps(cellOf(t, m, "only mohzi"))...)
+	if m.msn.all || len(m.shownMissions()) != one {
+		t.Fatal("a second tap did not go back to one repo")
+	}
+}
+
+func TestAPhoneShowsWhatAMissionKeyAsks(t *testing.T) {
+	m := missionsModel(t, 48, 40, NewDemoMissions(time.Now()))
+	r := &fakeTaskRunner{}
+	m.taskRunner, m.msn.sel = r, "dotfiles/missions-view"
+	press(m, "s")
+	seesAll(t, m, "enter starts missions-view", "✓ done 1")
+	assertFrame(t, m, 48, 40)
+	press(m, "enter")
+	if len(r.calls) != 1 {
+		t.Fatalf("enter ran %q", r.calls)
+	}
+}
+
+func TestAPhoneSaysWhenARepoHasNoMissions(t *testing.T) {
+	m := missionsModel(t, 48, 40, NewDemoMissions(time.Now()))
+	m.msn.repo = "vault"
+	seesAll(t, m, "No missions in vault. a shows every repo.")
+}

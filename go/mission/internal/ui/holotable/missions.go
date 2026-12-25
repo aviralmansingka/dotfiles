@@ -524,8 +524,7 @@ func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 			m.openCard(c)
 		}
 	case "a":
-		m.msn.all = !m.msn.all
-		m.keepMissionSel()
+		m.toggleRepos()
 	default:
 		return nil, false
 	}
