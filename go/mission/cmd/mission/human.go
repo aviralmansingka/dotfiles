@@ -127,6 +127,9 @@ func recordLine(v ledger.RecordView) string {
 	if v.State.Current != "" {
 		line += " at " + v.State.Current
 	}
+	if v.State.Ticket != nil && v.State.Ticket.Conflict != nil {
+		line += " · spec conflict: mission tracker keep " + v.Handle + " mission|tracker"
+	}
 	return withNext(line+" — "+v.Mission.Title, v.NextCommand)
 }
 

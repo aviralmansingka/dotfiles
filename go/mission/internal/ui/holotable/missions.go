@@ -35,6 +35,16 @@ type MissionCard struct {
 	Created   time.Time
 	Steps     []MissionStep
 	Gates     []MissionGate
+	Conflict  []MissionChange
+	Target    string
+	Waiting   int
+	SyncError string
+}
+
+type MissionChange struct {
+	Part    string
+	Mission string
+	Tracker string
 }
 
 type MissionStep struct {

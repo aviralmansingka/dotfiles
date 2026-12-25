@@ -50,6 +50,7 @@ func TestMissionJourneys(t *testing.T) {
 		{tape: "inspect", cwd: "src/dotfiles"},
 		{tape: "set-model", cwd: "src/dotfiles", tracker: "github"},
 		{tape: "tracker-edit", cwd: "src/dotfiles", tracker: "github"},
+		{tape: "spec-conflict", cwd: "src/dotfiles", tracker: "github"},
 		{tape: "phone", cwd: "src/dotfiles"},
 	} {
 		t.Run(j.tape, func(t *testing.T) {
@@ -158,5 +159,6 @@ func trackerControl(t *testing.T, gh *githubfake.Server) http.Handler {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 	})
+	mux.HandleFunc("/refuse", func(http.ResponseWriter, *http.Request) { gh.FailNext("POST issues", 1) })
 	return mux
 }

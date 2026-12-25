@@ -31,7 +31,8 @@ const doctorHelp = `Check a bus end to end:
       GitHub App in the environment it mints a token for the dispatch
       config's default repos and lists them; with the Linear OAuth app, it
       gets a Linear token, refreshing it in the database MISSION_LINEAR_STATE
-      or the bus names, never printing it. Prints one
+      or the bus names, never printing it. For each GitHub repo and
+      Linear team, it fails when writes are waiting to reach it. Prints one
       line per check and exits 1 on any failure.
 `
 
@@ -77,6 +78,10 @@ func cmdDoctor(a Args, parseErr error) int {
 	grants, closeGrants := grantChecks(ctx, cfg, cfgErr)
 	checks = append(checks, doctor.Grants(ctx, w, grants)...)
 	closeGrants()
+	if b, err := openBus(ctx); err == nil {
+		checks = append(checks, doctor.Trackers(ctx, w, b, b, time.Now())...)
+		b.Close()
+	}
 	failed := 0
 	for _, c := range checks {
 		if !c.OK {
