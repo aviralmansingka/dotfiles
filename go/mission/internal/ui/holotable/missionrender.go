@@ -195,6 +195,10 @@ func (m *Model) missionCard(c MissionCard, w int, selected bool) []string {
 	return strings.Split(m.box(w, len(body)+2, "", strings.Join(body, "\n"), selected), "\n")
 }
 
+func (m *Model) missionFindButton() string {
+	return m.pal.fg(m.pal.accent).Bold(true).Render("⌕")
+}
+
 func (m *Model) missionHeader(w int) []string {
 	es := m.pal.fg(m.frameColor(false))
 	row := func(s string) string { return es.Render("│") + fit(s, w-2) + es.Render("│") }
@@ -226,7 +230,7 @@ func (m *Model) missionHeader(w int) []string {
 	if lg.Width(tally) > w-3 {
 		tally = strings.Join(compact, " ")
 	}
-	lines := []string{m.edge(w, "╭", "╮", false), row(title)}
+	lines := []string{m.edge(w, "╭", "╮", false), row(right(title, m.missionFindButton()+" ", w-2))}
 	for _, l := range behind {
 		lines = append(lines, row(" "+l))
 	}
@@ -324,7 +328,17 @@ func (m *Model) noMissions(w int) string {
 	return fit(" "+m.pal.fg(m.pal.muted).Render(empty), w)
 }
 
-func (m *Model) missionBoard(w, h int) []string {
+func wholeCards(lines []string, owners []int, room int) []string {
+	if room >= len(lines) {
+		return lines
+	}
+	for room = max(0, room); room > 0 && owners[room] >= 0 && owners[room] == owners[room-1]; {
+		room--
+	}
+	return lines[:room]
+}
+
+func (m *Model) missionBoard(w, h, covered int) []string {
 	out := m.missionHeader(w)
 	rows := max(0, h-len(out)-1)
 	switch {
@@ -333,30 +347,38 @@ func (m *Model) missionBoard(w, h int) []string {
 	case len(m.boardOrder()) == 0:
 		out = append(out, m.noMissions(w))
 	case m.phone():
-		cards, _, sel := m.phoneCards(w)
-		out = append(out, cards[m.scrolledTo(sel-1, len(cards), rows):]...)
+		cards, owners, sel := m.phoneCards(w)
+		at := m.scrolledTo(sel-1, len(cards), rows)
+		cards, owners = cards[at:], owners[at:]
+		if covered > 0 {
+			cards = wholeCards(cards, owners, rows-covered)
+		}
+		out = append(out, cards...)
 	default:
-		out = append(out, m.missionColumns(w, rows)...)
+		out = append(out, m.missionColumns(w, rows, covered)...)
 	}
 	done := "show done"
 	if m.msn.showDone {
 		done = "hide done"
 	}
 	sel, _, _ := m.selectedCard()
-	keys := []string{"h/j/k/l", "move", "↵", "open", "d", done, "a", "all repos", "n", "new"}
+	keys := []string{"h/j/k/l", "move", "↵", "open", "f", "find", "d", done, "a", "all repos", "n", "new"}
 	if m.phone() {
-		keys = []string{"d", done, "n", "new"}
+		keys = []string{"f", "find", "d", done, "n", "new"}
 	}
 	foot := m.keyHints(append(keys, m.lifecycleHints(sel)...)...)
 	return append(pad(out, w, h-1), fit(" "+foot, w))
 }
 
-func (m *Model) missionColumns(w, rows int) []string {
+func (m *Model) missionColumns(w, rows, covered int) []string {
 	lanes := m.visibleLanes()
 	cw := w / len(lanes)
 	var cols [][]string
 	for _, l := range lanes {
-		col, _ := m.laneColumn(l, cw)
+		col, owners := m.laneColumn(l, cw)
+		if covered > 0 {
+			col = wholeCards(col, owners, rows-covered)
+		}
 		cols = append(cols, pad(col, cw, rows))
 	}
 	var out []string
@@ -394,7 +416,7 @@ func (m *Model) missionHead(c MissionCard, in int) []string {
 		back = m.pal.fg(m.pal.title).Bold(true).Render("‹") + " "
 	}
 	head := []string{
-		right(back+m.lanePill(c)+"  "+m.titleStyle(true).Render(c.Title), m.ticketText(c), in),
+		right(back+m.lanePill(c)+"  "+m.titleStyle(true).Render(c.Title), m.ticketText(c)+"  "+m.missionFindButton(), in),
 		muted.Render(c.Handle) + muted.Render("  ·  ") + m.stepDots(c),
 	}
 	if c.Captain != "" {
@@ -429,7 +451,7 @@ func (m *Model) phoneMission(c MissionCard, in int) (body []string, owners []int
 func (m *Model) missionPage(c MissionCard, w, h int) []string {
 	in := w - 4
 	head := m.missionHead(c, in)
-	room := h - 2 - len(head)
+	room := max(0, h-2-len(head))
 	var body []string
 	if m.msn.edits {
 		body = m.editThread(c, in, h-3-len(head))
@@ -453,7 +475,7 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 	if m.phone() {
 		keys, life = life, keys
 	}
-	foot := m.keyHints(append(keys, life...)...)
+	foot := m.keyHints("f", "find") + "  " + m.keyHints(append(keys, life...)...)
 	if m.msn.edits {
 		foot = m.editHints(c)
 	}
@@ -462,9 +484,6 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 	}
 	if n := m.notice(); n != "" && m.msn.pick == nil {
 		foot = n + "  " + foot
-	}
-	if m.msn.note != nil {
-		foot = m.filter.View()
 	}
 	box := strings.Split(m.box(w, h-1, "", strings.Join(lines, "\n"), true), "\n")
 	return append(box, fit(" "+foot, w))
@@ -641,15 +660,34 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 	return out
 }
 
+func (m *Model) missionJumpRow(c MissionCard) string {
+	row := " " + m.laneMark(c.Lane) + " "
+	if c.Ticket != "" {
+		row += m.pal.fg(m.pal.link).Render(c.Ticket) + " "
+	}
+	if c.Repo != m.msn.repo {
+		row += m.pal.fg(m.pal.muted).Render(c.Repo) + " "
+	}
+	return row + m.pal.fg(m.pal.text).Render(c.Title) + " "
+}
+
 func (m *Model) missionsPane(w, h int) []string {
+	var finder, pane []string
+	if m.mode == ModeJump {
+		finder = m.pickBox(m.jumpRows(), w, h-1, m.jump.sel)
+	}
 	if c, ok := m.openMission(); ok {
-		return m.missionPage(c, w, h)
+		pane = pad(m.missionPage(c, w, h-len(finder)), w, h)
+	} else {
+		pane = m.missionBoard(w, h, len(finder))
 	}
-	board := m.missionBoard(w, h)
-	if m.msn.note != nil && len(board) > 0 {
-		board[len(board)-1] = fit(" "+m.filter.View(), w)
+	for i, row := range finder {
+		pane[h-1-len(finder)+i] = fit(" "+row, w)
 	}
-	return board
+	if m.mode == ModeJump || m.msn.note != nil {
+		pane[h-1] = fit(" "+m.filter.View(), w)
+	}
+	return pane
 }
 
 func (m *Model) phoneCards(w int) (lines []string, owners []int, selAt int) {

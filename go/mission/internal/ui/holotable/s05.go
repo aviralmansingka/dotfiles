@@ -21,6 +21,7 @@ const (
 	jumpActor                   // an actor: filter the view by that author
 	jumpProfile                 // the ctrl+a picker: act as this actor
 	jumpHit
+	jumpMission
 )
 
 // jumpTarget is one row of the jump list.
@@ -31,19 +32,21 @@ type jumpTarget struct {
 	root  int64
 	actor string
 	msg   *bus.Message
+	card  *MissionCard
 	terms string
 }
 
 // jumpList is the open ctrl+k or ctrl+a list: every target, the ones the
 // query keeps in rank order, and the selected one.
 type jumpList struct {
-	search  bool
-	seq     int
-	note    string
-	profile bool
-	all     []jumpTarget
-	shown   []jumpTarget
-	sel     int
+	missions bool
+	search   bool
+	seq      int
+	note     string
+	profile  bool
+	all      []jumpTarget
+	shown    []jumpTarget
+	sel      int
 }
 
 // fuzzyScore ranks how well query matches s as a case-insensitive
@@ -202,11 +205,21 @@ func (m *Model) refreshJump() {
 		keep = j.shown[j.sel]
 	}
 	query := strings.TrimSpace(m.filter.Value())
-	j.all = m.jumpTargets()
-	if j.profile {
+	switch {
+	case j.missions:
+		j.all = m.missionTargets()
+	case j.profile:
 		j.all = m.profileTargets()
+	default:
+		j.all = m.jumpTargets()
 	}
 	j.shown = rankJump(j.all, query)
+	if j.missions {
+		j.note = ""
+		if len(j.shown) == 0 {
+			j.note = "no missions match"
+		}
+	}
 	if j.profile && query != "" && bus.ValidActor(m.typedProfile(query)) == nil {
 		id := m.typedProfile(query)
 		known := id == m.actor
@@ -219,7 +232,7 @@ func (m *Model) refreshJump() {
 	}
 	j.sel = 0
 	for i, t := range j.shown {
-		if t == keep {
+		if t == keep || j.missions && keep.card != nil && t.card.Handle == keep.card.Handle {
 			j.sel = i
 		}
 	}
@@ -245,10 +258,7 @@ func (m *Model) jumpKey(msg tea.KeyPressMsg) tea.Cmd {
 		if len(j.shown) == 0 {
 			return nil
 		}
-		t := j.shown[j.sel]
-		m.closeJump()
-		m.navFrom, m.navigating = m.here(), true
-		return m.pickJump(t)
+		return m.pickJump(j.shown[j.sel])
 	case "up", "ctrl+p", "ctrl+k", "shift+tab":
 		j.sel = max(0, j.sel-1)
 		return nil
@@ -257,7 +267,11 @@ func (m *Model) jumpKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	var cmd tea.Cmd
+	before := m.filter.Value()
 	m.filter, cmd = m.filter.Update(msg)
+	if j.missions && before != m.filter.Value() {
+		j.shown = nil
+	}
 	if j.search {
 		return tea.Batch(cmd, m.runSearch())
 	}
@@ -267,7 +281,12 @@ func (m *Model) jumpKey(msg tea.KeyPressMsg) tea.Cmd {
 
 // pickJump goes where a jump target leads.
 func (m *Model) pickJump(t jumpTarget) tea.Cmd {
+	m.closeJump()
+	m.navFrom, m.navigating = m.here(), true
 	switch t.kind {
+	case jumpMission:
+		m.openCard(*t.card)
+		return nil
 	case jumpHit:
 		return m.pickHit(t)
 	case jumpProfile:
@@ -299,6 +318,8 @@ func (m *Model) jumpRows() []string {
 	}
 	for _, t := range m.jump.shown {
 		switch t.kind {
+		case jumpMission:
+			rows = append(rows, m.missionJumpRow(*t.card))
 		case jumpHit:
 			rows = append(rows, m.hitRow(t))
 		case jumpActor, jumpProfile:

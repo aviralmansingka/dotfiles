@@ -268,7 +268,7 @@ func (m *Model) Render() string {
 	headH := m.headH()
 	bodyH := max(0, m.height-headH)
 	var main, thread []string
-	if mainW > 0 {
+	if mainW > 0 && !m.onMissions() {
 		laid := m.mainLaid()
 		main = m.mainPane(laid, bodyH)
 		if laid > mainW {
@@ -286,7 +286,7 @@ func (m *Model) Render() string {
 		}
 	}
 	head := m.mainHead
-	if m.view.kind == entryMissions && m.opened && mainW+threadW > 0 {
+	if m.onMissions() && mainW+threadW > 0 {
 		head, main, thread, headH = nil, m.missionsPane(m.width-sideW, m.height), nil, 0
 	}
 	split := main != nil && thread != nil

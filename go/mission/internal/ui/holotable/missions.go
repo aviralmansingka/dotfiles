@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -210,6 +211,9 @@ func (m *Model) updateMissions(msg tea.Msg) (tea.Cmd, bool) {
 		if v.err == nil {
 			m.msn.cards, m.msn.loaded = v.cards, true
 			m.keepMissionSel()
+			if m.jump != nil && m.jump.missions {
+				m.refreshJump()
+			}
 			m.rebuildSide()
 		}
 		return nil, true
@@ -465,8 +469,32 @@ func (m *Model) savePick() tea.Cmd {
 	}
 }
 
+func (m *Model) missionTargets() []jumpTarget {
+	targets := make([]jumpTarget, len(m.msn.cards))
+	for i := range m.msn.cards {
+		c := &m.msn.cards[i]
+		targets[i] = jumpTarget{kind: jumpMission, label: strings.TrimSpace(c.Ticket + " " + c.Title), card: c}
+	}
+	return targets
+}
+
+func (m *Model) startMissionJump() tea.Cmd {
+	m.mode, m.jump = ModeJump, &jumpList{missions: true}
+	m.filter.Reset()
+	m.filter.Prompt = "⌕ "
+	m.filter.Placeholder = "find mission by ticket or title"
+	m.refreshJump()
+	return m.filter.Focus()
+}
+
 func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
+	if m.help {
+		return nil, false
+	}
 	k := msg.String()
+	if k == "f" && m.msn.pick == nil && m.pending == "" {
+		return m.startMissionJump(), true
+	}
 	m.msn.free = nil
 	if p := m.msn.pick; p != nil {
 		opts := m.modelOptions(p.harnesses()[p.harness])
@@ -533,7 +561,7 @@ func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "a":
 		m.toggleRepos()
 	case "d":
-		if m.pending != "" || m.help {
+		if m.pending != "" {
 			return nil, false
 		}
 		m.toggleDone()

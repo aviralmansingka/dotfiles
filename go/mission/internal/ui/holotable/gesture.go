@@ -192,6 +192,12 @@ func (m *Model) pollGestures() tea.Cmd {
 }
 
 func (m *Model) gesture(g gesture) tea.Cmd {
+	if m.mode == ModeJump && m.jump.missions {
+		if g.kind == gestTap || g.kind == gestDoubleTap {
+			return m.tapMissionJump(g.x, g.y)
+		}
+		return nil
+	}
 	switch g.kind {
 	case gestTap:
 		return m.tapAt(g.x, g.y)
