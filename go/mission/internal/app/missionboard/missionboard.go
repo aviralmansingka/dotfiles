@@ -384,6 +384,9 @@ func laneOf(r mission.Record) Lane {
 			return LaneCall
 		}
 	}
+	if st == mission.StatusStopped {
+		return LaneReady
+	}
 	if r.State.Active != "" || st == mission.StatusRunning || st == mission.StatusRetrying {
 		return LaneRunning
 	}
@@ -398,6 +401,7 @@ func stepOf(r mission.Record, st mission.Step) Step {
 		Judge: st.Labels[mission.JudgeModelLabel], Judged: judgedAlready(r, st.ID),
 		Budget: r.Mission.AttemptBudget(st.ID), Acceptance: st.Acceptance,
 	}
+	stopped := r.State.Status == mission.StatusStopped
 	var last *mission.Attempt
 	for i := range r.State.Attempts {
 		a := &r.State.Attempts[i]
@@ -406,7 +410,10 @@ func stepOf(r mission.Record, st mission.Step) Step {
 		}
 		last = a
 		at := Attempt{ID: a.ID, Model: a.RunModel(), Agent: a.Agent, Status: string(a.Status), Note: a.RetryNote,
-			Started: parse(a.Started), Active: mission.Active(*a)}
+			Started: parse(a.Started), Active: mission.Active(*a) && !stopped}
+		if stopped && mission.Active(*a) {
+			at.Status, s.Status = string(mission.StatusStopped), string(mission.StatusStopped)
+		}
 		s.Attempts = append(s.Attempts, at)
 		if at.Active {
 			s.Live, s.Running, s.Agent = true, at.Model, a.Agent
