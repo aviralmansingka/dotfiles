@@ -216,3 +216,14 @@ func TestAPhoneSaysWhenARepoHasNoMissions(t *testing.T) {
 	m.msn.repo = "vault"
 	seesAll(t, m, "No missions in vault. a shows every repo.")
 }
+
+func TestAPhoneShowsWhyATrackerIsBehind(t *testing.T) {
+	src := NewDemoMissions(time.Now())
+	src.cards[0].Target, src.cards[0].Waiting = "Linear MTEST", 4
+	m := missionsModel(t, 48, 40, src)
+	seesAll(t, m, "Linear MTEST is behind by 4 writes")
+	src.cards[0].SyncError = "linear: commentCreate: the server refused this comment today"
+	m = missionsModel(t, 48, 40, src)
+	seesAll(t, m, "Linear MTEST is behind by 4 writes", "the server refused", "today")
+	assertFrame(t, m, 48, 40)
+}

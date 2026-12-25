@@ -207,7 +207,7 @@ func (m *Model) missionHeader(w int) []string {
 		scope += "  " + m.pal.fg(m.pal.accent).Render("a") + m.pal.fg(m.pal.muted).Render(" "+other)
 	}
 	title := m.burger() + " " + m.titleStyle(true).Render("missions") + "  " + scope
-	behind := m.behindLines(m.shownMissions())
+	behind := m.behindLines(m.shownMissions(), w-3)
 	var counts, compact []string
 	for _, l := range missionLanes {
 		mark := m.laneMark(l) + " "
@@ -234,7 +234,7 @@ func (m *Model) missionHeader(w int) []string {
 	return append(lines, m.bottomEdgeAt(w, w, m.notice(), false))
 }
 
-func (m *Model) behindLines(cards []MissionCard) []string {
+func (m *Model) behindLines(cards []MissionCard, w int) []string {
 	var targets []string
 	writes, cause := map[string]int{}, map[string]string{}
 	for _, c := range cards {
@@ -249,11 +249,19 @@ func (m *Model) behindLines(cards []MissionCard) []string {
 	}
 	var out []string
 	for _, t := range targets {
-		line := m.pal.fg(m.pal.alert).Render("⇡ " + t + " is behind by " + trackersync.Writes(writes[t]))
-		if cause[t] != "" {
-			line += m.pal.fg(m.pal.muted).Render(" · " + strings.Join(strings.Fields(cause[t]), " "))
+		muted, line := m.pal.fg(m.pal.muted), "⇡ "+t+" is behind by "+trackersync.Writes(writes[t])
+		why := strings.Join(strings.Fields(cause[t]), " ")
+		switch {
+		case why == "":
+			out = append(out, muted.Render(line))
+		case lg.Width(line+" · "+why) <= w:
+			out = append(out, m.pal.fg(m.pal.alert).Render(line)+muted.Render(" · "+why))
+		default:
+			out = append(out, m.pal.fg(m.pal.alert).Render(line))
+			for _, l := range wrapWords(why, w-2) {
+				out = append(out, muted.Render("  "+l))
+			}
 		}
-		out = append(out, line)
 	}
 	return out
 }
@@ -400,7 +408,7 @@ func (m *Model) missionHead(c MissionCard, in int) []string {
 		}
 		head = append(head, lead+text.Render(l))
 	}
-	for _, l := range m.behindLines([]MissionCard{c}) {
+	for _, l := range m.behindLines([]MissionCard{c}, in) {
 		head = append(head, fit(l, in))
 	}
 	return append(head, m.missionTabs(c), m.pal.fg(m.pal.line).Render(strings.Repeat("─", in)))

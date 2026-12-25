@@ -7,6 +7,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runningAttempts } from "./presentation.mjs";
+import { Logins } from "./logins.mjs";
 
 const exec = promisify(execFile);
 const BUS_WAIT = "25s";
@@ -252,6 +253,7 @@ export class MissionBridge {
       const r = await exec(bin, args, { encoding: "utf8", timeout: 180000, maxBuffer: 32 << 20, ...options });
       return r.stdout;
     });
+    this.logins = new Logins({ state: this.state, actor: this.env.MISSION_ACTOR });
     this.hint = null;
     this.error = null;
     this.notices = [];
@@ -377,6 +379,7 @@ export class MissionBridge {
     if (!request) return;
     session.pending.delete(request.id);
     session.delivered.set(request.id, request);
+    if (request.tagged) this.logins.begin(request.channel);
     if (request.completion) session.after = Math.max(session.after, request.id);
     await this.markBus(session, request);
   }
@@ -399,7 +402,7 @@ export class MissionBridge {
         "Wait for any pending human checkpoint. This event is only a signal to read the board, not permission to run or claim a step.",
       ] : []),
     ].join("\n");
-    const request = { id: message.id, tagged, completion, token: randomUUID() };
+    const request = { id: message.id, channel: message.channel, tagged, completion, token: randomUUID() };
     session.pending.set(message.id, request);
     try {
       pi.sendMessage({ customType: "mission-bus", content, display: true, details: { missionBusDelivery: request.token } },

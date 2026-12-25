@@ -580,7 +580,7 @@ func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, chan
 	if err != nil {
 		return "", "", err
 	}
-	granted, err := d.grants(ctx, j, channel)
+	granted, _, err := d.Logins(ctx, j.Actor, channel)
 	if err != nil {
 		return "", sess.Session, err
 	}

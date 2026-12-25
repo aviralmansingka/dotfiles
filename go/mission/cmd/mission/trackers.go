@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -56,7 +57,7 @@ func linearKey(ctx context.Context) (string, error) {
 	defer done()
 	lin, err := linearIssuer(v)
 	if err != nil || lin == nil {
-		return "", errors.Join(err, errors.New("linear: set LINEAR_API_KEY or the Linear OAuth app (mission linear login)"))
+		return "", cmp.Or(err, fmt.Errorf("linear: set LINEAR_API_KEY or the Linear OAuth app (mission linear login): %w", missions.ErrNoLogin))
 	}
 	g, err := lin.Issue(ctx, grant.Request{Actor: "mission-sync", Until: time.Now().Add(30 * time.Minute)})
 	return g.Env["LINEAR_API_KEY"], err
@@ -270,7 +271,7 @@ func (s *app) freshen() {
 	}
 }
 
-func followTrackers(ctx context.Context, state string, b missionBus, poll time.Duration, report func(context.Context, error)) {
+func followTrackers(ctx context.Context, state string, b missionBus, poll time.Duration, server bool, report func(context.Context, error)) {
 	if refreshesItself(b) {
 		return
 	}
@@ -281,9 +282,15 @@ func followTrackers(ctx context.Context, state string, b missionBus, poll time.D
 	}
 	s := newApp(st, "mission tracker")
 	s.Beats, s.Bus = storeBeats{b}, func() (bus.Store, error) { return keptOpen{b}, nil }
-	if repos, err := st.Registry.MissionRepos(ctx); err == nil && slices.ContainsFunc(repos, tracked) {
-		_, err := s.refresh(ctx, b, true)
-		report(ctx, err)
+	age := refreshLate
+	if server {
+		age = refreshEvery
+		if repos, err := st.Registry.MissionRepos(ctx); err == nil && slices.ContainsFunc(repos, tracked) {
+			_, err := s.refresh(ctx, b, true)
+			report(ctx, err)
+		}
+	} else {
+		report(ctx, s.refreshIfOlder(ctx, b, age))
 	}
 	t := time.NewTicker(poll)
 	defer t.Stop()
@@ -292,7 +299,7 @@ func followTrackers(ctx context.Context, state string, b missionBus, poll time.D
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			report(ctx, s.refreshIfOlder(ctx, b, refreshEvery))
+			report(ctx, s.refreshIfOlder(ctx, b, age))
 		}
 	}
 }
