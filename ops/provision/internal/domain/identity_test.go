@@ -129,8 +129,8 @@ func TestLoginCredentialPolicySurvivesARebootWithSpareUses(t *testing.T) {
 	if policy.SecretIDTTL <= 0 {
 		t.Fatalf("SecretIDTTL = %s, want a non-zero lifetime", policy.SecretIDTTL)
 	}
-	if policy.SecretIDUses < 2 {
-		t.Fatalf("SecretIDUses = %d, want at least one use left for the next boot", policy.SecretIDUses)
+	if policy.SecretIDUses != 0 {
+		t.Fatalf("SecretIDUses = %d, want unlimited: every pi start is a login", policy.SecretIDUses)
 	}
 	if policy.RotationEvery >= policy.SecretIDTTL {
 		t.Fatalf("rotation every %s is not shorter than the %s lifetime", policy.RotationEvery, policy.SecretIDTTL)
@@ -144,10 +144,10 @@ func TestLoginCredentialPolicySurvivesARebootWithSpareUses(t *testing.T) {
 		t.Fatalf("previous credential expires at %s, before the rotation at %s", previousExpires, rotateAt)
 	}
 	for _, candidate := range []domain.LoginCredentialPolicy{
-		{SecretIDTTL: 0, SecretIDUses: 8, RotationEvery: time.Hour},
-		{SecretIDTTL: time.Hour, SecretIDUses: 1, RotationEvery: time.Minute},
-		{SecretIDTTL: time.Hour, SecretIDUses: 8, RotationEvery: time.Hour},
-		{SecretIDTTL: time.Hour, SecretIDUses: 8, RotationEvery: 2 * time.Hour},
+		{SecretIDTTL: 0, RotationEvery: time.Hour},
+		{SecretIDTTL: time.Hour, SecretIDUses: 8, RotationEvery: time.Minute},
+		{SecretIDTTL: time.Hour, RotationEvery: time.Hour},
+		{SecretIDTTL: time.Hour, RotationEvery: 2 * time.Hour},
 	} {
 		if err := candidate.Validate(); err == nil {
 			t.Fatalf("login credential policy %+v must be refused", candidate)

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -72,6 +73,21 @@ try {
 	assert.deepEqual(ergo.compat, { supportsReasoningEffort: false }, "use fixed default reasoning without an unverified effort field");
 	const configFile = JSON.parse(readFileSync(new URL("../models.json", import.meta.url), "utf8"));
 	assert.equal(configFile.providers.opengateway, undefined, "the extension owns OpenGateway registration");
+
+	const held = Symbol.for("OPENGATEWAY_API_KEY");
+	globalThis[held] = "!a$b";
+	assert.equal(ext.openGatewayKeySpec(), "$!a$$b", "a withheld key is passed as an escaped literal");
+	delete globalThis[held];
+
+	const preload = new URL("../../../../nix/packages/pi/withhold-key.mjs", import.meta.url).href;
+	const probe = `
+		const inherited = require("node:child_process").execFileSync("env", { encoding: "utf8" });
+		console.log(JSON.stringify([globalThis[Symbol.for("OPENGATEWAY_API_KEY")], inherited.includes("probe-key")]));`;
+	const child = spawnSync(process.execPath, ["--import", preload, "-e", probe], {
+		encoding: "utf8",
+		env: { ...process.env, OPENGATEWAY_API_KEY: "probe-key" },
+	});
+	assert.deepEqual(JSON.parse(child.stdout), ["probe-key", false], "pi holds the key and its children do not inherit it");
 
 	console.log("opengateway.test.mjs: all assertions passed");
 } finally {
