@@ -56,7 +56,7 @@ func lateCrew(t *testing.T, late lateHarness, trooper string) (*crew, *app, stri
 	c.inRex(t)
 	pi, e := exec.LookPath("pi")
 	must(t, e)
-	stub := strings.Replace(crewStub, `case "$MISSION_ACTOR"`, late.writes+`case "$MISSION_ACTOR"`, 1)
+	stub := strings.Replace(crewStub, `mv "$log.tmp"`, late.writes+`mv "$log.tmp"`, 1)
 	must(t, os.WriteFile(filepath.Join(filepath.Dir(pi), late.name), []byte(stub), 0o755))
 	t.Setenv("FAKE_CAPTAIN", `mission run S01; exec "$FAKE_TEST_SLEEP" 30`)
 	t.Setenv("FAKE_TROOPER", trooper)
