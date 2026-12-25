@@ -97,24 +97,9 @@ func (s *Definer) EditMission(h string, next mission.Mission, revision int, rese
 		if r.DefinitionHash != r.State.SpecHash {
 			return mission.Problem("brief_changed", "mission.md changed outside mission define; reconcile that change first")
 		}
-		next.ID, next.Schema, next.Created, next.Repo, next.Slug = r.Mission.ID, r.Mission.Schema, r.Mission.Created, r.Mission.Repo, r.Mission.Slug
-		if next.Body == "" {
-			next.Body = r.Mission.Body
-		}
-		mission.NormalizeMission(&next)
-		if e := mission.Validate(next); e != nil {
-			return e
-		}
-		b, e := s.Format.Markdown(next, next.Body)
-		if e != nil {
-			return e
-		}
-		hash := mission.Digest(b)
-		if hash == r.State.SpecHash {
-			return mission.ErrNoWrite
-		}
 		baseRevision, baseHash := r.State.Revision, r.State.SpecHash
-		if e := r.Redefine(next, hash); e != nil {
+		b, hash, e := s.redefine(r, next)
+		if e != nil {
 			return e
 		}
 		next := r.State
@@ -148,6 +133,61 @@ func (s *Definer) EditMission(h string, next mission.Mission, revision int, rese
 		s.Ledger.Flush(&r)
 	}
 	return r, e
+}
+
+func (s *Definer) redefine(r *mission.Record, next mission.Mission) ([]byte, string, error) {
+	next.ID, next.Schema, next.Created, next.Repo, next.Slug = r.Mission.ID, r.Mission.Schema, r.Mission.Created, r.Mission.Repo, r.Mission.Slug
+	if next.Body == "" {
+		next.Body = r.Mission.Body
+	}
+	mission.NormalizeMission(&next)
+	if e := mission.Validate(next); e != nil {
+		return nil, "", e
+	}
+	b, e := s.Format.Markdown(next, next.Body)
+	if e != nil {
+		return nil, "", e
+	}
+	hash := mission.Digest(b)
+	if hash == r.State.SpecHash {
+		return nil, "", mission.ErrNoWrite
+	}
+	return b, hash, r.Redefine(next, hash)
+}
+
+func (s *Definer) Preview(h string, next mission.Mission) (before, after mission.Record, brief []byte, e error) {
+	if before, e = s.Ledger.Load(h); e != nil {
+		return
+	}
+	if e = before.RequireOpen(); e != nil {
+		return
+	}
+	if after, e = s.Ledger.Load(h); e != nil {
+		return
+	}
+	if brief, _, e = s.redefine(&after, next); errors.Is(e, mission.ErrNoWrite) {
+		e = mission.Problem("no_change", "the brief matches the current spec of %s", h)
+	}
+	return
+}
+
+func (s *Definer) Brief(h string) ([]byte, error) {
+	r, e := s.Ledger.Load(h)
+	if e != nil {
+		return nil, e
+	}
+	return s.Format.Markdown(r.Mission, r.Mission.Body)
+}
+
+func (s *Definer) Read(h string, brief []byte) (mission.Mission, error) {
+	repo, slug, e := mission.SplitHandle(h)
+	if e != nil {
+		return mission.Mission{}, e
+	}
+	m := mission.Mission{Repo: repo, Slug: slug, Kind: "research"}
+	body, e := s.Format.ParseMarkdown(brief, &m)
+	m.Repo, m.Slug, m.Body = repo, slug, body
+	return m, e
 }
 
 func (s *Definer) replayEdit(r *mission.Record, tx pendingEdit) error {

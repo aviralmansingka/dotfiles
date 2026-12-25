@@ -168,6 +168,9 @@ func (m *Model) cardLines(c MissionCard, in int) []string {
 	case LaneDone:
 		l = append(l, muted.Render(c.Status))
 	}
+	if n := len(pendingEdits(c)); n > 0 {
+		l = append(l, m.pal.fg(m.pal.stateClaimed).Render("● "+plural(n, "edit", "edits")+" to review"))
+	}
 	return l
 }
 
@@ -336,10 +339,12 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 	for _, l := range m.behindLines([]MissionCard{c}) {
 		head = append(head, fit(l, in))
 	}
-	head = append(head, m.pal.fg(m.pal.line).Render(strings.Repeat("─", in)))
+	head = append(head, m.missionTabs(c), m.pal.fg(m.pal.line).Render(strings.Repeat("─", in)))
 	room := h - 2 - len(head)
 	var body []string
-	if m.phone() {
+	if m.msn.edits {
+		body = m.editThread(c, in, h-3-len(head))
+	} else if m.phone() {
 		body = append(m.conflictLines(c, in), m.stepList(c, in)...)
 		body = append(body, "")
 		body = append(body, m.inspector(c, in)...)
@@ -355,12 +360,18 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 		}
 	}
 	lines := append(head, body...)
-	foot := m.keyHints("j/k", "step", "m", "model", "esc", "board")
+	foot := m.keyHints("j/k", "step", "m", "model", "E", "edits", "esc", "board")
+	if m.msn.edits {
+		foot = m.editHints(c)
+	}
 	if m.msn.pick != nil {
 		foot = m.keyHints("tab", "trooper/judge", "h/l", "harness", "j/k", "model", "↵", "save", "esc", "cancel")
 	}
 	if n := m.notice(); n != "" && m.msn.pick == nil {
 		foot = n
+	}
+	if m.msn.note != nil {
+		foot = m.filter.View()
 	}
 	box := strings.Split(m.box(w, h-1, "", strings.Join(lines, "\n"), true), "\n")
 	return append(box, fit(" "+foot, w))

@@ -52,6 +52,7 @@ reopens, cancels, or accepts, and never scouts a failure.
 | --- | --- |
 | `mission list --json` | List unfinished missions, then those finished in the last day. All ranks can inspect. |
 | `mission define REPO/SLUG --file brief.md` | Create or edit a definition. Merged and running steps are frozen. |
+| `mission propose REPO/SLUG --file brief.md --title TITLE --note WHY` | Propose a spec change in the mission's edit thread. The general accepts it or sends it back on the Missions page. `--edit N` revises one that was sent back; `--output brief.md` writes the current brief. |
 | `mission start REPO/SLUG` | Start the first sortie and pass the generated captain briefing to Pi. |
 | `mission stop REPO/SLUG --note TEXT` | Stop the crew; keep claims and sessions. The note is optional. |
 | `mission resume REPO/SLUG` | Resume the captain and stopped runs in the same sortie. For a remote owner, use the reported command on its host. |

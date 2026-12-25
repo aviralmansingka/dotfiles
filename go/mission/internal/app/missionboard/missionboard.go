@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/app/define"
+	"mission.local/prototype/internal/app/proposals"
 	"mission.local/prototype/internal/app/trackersync"
 	"mission.local/prototype/internal/app/views"
 	"mission.local/prototype/internal/domain/mission"
@@ -46,6 +47,7 @@ type Card struct {
 	Target    string
 	Waiting   int
 	SyncError string
+	Edits     []proposals.Note
 }
 
 type Change struct {
@@ -100,6 +102,7 @@ const DefaultHarness = "pi"
 type Source struct {
 	Views   *views.Views
 	Definer *define.Definer
+	Edits   *proposals.Proposals
 	Bus     bus.Store
 	Outbox  missions.Outbox
 	Repos   missions.Repos
@@ -108,6 +111,8 @@ type Source struct {
 	mu      sync.Mutex
 	version int64
 	print   [sha256.Size]byte
+	threads map[string][]proposals.Note
+	rev     int64
 }
 
 const DefaultEvery = 5 * time.Second
@@ -123,9 +128,14 @@ func (s *Source) List() ([]Card, error) {
 			return nil, err
 		}
 	}
+	edits, err := s.edits(context.Background())
+	if err != nil {
+		return nil, err
+	}
 	out := make([]Card, 0, len(recs))
 	for _, r := range recs {
 		c := CardOf(r)
+		c.Edits = proposals.Aged(edits[r.Handle], r)
 		for _, l := range lags {
 			if l.Handle == c.Handle {
 				c.Target, c.Waiting, c.SyncError = l.Target, l.Writes, l.Error
@@ -134,6 +144,29 @@ func (s *Source) List() ([]Card, error) {
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+func (s *Source) edits(ctx context.Context) (map[string][]proposals.Note, error) {
+	if s.Edits == nil || s.Bus == nil {
+		return nil, nil
+	}
+	rev, err := s.Bus.Rev(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	threads, fresh := s.threads, s.threads != nil && s.rev == rev
+	s.mu.Unlock()
+	if fresh {
+		return threads, nil
+	}
+	if threads, err = s.Edits.Threads(ctx); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.threads, s.rev = threads, rev
+	s.mu.Unlock()
+	return threads, nil
 }
 
 func (s *Source) SetModel(handle, step, harness, model string) error {

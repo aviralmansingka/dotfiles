@@ -18,6 +18,7 @@ import (
 	"mission.local/prototype/internal/app/demo"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/missionstore"
+	"mission.local/prototype/internal/app/proposals"
 	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/app/runs"
 	"mission.local/prototype/internal/app/seat"
@@ -212,6 +213,10 @@ func (s *app) views() *views.Views {
 
 func (s *app) definer() *define.Definer {
 	return &define.Definer{Ledger: s.ledger(), Records: s.Store, Definitions: s.Store, Files: s.Store, Format: s.Store}
+}
+
+func (s *app) proposals() *proposals.Proposals {
+	return &proposals.Proposals{Definer: s.definer(), Bus: s.Bus}
 }
 
 func (s *app) seeder() *demo.Seeder {

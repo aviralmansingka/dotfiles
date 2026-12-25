@@ -15,6 +15,9 @@ const help = `mission — work that survives the agent
 General:
   mission list [--json]                    Unfinished missions, then finished in the last day
   mission define REPO/SLUG --file brief.md  Edit unmerged steps; merged and running steps are frozen
+  mission propose REPO/SLUG --file brief.md --title TITLE --note WHY [--edit N]
+      Ask the general to accept a spec change in the mission's edit thread; --edit revises one
+  mission propose REPO/SLUG --output brief.md  Write the current brief to edit
   mission accept REPO/SLUG [C02] --note TEXT
       Accept checked evidence without rerunning checks; omit the id only when one waits
   mission start REPO/SLUG                 Seat the captain for sortie 1 of a ready mission
@@ -243,6 +246,8 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return s.views().Missions()
 	case "define":
 		return cmdDefine(a, s)
+	case "propose":
+		return cmdPropose(a, s)
 	case "pr":
 		return cmdPullRequest(a, s)
 	case "accept":

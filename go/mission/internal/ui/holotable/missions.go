@@ -5,9 +5,12 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+
+	"mission.local/prototype/internal/app/proposals"
 )
 
 type MissionLane string
@@ -39,6 +42,7 @@ type MissionCard struct {
 	Target    string
 	Waiting   int
 	SyncError string
+	Edits     []proposals.Note
 }
 
 type MissionChange struct {
@@ -93,6 +97,9 @@ type MissionSource interface {
 	Wait(ctx context.Context, after int64) (int64, error)
 	SetModel(ctx context.Context, handle, step, harness, model string) error
 	SetJudgeModel(ctx context.Context, handle, step, model string) error
+	AskEdit(ctx context.Context, handle, text, actor string) error
+	AcceptEdit(ctx context.Context, handle string, id int64, actor string) error
+	SendBackEdit(ctx context.Context, handle string, id int64, feedback, actor string) error
 }
 
 func WithMissions(src MissionSource) Option { return func(m *Model) { m.msn.src = src } }
@@ -129,6 +136,11 @@ type missionsState struct {
 	open    string
 	step    int
 	pick    *modelPick
+	edits   bool
+	edit    int64
+	scroll  int
+	note    *missionNote
+	busy    bool
 }
 
 type modelPick struct {
@@ -205,6 +217,14 @@ func (m *Model) updateMissions(msg tea.Msg) (tea.Cmd, bool) {
 		return tea.Batch(m.loadMissions(), m.watchMissions()), true
 	case missionsRetryMsg:
 		return m.watchMissions(), true
+	case editDecidedMsg:
+		m.msn.busy, m.flash = false, v.done
+		if v.err != nil {
+			m.flash = strings.Join(strings.Fields(v.err.Error()), " ")
+		} else {
+			m.msn.edit, m.msn.scroll = 0, 0
+		}
+		return tea.Batch(m.loadMissions(), m.loadSidebar()), true
 	case modelSetMsg:
 		m.errs[srcMissionEdit] = v.err
 		if v.err == nil {
@@ -247,7 +267,15 @@ func (m *Model) boardOrder() []MissionCard {
 	return out
 }
 
-func (m *Model) callCount() int { return len(m.laneCards(LaneCall)) }
+func (m *Model) callCount() int {
+	n := 0
+	for _, c := range m.shownMissions() {
+		if c.Lane == LaneCall || len(pendingEdits(c)) > 0 {
+			n++
+		}
+	}
+	return n
+}
 
 func (m *Model) keepMissionSel() {
 	cards := m.boardOrder()
@@ -435,8 +463,13 @@ func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 		return nil, true
 	}
+	if c, ok := m.openMission(); ok && m.msn.edits {
+		return m.editsKey(c, k)
+	}
 	if c, ok := m.openMission(); ok {
 		switch k {
+		case "E":
+			m.msn.edits, m.msn.edit, m.msn.scroll = true, 0, 0
 		case "j", "down":
 			m.msn.step = min(len(c.Steps)-1, m.msn.step+1)
 		case "k", "up":
@@ -465,7 +498,7 @@ func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.moveCard(-1, 0)
 	case "enter":
 		if c, _, _ := m.selectedCard(); c.Handle != "" {
-			m.msn.open, m.msn.step = c.Handle, focusStep(c)
+			m.msn.open, m.msn.step, m.msn.edits = c.Handle, focusStep(c), false
 		}
 	case "a":
 		m.msn.all = !m.msn.all

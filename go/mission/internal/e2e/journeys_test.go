@@ -49,6 +49,7 @@ func TestMissionJourneys(t *testing.T) {
 		{tape: "triage-no-repo", cwd: "."},
 		{tape: "inspect", cwd: "src/dotfiles"},
 		{tape: "set-model", cwd: "src/dotfiles", tracker: "github"},
+		{tape: "edit-thread", cwd: "src/dotfiles", tracker: "github"},
 		{tape: "tracker-edit", cwd: "src/dotfiles", tracker: "github"},
 		{tape: "spec-conflict", cwd: "src/dotfiles", tracker: "github"},
 		{tape: "phone", cwd: "src/dotfiles"},
@@ -116,7 +117,7 @@ func journeyRoot(t *testing.T) string {
 		t.Fatal(err)
 	}
 	for _, h := range []string{"claude", "codex", "pi"} {
-		script := fmt.Sprintf("#!/bin/sh\necho %s \"$@\" >>%q\n", h, filepath.Join(root, "harness.log"))
+		script := fmt.Sprintf("#!/bin/sh\nexec >>%q\necho %s \"$@\"\nfor a; do case $a in @*) cat \"${a#@}\" ;; esac; done\n", filepath.Join(root, "harness.log"), h)
 		if err := os.WriteFile(filepath.Join(bin, h), []byte(script), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -146,6 +147,14 @@ func trackerControl(t *testing.T, gh *githubfake.Server) http.Handler {
 			return
 		}
 		fmt.Fprintln(w, strings.Join(sub.Labels, "\n"))
+	})
+	mux.HandleFunc("/body", func(w http.ResponseWriter, r *http.Request) {
+		_, sub, ok := find(r.URL.Query().Get("key"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprintln(w, sub.Body)
 	})
 	mux.HandleFunc("/replace", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

@@ -1640,6 +1640,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.mode == ModeLabel && m.snoozing != 0 {
 		return m.snoozeKey(msg)
 	}
+	if m.mode == ModeLabel && m.msn.note != nil {
+		return m.missionNoteKey(msg)
+	}
 	if m.mode == ModeLabel && m.acting != nil {
 		return m.taskNoteKey(msg)
 	}
