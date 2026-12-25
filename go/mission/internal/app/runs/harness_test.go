@@ -163,7 +163,7 @@ func TestRunResumesTheSameHarnessAndStartsFreshOtherwise(t *testing.T) {
 	_, e = s.runHarness(h, harness.Run{Harness: "claude", Headless: true})
 	must(t, e)
 	argv, _ := lastArgv(t, logs, "claude")
-	if len(argv) != 4 || argv[0] != "-p" || argv[1] != "--resume" || argv[2] != first.SessionID || !strings.HasPrefix(argv[3], "Resuming "+h+" S01") || !strings.Contains(argv[3], "artifacts/002/") || !strings.Contains(argv[3], "mission complete "+h+" S01") {
+	if len(argv) != 6 || strings.Join(argv[:5], " ") != "-p --permission-mode auto --resume "+first.SessionID || !strings.HasPrefix(argv[5], "Resuming "+h+" S01") || !strings.Contains(argv[5], "artifacts/002/") || !strings.Contains(argv[5], "mission complete "+h+" S01") {
 		t.Fatalf("the same harness resumes its session: %q", argv)
 	}
 	if second := latestRun(t, s, h); second.SessionID != first.SessionID {
@@ -174,7 +174,7 @@ func TestRunResumesTheSameHarnessAndStartsFreshOtherwise(t *testing.T) {
 	must(t, e)
 	argv, _ = lastArgv(t, logs, "claude")
 	fresh := latestRun(t, s, h)
-	if argv[1] != "--session-id" || fresh.SessionID == first.SessionID || !strings.Contains(argv[3], "## Previous runs") || !strings.Contains(argv[3], "run #1 · claude · claude · released") {
+	if len(argv) != 6 || strings.Join(argv[:5], " ") != "-p --permission-mode auto --session-id "+fresh.SessionID || fresh.SessionID == first.SessionID || !strings.Contains(argv[5], "## Previous runs") || !strings.Contains(argv[5], "run #1 · claude · claude · released") {
 		t.Fatalf("--fresh starts a new session with Previous runs: %q", argv)
 	}
 
