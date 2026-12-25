@@ -1493,7 +1493,7 @@ func shortName(actor string) string {
 }
 
 func firstLine(s string) string {
-	line, _, _ := strings.Cut(s, "\n")
+	line, _, _ := strings.Cut(clean(s), "\n")
 	return line
 }
 
