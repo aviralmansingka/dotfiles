@@ -245,6 +245,10 @@ type Model struct {
 	bookSeen       map[string]bool
 	showArchived   bool
 	archiving      *archiveAsk
+	projMarks      map[string]bool
+	projMade       string
+	projForm       *projForm
+	projImport     *projImport
 	projCur        int
 	listed         bool // the channel list has arrived at least once
 	inbox          int
@@ -1138,6 +1142,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return tea.Batch(m.rebuildSide(), m.saveIfPruned(), m.scheduleWake(v.wake), book)
 	case bookMsg:
 		return m.applyBook(v)
+	case projMadeMsg:
+		return m.applyMade(v)
+	case projImportMsg:
+		m.applyImportList(v)
 	case archivedMsg:
 		return m.applyArchived(v)
 	case itemsMsg:
@@ -1656,6 +1664,12 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.archiving != nil {
 		return m.archiveKey(msg)
 	}
+	if m.projForm != nil {
+		return m.projFormKey(msg)
+	}
+	if m.projImport != nil {
+		return m.projImportKey(msg)
+	}
 	if m.reacting != nil {
 		return m.reactKey(msg)
 	}
@@ -1672,6 +1686,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		if cmd, ok := m.missionKey(msg); ok {
 			return cmd
 		}
+	}
+	if cmd, ok := m.projectKey(msg); ok {
+		return cmd
 	}
 	if cmd, ok := m.clonesKey(msg); ok {
 		return cmd

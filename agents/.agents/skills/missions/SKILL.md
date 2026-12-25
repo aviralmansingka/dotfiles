@@ -63,10 +63,14 @@ Register the checkout once with `mission repo add REPO --checkout DIR --tracker 
 scope, ordered steps, acceptance evidence, runnable checks, and human checkpoints
 with the general before defining the mission. Use `ask_user_question` when a
 choice is unresolved. Write YAML frontmatter with `title`, `kind` (`research`
-or `implementation`), `goal`, `steps` (id, title, instructions, acceptance, checks),
+or `implementation`), `goal`, `steps` (id, title, needs, instructions, acceptance, checks),
 and `checkpoints` (id, after, kind: human, question). Use `mission checks` for
 presets. Run each required `cmd:` check in the checkout before committing to it;
 missing tools block completion. Prefix a non-blocking check with `advisory:`.
+
+A step waits for the step before it. Give it `needs: [S01]` to wait only for the
+steps it names, or `needs: []` to wait for none, so independent steps can be claimed
+together. A checkpoint holds back only the steps that need the step it follows.
 
 ## Mission tickets
 
@@ -90,7 +94,7 @@ names missions with tickets or queued writes that prevent a destination change.
 
 `mission steps` shows the link to one GitHub or Linear issue per mission. The
 issue holds the spec: the goal and brief, one sub-issue per step (instructions,
-`## Acceptance`, `## Checks`) and per checkpoint. People may edit it there;
+`## Needs`, `## Acceptance`, `## Checks`) and per checkpoint. People may edit it there;
 the bus server reads them every minute, applies their edits through `define`, reverts an edit to a
 merged or running step with a comment, and treats closing a pending checkpoint, or
 a comment starting `/accept`, `/revise` or `/cancel`, as their decision. Never

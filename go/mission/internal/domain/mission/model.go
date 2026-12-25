@@ -1,6 +1,7 @@
 package mission
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -28,6 +29,7 @@ type Mission struct {
 type Step struct {
 	ID    string `yaml:"id" json:"id"`
 	Title string `yaml:"title" json:"title"`
+	Needs Needs  `yaml:"needs,omitempty" json:"needs,omitzero"`
 	// Deprecated: use labels harness and model
 	Agent string `yaml:"agent" json:"agent"`
 	// Deprecated: the step briefing is the output
@@ -125,8 +127,20 @@ type Repo struct {
 	ID              string            `yaml:"id" json:"id"`
 	Slug            string            `yaml:"repo_slug" json:"slug"`
 	Remote          string            `yaml:"remote,omitempty" json:"remote,omitempty"`
+	Machine         string            `yaml:"machine,omitempty" json:"machine,omitempty"`
 	Bindings        map[string]string `yaml:"checkouts" json:"checkouts"`
 }
+
+const AnyMachine = "any"
+
+func Home(m Mission, repo Repo) string {
+	home := cmp.Or(m.Labels["machine"], repo.Machine)
+	if home == AnyMachine {
+		return ""
+	}
+	return home
+}
+
 type StepState struct {
 	ThreadID int64      `yaml:"thread_id,omitempty" json:"thread_id,omitempty"`
 	Status   StepStatus `yaml:"status" json:"status"`
@@ -313,26 +327,28 @@ func (s *State) pass(closed []string) {
 }
 
 func NextStep(m Mission, s State) (Step, error) {
+	for _, step := range m.Steps {
+		if _, ok := s.Steps[step.ID]; !ok {
+			return Step{}, Problem("invalid_state", "state does not contain step %s", step.ID)
+		}
+		if Ready(m, s, step.ID) {
+			return step, nil
+		}
+	}
 	if s.Active != "" {
 		return Step{}, Problem("busy", "%s/%s is held by run %s; see it with mission open %s/%s",
 			m.Repo, m.Slug, s.Active, m.Repo, m.Slug)
 	}
 	for _, step := range m.Steps {
-		ss, ok := s.Steps[step.ID]
-		if !ok {
-			return Step{}, Problem("invalid_state", "state does not contain step %s", step.ID)
+		status := s.Steps[step.ID].Status
+		if status == StepPending || Merged(m, s, step.ID) {
+			continue
 		}
-		if ss.Status != StepPassed {
-			if ss.Status != StepPending && ss.Status != StepNeedsChanges {
-				return Step{}, Problem("step_blocked", "%s is %s; inspect it before retrying", step.ID, ss.Status)
-			}
-			return step, nil
+		if status != StepPassed {
+			return Step{}, Problem("step_blocked", "%s is %s; inspect it before retrying", step.ID, status)
 		}
-		for _, cp := range m.Checkpoints {
-			if cp.After == step.ID && s.Checkpoints[cp.ID].Status != CheckpointAccepted {
-				return Step{}, Problem("review_pending", "%s needs review %s. Decide with:\n  mission accept %s/%s %s --note \"Reviewed the evidence\"", step.ID, cp.ID, m.Repo, m.Slug, cp.ID)
-			}
-		}
+		cp := checkpointAfter(m, step.ID)
+		return Step{}, Problem("review_pending", "%s needs review %s. Decide with:\n  mission accept %s/%s %s --note \"Reviewed the evidence\"", step.ID, cp, m.Repo, m.Slug, cp)
 	}
 	return Step{}, Problem("complete", "all mission steps and checkpoints are complete")
 }

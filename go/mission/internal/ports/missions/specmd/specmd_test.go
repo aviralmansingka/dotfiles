@@ -87,3 +87,24 @@ func TestHashIgnoresWhitespaceAndDeprecatedFields(t *testing.T) {
 		t.Fatal("an acceptance edit kept the hash")
 	}
 }
+
+func TestNeedsRoundTrip(t *testing.T) {
+	for _, needs := range []mission.Needs{nil, {}, {"S01"}, {"S01", "S02"}} {
+		st := mission.Step{ID: "S03", Title: "Join", Instructions: "Join them.", Needs: needs, Acceptance: "Joined.", Checks: []string{"nonempty-artifact"}}
+		if got := ParseStep(StepPage(st)); !reflect.DeepEqual(got, st) {
+			t.Fatalf("needs %#v came back as %+v from:\n%s", needs, got, StepPage(st).Body)
+		}
+	}
+	got := ParseStep(Page{Title: "S03 · Join", Body: "Join them.\n\n## Needs\n* `S01`\n- S02 · Left half\n"})
+	if !reflect.DeepEqual(got.Needs, mission.Needs{"S01", "S02"}) {
+		t.Fatalf("hand-written needs = %q", got.Needs)
+	}
+}
+
+func TestNeedsChangeTheHash(t *testing.T) {
+	m, n := smoke(), smoke()
+	n.Steps[1].Needs = mission.Needs{}
+	if Hash(m) == Hash(n) {
+		t.Fatal("a step that needs nothing kept the hash of one that waits")
+	}
+}

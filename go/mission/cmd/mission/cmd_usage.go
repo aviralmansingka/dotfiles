@@ -235,7 +235,7 @@ func followUsage(ctx context.Context, s *app, store usage.Store, report func(err
 	collector(store).Follow(ctx, s.usageSources, time.Minute, report)
 }
 
-func recordDispatched(store dispatchBus, machine string) func(context.Context, dispatchapp.Ran) {
+func recordDispatched(store missionBus, machine string) func(context.Context, dispatchapp.Ran) {
 	c := collector(store)
 	return func(ctx context.Context, r dispatchapp.Ran) {
 		src := spend.Source{Actor: r.Actor, Harness: r.Harness, Session: r.Session, Thread: r.Thread, Machine: machine,

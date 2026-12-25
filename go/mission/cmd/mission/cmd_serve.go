@@ -75,7 +75,7 @@ func runServe(ctx context.Context, a Args) error {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "mission serve: listening on http://%s\n", ln.Addr())
-	srv := &http.Server{Handler: &httpbus.Handler{Backend: store, Tokens: tokens}, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: &httpbus.Handler{Backend: store, Tokens: tokens, Trackers: linearProjects{store}}, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

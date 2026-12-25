@@ -238,7 +238,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		m.help = false
 		return nil
 	}
-	if m.mode != ModeNormal && m.mode != ModeInsert {
+	if m.mode != ModeNormal && m.mode != ModeInsert || m.projForm != nil || m.projImport != nil {
 		return nil
 	}
 	switch msg.(type) {

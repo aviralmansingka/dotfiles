@@ -74,6 +74,13 @@ func (s *Sorties) Start(h, actor string) (CaptainView, error) {
 	if _, e = mission.Transition(r, mission.Move{Event: "start"}, actor); e != nil {
 		return CaptainView{}, e
 	}
+	home, e := s.Worktree.Home(r)
+	if e != nil {
+		return CaptainView{}, e
+	}
+	if home != "" && home != s.Host.Machine() {
+		return CaptainView{}, mission.Problem("wrong_machine", "%s runs on %s, not %s; start it there, or tag @commander in m/%s, who answers from %s", h, home, s.Host.Machine(), h, home)
+	}
 	if r.Mission.Kind == "implementation" && r.State.Runtime == nil {
 		if _, e = s.Worktree.Workspace(h, "", "", ""); e != nil {
 			return CaptainView{}, e
@@ -99,7 +106,8 @@ func (s *Sorties) NextSortie(h string) error {
 
 func (s *Sorties) Stop(h, note, actor string) (ledger.RecordView, error) {
 	r, e := s.move(h, actor, mission.Move{Event: "stop", Note: note}, func(r *mission.Record) error {
-		return r.State.StopRun(cmp.Or(ledger.TrimNote(note), "the general stopped the mission"))
+		r.State.StopRuns(cmp.Or(ledger.TrimNote(note), "the general stopped the mission"))
+		return nil
 	})
 	return ledger.View(r), e
 }
@@ -121,6 +129,10 @@ func (s *Sorties) Resume(h, actor string) (CaptainView, error) {
 	if e != nil {
 		return CaptainView{}, e
 	}
+	return s.restart(h, paused)
+}
+
+func (s *Sorties) restart(h string, paused []mission.Attempt) (CaptainView, error) {
 	v, e := s.Captains.Seat(h, true)
 	if e != nil {
 		return v, e

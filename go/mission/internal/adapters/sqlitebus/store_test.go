@@ -24,6 +24,11 @@ func open(t *testing.T, path string) *Store {
 	return s
 }
 
+func TestTwoDispatchersNeverTakeOneJob(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
+	bustest.RunDispatchRace(t, s, s, s)
+}
+
 func TestDispatchScope(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
 	bustest.RunDispatchScope(t, s, s)

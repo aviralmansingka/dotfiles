@@ -473,5 +473,5 @@ func (s *Runs) resumeMessage(r mission.Record, current, prev mission.Attempt) st
 
 func (s *Runs) stoppedRunMessage(r mission.Record, a mission.Attempt) string {
 	d, _ := s.Files.Dir(r.Handle)
-	return fmt.Sprintf("The general stopped %s and has resumed it. Continue run %s on %s where you left off; the full brief is at $MISSION_BRIEF.\n", r.Handle, a.ID, a.Step) + claims.FinishBlock(r.Handle, a.Step, filepath.Join(d, filepath.FromSlash(a.Artifact)))
+	return fmt.Sprintf("%s was interrupted, by the general or by a restart of this machine, and has resumed. Continue run %s on %s where you left off; the full brief is at $MISSION_BRIEF.\n", r.Handle, a.ID, a.Step) + claims.FinishBlock(r.Handle, a.Step, filepath.Join(d, filepath.FromSlash(a.Artifact)))
 }

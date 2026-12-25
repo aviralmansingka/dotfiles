@@ -102,6 +102,9 @@ func humanLines(v any, e error) []string {
 
 func rowLine(r views.StepRow) string {
 	parts := []string{r.Handle, r.Step, r.State}
+	if len(r.WaitingOn) > 0 {
+		parts = append(parts, "needs "+strings.Join(r.WaitingOn, ", "))
+	}
 	if r.Claim != "" && r.Claim != claims.ClaimReleased {
 		claim := "claim " + r.Claim
 		if r.ClaimSince != "" {

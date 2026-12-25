@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -34,6 +35,7 @@ type Crew interface {
 	Latest(actor string) (Wake, bool, error)
 	Enter(actor, session string, w Wake) (Room, error)
 	Machine() string
+	Home(channel string) (string, error)
 }
 
 type Panes interface {
@@ -55,6 +57,22 @@ type LedgerCrew struct {
 }
 
 func (c *LedgerCrew) Machine() string { return c.Worktree.Host.Machine() }
+
+func (c *LedgerCrew) Home(channel string) (string, error) {
+	handle, ok := strings.CutPrefix(channel, "m/")
+	if !ok {
+		return "", nil
+	}
+	r, err := c.Worktree.Ledger.Load(handle)
+	var problem *mission.DomainError
+	if errors.As(err, &problem) {
+		r = mission.Record{}
+		r.Mission.Repo, _, _ = strings.Cut(handle, "/")
+	} else if err != nil {
+		return "", err
+	}
+	return c.Worktree.Home(r)
+}
 
 func (c *LedgerCrew) Latest(actor string) (Wake, bool, error) {
 	_, profile, _ := strings.Cut(actor, "/")
@@ -159,7 +177,13 @@ func (c *LedgerCrew) captain(r mission.Record) Wake {
 	} else if w.Cwd, err = c.Worktree.CheckoutDir(repo, ""); err != nil {
 		w.Unavailable = err.Error()
 	}
-	w.Machine = cmp.Or(w.Machine, c.Machine())
+	if w.Machine == "" {
+		home, err := c.Worktree.Home(r)
+		if err != nil {
+			w.Unavailable = err.Error()
+		}
+		w.Machine = home
+	}
 	if w.Unavailable == "" {
 		w.Unavailable = gone(r, w.Cwd)
 	}

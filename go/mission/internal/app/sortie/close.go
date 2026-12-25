@@ -55,14 +55,14 @@ func (s *Sorties) PassClosed(h string, closed []string) error {
 	return e
 }
 
-func (s *Sorties) end(h, note string, end func(*mission.Record, string, string) error) (ClosedView, error) {
+func (s *Sorties) end(h, note string, end func(*mission.Record, string, func(string) string) error) (ClosedView, error) {
 	var out ClosedView
 	_, e := s.Ledger.Update(h, func(r *mission.Record) error {
 		if r.State.Status.Finished() {
 			out = closedView(*r, true)
 			return mission.ErrNoWrite
 		}
-		if e := end(r, note, s.Claims.ActiveHeartbeat(*r)); e != nil {
+		if e := end(r, note, func(run string) string { return s.Claims.Heartbeat(*r, run) }); e != nil {
 			return e
 		}
 		out = closedView(*r, false)

@@ -27,14 +27,12 @@ func (s *Runs) Retry(h, step, actor, note string) (mission.Claim, error) {
 		if mission.Merged(r.Mission, r.State, step) {
 			return mission.Problem("step_merged", "%s is merged and cannot be retried", step)
 		}
-		if a := r.State.Listed(); a != nil {
+		if a := r.State.Claim(step); a != nil {
 			v, e := s.Claims.ClaimOf(*a)
 			if e != nil {
 				s.Ledger.Log(*r, a.ID, e)
 			}
 			switch {
-			case a.Step != step:
-				return mission.Problem("busy", "%s", claims.HolderLine(h, *a, v))
 			case v.State == claims.ClaimLive:
 				return mission.Problem("claim_held", "%s", claims.HolderLine(h, *a, v))
 			case v.State != claims.ClaimStale:
@@ -92,7 +90,7 @@ func (s *Runs) Retry(h, step, actor, note string) (mission.Claim, error) {
 			}
 		}
 		r.State = next
-		if r.State.Active == old.ID {
+		if r.State.Holds(*old) {
 			r.State.EndRun(old, mission.AttemptTakenOver, "Retried by "+actor+": "+note, s.Claims.Heartbeat(*r, old.ID))
 		}
 		a, e := s.Claims.StartAttempt(r, st, mission.Attempt{Agent: req.Agent, Harness: req.Harness, Cwd: old.Cwd, RetryNote: note})

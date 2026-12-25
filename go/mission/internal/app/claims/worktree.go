@@ -2,6 +2,7 @@ package claims
 
 import (
 	"cmp"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -257,6 +258,15 @@ func (s *Worktree) Bind(r *mission.Record, p mission.PiAttachment, cwd, branch s
 	return nil
 }
 
+func (s *Worktree) Home(r mission.Record) (string, error) {
+	repo, e := s.Repos.Repo(r.Mission.Repo)
+	var problem *mission.DomainError
+	if errors.As(e, &problem) && problem.Code == "repo_not_registered" {
+		e = nil
+	}
+	return mission.Home(r.Mission, repo), e
+}
+
 func (s *Worktree) CheckoutDir(repo mission.Repo, cwd string) (string, error) {
 	if cwd == "" {
 		cwd = repo.Bindings[s.Host.Machine()]
@@ -273,7 +283,7 @@ func (s *Worktree) CheckoutDir(repo mission.Repo, cwd string) (string, error) {
 
 func (s *Worktree) PrepareCompletion(h, step string) error {
 	r, e := s.Ledger.Load(h)
-	if e != nil || r.Mission.Kind != "implementation" || r.State.Active != "" || r.State.Runtime != nil {
+	if e != nil || r.Mission.Kind != "implementation" || r.State.Claim(step) != nil || r.State.Runtime != nil {
 		return e
 	}
 	if _, e := r.Mission.StepIndex(step); e != nil {

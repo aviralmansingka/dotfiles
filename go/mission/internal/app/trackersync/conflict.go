@@ -191,6 +191,7 @@ func (s *Sync) Keep(ctx context.Context, handle, side string) error {
 	} else if _, quiet := specs.(readOnly); quiet {
 		ticket.BlockHash, ticket.SpecHash, ticket.Conflict = seen.Tracker, seen.Mission, nil
 	}
+	ticket.Project = snap.Project
 	if err := s.Outbox.AckOutbox(ctx, handle, "", &ticket); err != nil {
 		return err
 	}
