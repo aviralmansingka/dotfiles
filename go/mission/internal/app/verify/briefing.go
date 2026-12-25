@@ -44,32 +44,33 @@ func checkBriefing(run mission.Verification, logs [][]byte) string {
 	return b.String()
 }
 
-func (s *Verifier) Merge(r mission.Record, a mission.Attempt) error {
+func (s *Verifier) Merge(r mission.Record, a mission.Attempt) (retire func() error, e error) {
+	retire = func() error { return claims.Retire(s.Worktree.Branches, r, a) }
 	if !claims.ManagedStep(r, a) {
-		return nil
+		return retire, nil
 	}
 	tip, e := s.Worktree.Tip(r, a)
 	if e != nil {
-		return e
+		return nil, e
 	}
 	if e = s.Worktree.RequireCommitted(r, a.Cwd); e != nil {
-		return e
+		return nil, e
 	}
 	path, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact)
 	if e != nil {
-		return e
+		return nil, e
 	}
 	data, e := ledger.BoundedFile(path, ledger.ArtifactLimit)
 	if e != nil {
-		return e
+		return nil, e
 	}
 	if mission.Digest(data) != a.ArtifactHash || !s.Verified(r, a) {
-		return mission.Problem("evidence_changed", "checked evidence or step commit changed before merging %s", a.Step)
+		return nil, mission.Problem("evidence_changed", "checked evidence or step commit changed before merging %s", a.Step)
 	}
 	brief := ledger.ParseBriefing(string(data))
 	message := fmt.Sprintf("%s\n\nChecks\n%s\n\nEvidence\n%s", brief.Sections["summary"], brief.Sections["checks"], brief.Sections["evidence"])
 	if extra := brief.Sections["additional evidence"]; extra != "" {
 		message += "\n" + extra
 	}
-	return s.Worktree.Squash(r, a, tip, strings.TrimSpace(message))
+	return retire, s.Worktree.Squash(r, a, tip, strings.TrimSpace(message))
 }

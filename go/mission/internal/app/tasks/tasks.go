@@ -264,8 +264,7 @@ func (s *Source) task(r mission.Record, row views.StepRow) Task {
 
 func allows(r mission.Record, t Task) []mission.Action {
 	var out []mission.Action
-	free := r.State.Active == "" || r.State.Active == t.Run
-	if free && (t.State == Ready || t.State == Claimed) && r.Claimable() == nil && r.HasAttemptsLeft(t.Step) == nil {
+	if (t.State == Ready || t.State == Claimed) && r.Claimable() == nil && r.HasAttemptsLeft(t.Step) == nil {
 		out = append(out, "claim")
 	}
 	for _, event := range []string{"accept", "retry", "resume", "reopen", "cancel"} {
@@ -278,7 +277,7 @@ func allows(r mission.Record, t Task) []mission.Action {
 				continue
 			}
 		case "retry":
-			if _, e := r.RetryTarget(t.Step); e != nil || !free {
+			if _, e := r.RetryTarget(t.Step); e != nil {
 				continue
 			}
 		}

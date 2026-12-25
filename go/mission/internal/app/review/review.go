@@ -13,7 +13,8 @@ import (
 
 type Evidence interface {
 	Verified(mission.Record, mission.Attempt) bool
-	Merge(mission.Record, mission.Attempt) error
+	Merge(mission.Record, mission.Attempt) (retire func() error, err error)
+	Refresh(handle, checkpoint string) (moved bool, err error)
 }
 
 type Shipper interface {
@@ -60,11 +61,33 @@ func (s *Review) Accept(h, id, note, actor string) (any, error) {
 	return DecisionView{RecordView: ledger.View(out.Record), AlreadyDecided: out.Already}, nil
 }
 
+const mergeTries = 5
+
 func (s *Review) Decide(req Request) (Outcome, error) {
-	var out Outcome
 	if req.Decision != mission.RulingAccept && req.Decision != mission.RulingRevise {
-		return out, mission.Problem("invalid_decision", "decision must be accept or revise")
+		return Outcome{}, mission.Problem("invalid_decision", "decision must be accept or revise")
 	}
+	out, e := s.decide(req)
+	for range mergeTries {
+		if de, ok := e.(*mission.DomainError); !ok || de.Code != "mission_tip_changed" {
+			break
+		}
+		moved, refreshed := s.Evidence.Refresh(req.Handle, req.ID)
+		if refreshed != nil {
+			return out, refreshed
+		}
+		if !moved {
+			break
+		}
+		req.Revision = 0
+		out, e = s.decide(req)
+	}
+	return out, e
+}
+
+func (s *Review) decide(req Request) (Outcome, error) {
+	var out Outcome
+	var retire func() error
 	rec, e := s.Ledger.Update(req.Handle, func(r *mission.Record) error {
 		id, e := ledger.ReviewTarget(*r, req.ID)
 		if e != nil {
@@ -137,14 +160,23 @@ func (s *Review) Decide(req Request) (Outcome, error) {
 			if cs.Evidence != a.Artifact || !s.Evidence.Verified(*r, *a) || !slices.Contains(last.Results[0].Evidence, mission.Evidence{Path: cs.Evidence, Hash: cs.Hash}) {
 				return mission.Problem("evidence_changed", "checked input or verification evidence changed since this result; run checks again before:\n  mission accept %s %s --note \"Reviewed the new evidence\"", r.Handle, id)
 			}
-			if e := s.Evidence.Merge(*r, *a); e != nil {
-				return e
+			if retire == nil {
+				merged, e := s.Evidence.Merge(*r, *a)
+				if e != nil {
+					return e
+				}
+				retire = merged
 			}
 		}
 		return r.Decide(id, req.Decision, actor, note)
 	})
 	if e != nil {
 		return out, e
+	}
+	if retire != nil {
+		if e := retire(); e != nil {
+			return out, e
+		}
 	}
 	if s.Shipper != nil {
 		rec = s.Shipper.Shipped(rec)
