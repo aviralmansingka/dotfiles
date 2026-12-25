@@ -54,7 +54,10 @@ func TestMissionKeysRunTheirCommands(t *testing.T) {
 		keys   []string
 		want   string
 	}{
-		{"dotfiles/missions-view", false, []string{"s"}, "start dotfiles/missions-view"},
+		{"dotfiles/missions-view", false, []string{"s", "enter"}, "start dotfiles/missions-view"},
+		{"dotfiles/missions-view", false, []string{"s"}, ""},
+		{"dotfiles/missions-view", false, []string{"s", "esc"}, ""},
+		{"dotfiles/missions-view", false, []string{"s", "n", "o", "enter"}, ""},
 		{"dotfiles/tracker-sync", false, []string{"S", "enter"}, "stop dotfiles/tracker-sync"},
 		{"dotfiles/tracker-sync", true, []string{"S", "n", "o", "enter"}, "stop dotfiles/tracker-sync --note no"},
 		{"dotfiles/tracker-sync", false, []string{"R"}, ""},
@@ -93,7 +96,7 @@ func TestAFinishedMissionKeepsItsBrief(t *testing.T) {
 func TestAMissionKeyThatFailsSaysWhy(t *testing.T) {
 	m, r := lifeModel(t, NewDemoMissions(time.Now()), "dotfiles/missions-view")
 	r.err = errors.New("dotfiles/missions-view runs on homelab,\nnot mac")
-	press(m, "enter", "s")
+	press(m, "enter", "s", "enter")
 	seesAll(t, m, "runs on homelab, not mac")
 }
 
