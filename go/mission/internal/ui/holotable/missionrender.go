@@ -191,7 +191,7 @@ func (m *Model) missionHeader(w int) []string {
 	} else if m.msn.all {
 		scope = m.pal.fg(m.pal.bright).Render("all repos")
 	}
-	title := " " + m.titleStyle(true).Render("missions") + "  " + scope
+	title := m.burger() + " " + m.titleStyle(true).Render("missions") + "  " + scope
 	behind := m.behindLines(m.shownMissions())
 	var counts []string
 	for _, l := range missionLanes {
@@ -292,10 +292,7 @@ func (m *Model) missionBoard(w, h int) []string {
 	rows := h - len(out) - 1
 	var cols [][]string
 	for _, l := range missionLanes {
-		col := []string{fit(" "+m.laneMark(l)+" "+m.pal.fg(m.pal.muted).Render(laneNames[l]+fmt.Sprintf(" %d", len(m.laneCards(l)))), cw), ""}
-		for _, c := range m.laneCards(l) {
-			col = append(col, m.missionCard(c, cw-1, c.Handle == m.msn.sel)...)
-		}
+		col, _ := m.laneColumn(l, cw)
 		cols = append(cols, pad(col, cw, rows))
 	}
 	for i := 0; i < rows; i++ {
@@ -331,11 +328,14 @@ func (m *Model) lanePill(c MissionCard) string {
 	return m.pill(m.missionLaneColor(c.Lane), m.pal.pillText, true, name)
 }
 
-func (m *Model) missionPage(c MissionCard, w, h int) []string {
+func (m *Model) missionHead(c MissionCard, in int) []string {
 	muted, text := m.pal.fg(m.pal.muted), m.pal.fg(m.pal.text)
-	in := w - 4
+	back := ""
+	if m.drawer() {
+		back = m.pal.fg(m.pal.title).Bold(true).Render("‹") + " "
+	}
 	head := []string{
-		right(m.lanePill(c)+"  "+m.titleStyle(true).Render(c.Title), m.ticketText(c), in),
+		right(back+m.lanePill(c)+"  "+m.titleStyle(true).Render(c.Title), m.ticketText(c), in),
 		muted.Render(c.Handle) + muted.Render("  ·  ") + m.stepDots(c),
 	}
 	if c.Captain != "" {
@@ -352,18 +352,35 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 	for _, l := range m.behindLines([]MissionCard{c}) {
 		head = append(head, fit(l, in))
 	}
-	head = append(head, m.missionTabs(c), m.pal.fg(m.pal.line).Render(strings.Repeat("─", in)))
+	return append(head, m.missionTabs(c), m.pal.fg(m.pal.line).Render(strings.Repeat("─", in)))
+}
+
+func missionRoom(h, head int) int { return max(0, h-3-head) }
+
+func stepCols(in int) int { return min(60, in/2) }
+
+func (m *Model) phoneMission(c MissionCard, in int) (body []string, owners []int) {
+	body = m.conflictLines(c, in)
+	owners = slices.Repeat([]int{-1}, len(body))
+	steps, rows := m.stepList(c, in)
+	body, owners = append(append(body, steps...), ""), append(owners, rows...)
+	return append(body, m.inspector(c, in)...), owners
+}
+
+func (m *Model) missionPage(c MissionCard, w, h int) []string {
+	in := w - 4
+	head := m.missionHead(c, in)
 	room := h - 2 - len(head)
 	var body []string
 	if m.msn.edits {
 		body = m.editThread(c, in, h-3-len(head))
 	} else if m.phone() {
-		body = append(m.conflictLines(c, in), m.stepList(c, in)...)
-		body = append(body, "")
-		body = append(body, m.inspector(c, in)...)
+		body, _ = m.phoneMission(c, in)
+		body = body[m.scrolledTo(0, len(body), missionRoom(h, len(head))):]
 	} else {
-		lw := min(60, in/2)
-		left, right := pad(m.stepList(c, lw-2), lw, room), append(m.conflictLines(c, in-lw), m.inspector(c, in-lw)...)
+		lw := stepCols(in)
+		steps, _ := m.stepList(c, lw-2)
+		left, right := pad(steps, lw, room), append(m.conflictLines(c, in-lw), m.inspector(c, in-lw)...)
 		for i := range left {
 			r := ""
 			if i < len(right) {
@@ -394,13 +411,13 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 	return append(box, fit(" "+foot, w))
 }
 
-func (m *Model) stepList(c MissionCard, w int) []string {
+func (m *Model) stepList(c MissionCard, w int) (out []string, owners []int) {
 	muted := m.pal.fg(m.pal.muted)
 	rail, rw := stepRail(c.Steps)
-	var out []string
+	add := func(owner int, line string) { out, owners = append(out, fit(line, w)), append(owners, owner) }
 	for i, s := range c.Steps {
 		if rail[i].join != "" {
-			out = append(out, fit(muted.Render(rail[i].join), w))
+			add(-1, muted.Render(rail[i].join))
 		}
 		lanes := m.railCells(rail[i], rw, "")
 		var dots string
@@ -412,18 +429,17 @@ func (m *Model) stepList(c MissionCard, w int) []string {
 		if i == m.msn.step {
 			r1, r2 = paint(r1, w, m.pal.selBg), paint(r2, w, m.pal.selBg)
 		}
-		if m.phone() {
-			out = append(out, fit(r1, w))
-		} else {
-			out = append(out, fit(r1, w), fit(r2, w))
+		add(i, r1)
+		if !m.phone() {
+			add(i, r2)
 		}
 		for _, g := range c.Gates {
 			if g.After == s.ID {
-				out = append(out, fit(lanes+" "+m.gateIcon(g)+" "+m.pal.fg(m.pal.stateBlocked).Render(g.ID)+" "+m.gateWord(g), w))
+				add(i, lanes+" "+m.gateIcon(g)+" "+m.pal.fg(m.pal.stateBlocked).Render(g.ID)+" "+m.gateWord(g))
 			}
 		}
 	}
-	return out
+	return out, owners
 }
 
 func (m *Model) gateWord(g MissionGate) string {
@@ -581,24 +597,43 @@ func (m *Model) phoneBoard(w, h int) []string {
 	if !m.msn.loaded {
 		return pad(append(out, fit(" "+m.pal.fg(m.pal.muted).Render("Loading…"), w)), w, h)
 	}
-	var cards []string
-	selAt := 0
+	cards, _, sel := m.phoneCards(w)
+	return pad(append(out, cards[m.scrolledTo(sel-1, len(cards), h-len(out)):]...), w, h)
+}
+
+func (m *Model) phoneCards(w int) (lines []string, owners []int, selAt int) {
+	n := 0
 	for _, l := range missionLanes {
 		lane := m.laneCards(l)
 		if len(lane) == 0 {
 			continue
 		}
-		cards = append(cards, fit(" "+m.laneMark(l)+" "+m.pal.fg(m.pal.muted).Render(laneNames[l]), w))
+		lines, owners = append(lines, fit(" "+m.laneMark(l)+" "+m.pal.fg(m.pal.muted).Render(laneNames[l]), w)), append(owners, -1)
 		for _, c := range lane {
 			if c.Handle == m.msn.sel {
-				selAt = len(cards)
+				selAt = len(lines)
 			}
-			cards = append(cards, m.missionCard(c, w, c.Handle == m.msn.sel)...)
+			card := m.missionCard(c, w, c.Handle == m.msn.sel)
+			lines, owners = append(lines, card...), append(owners, slices.Repeat([]int{n}, len(card))...)
+			n++
 		}
 	}
-	room := h - len(out)
-	start := max(0, min(selAt-1, len(cards)-room))
-	return pad(append(out, cards[start:]...), w, h)
+	return lines, owners, selAt
+}
+
+func (m *Model) laneColumn(l MissionLane, w int) (lines []string, owners []int) {
+	lane := m.laneCards(l)
+	lines = []string{fit(" "+m.laneMark(l)+" "+m.pal.fg(m.pal.muted).Render(laneNames[l]+fmt.Sprintf(" %d", len(lane))), w), ""}
+	owners = []int{-1, -1}
+	n := 0
+	for _, before := range missionLanes[:slices.Index(missionLanes, l)] {
+		n += len(m.laneCards(before))
+	}
+	for i, c := range lane {
+		card := m.missionCard(c, w-1, c.Handle == m.msn.sel)
+		lines, owners = append(lines, card...), append(owners, slices.Repeat([]int{n + i}, len(card))...)
+	}
+	return lines, owners
 }
 
 func right(l, r string, w int) string {

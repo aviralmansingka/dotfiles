@@ -144,6 +144,7 @@ type missionsState struct {
 	edits   bool
 	edit    int64
 	scroll  int
+	free    *int
 	note    *missionNote
 	busy    bool
 	drafts  map[string]string
@@ -459,6 +460,7 @@ func (m *Model) savePick() tea.Cmd {
 
 func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	k := msg.String()
+	m.msn.free = nil
 	if p := m.msn.pick; p != nil {
 		opts := m.modelOptions(p.harnesses()[p.harness])
 		switch k {
@@ -502,7 +504,7 @@ func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		case "m":
 			m.startPick()
 		case "esc", "backspace", "h", "left":
-			m.msn.open = ""
+			m.closeCard()
 		default:
 			return nil, false
 		}
@@ -519,7 +521,7 @@ func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.moveCard(-1, 0)
 	case "enter":
 		if c, _, _ := m.selectedCard(); c.Handle != "" {
-			m.msn.open, m.msn.step, m.msn.edits = c.Handle, focusStep(c), false
+			m.openCard(c)
 		}
 	case "a":
 		m.msn.all = !m.msn.all
