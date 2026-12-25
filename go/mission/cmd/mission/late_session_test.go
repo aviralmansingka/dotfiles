@@ -21,7 +21,7 @@ type lateHarness struct {
 }
 
 var lateHarnesses = []lateHarness{{
-	name: "codex", model: "gpt-test", resume: []string{"resume"},
+	name: "codex", model: "gpt-test", resume: []string{"resume", "--approve-for-me"},
 	writes: `case " $* " in
 *" resume "*) ;;
 *)
