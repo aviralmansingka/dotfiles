@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"slices"
 
 	"mission.local/prototype/internal/app/harness"
 	"mission.local/prototype/internal/domain/mission"
@@ -37,8 +38,8 @@ func (s *Claims) AttachHarness(h, stepID string, req HarnessAttach) (mission.Cla
 	found := false
 	_, e = s.Ledger.Update(h, func(r *mission.Record) error {
 		run := req.Run
-		if run == "" && r.State.Active != "" {
-			if a, e := mission.FindAttempt(&r.State, r.State.Active); e == nil && a.SessionID == req.SessionID {
+		for _, a := range r.State.Held() {
+			if run == "" && a.SessionID == req.SessionID {
 				run = a.ID
 			}
 		}
@@ -126,28 +127,26 @@ func (s *Claims) Attach(h string, p mission.PiAttachment) (mission.Claim, error)
 		if e := r.RequireOpen(); e != nil {
 			return e
 		}
-		if r.State.Active == "" {
+		held := r.State.Held()
+		i := slices.IndexFunc(held, func(a *mission.Attempt) bool {
+			return p.Run == a.ID || a.Execution == "pi" && a.SessionID == p.SessionID
+		})
+		if i < 0 {
 			return mission.ErrNoWrite
 		}
-		a, e := mission.FindAttempt(&r.State, r.State.Active)
-		if e != nil {
-			return e
-		}
+		a := held[i]
 		if a.Execution != "pi" || a.SessionID != p.SessionID {
-			if p.Run != a.ID {
-				return mission.ErrNoWrite
-			}
 			branch := ""
 			if r.State.Runtime != nil {
 				branch = r.State.Runtime.Branch
 			}
 			a.AttachPi(p, branch)
 		}
-		if e = s.Worktree.Bind(r, p, p.Cwd, a.Branch); e != nil {
+		if e := s.Worktree.Bind(r, p, p.Cwd, a.Branch); e != nil {
 			return e
 		}
-		c, e = s.EmitClaim(*r, *a)
-		if e != nil {
+		var e error
+		if c, e = s.EmitClaim(*r, *a); e != nil {
 			return e
 		}
 		found = true

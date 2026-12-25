@@ -69,9 +69,10 @@ func MissionPost(ctx context.Context, b bus.Store, in bus.PostInput, paths []str
 		return zero, mission.Problem("run_mismatch", "post run does not match MISSION_RUN")
 	}
 	run := cmp.Or(in.Labels["run"], envRun)
-	if run == "" {
-		run = r.State.Active
+	if a := r.State.Claim(cmp.Or(in.Labels["step"], os.Getenv("MISSION_STEP"))); run == "" && a != nil {
+		run = a.ID
 	}
+	run = cmp.Or(run, r.State.Active)
 	a, err := mission.FindAttempt(&r.State, run)
 	if err != nil {
 		return zero, err

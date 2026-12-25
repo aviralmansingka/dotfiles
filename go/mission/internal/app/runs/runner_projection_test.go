@@ -51,6 +51,7 @@ func TestRunStartupDoesNotRecheckCompletedClaim(t *testing.T) {
 	a := mission.Attempt{ID: "run-1", Sequence: 1, Step: "S01", Status: "running", Cwd: dir, Artifact: "artifacts/001/result.md"}
 	_, e := s.Records.Update(h, "fixture", func(r *mission.Record) error {
 		r.State.Attempts, r.State.Active, r.State.Status = []mission.Attempt{a}, a.ID, mission.StatusRunning
+		r.State.Steps[a.Step] = mission.StepState{Status: mission.StepRunning, Attempt: a.ID}
 		return nil
 	})
 	must(t, e)

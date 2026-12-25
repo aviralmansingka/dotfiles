@@ -76,10 +76,11 @@ func ContextOf(r mission.Record) ContextView {
 }
 
 func (s *Claims) EmitClaim(r mission.Record, a mission.Attempt) (mission.Claim, error) {
-	listed := r.State.Listed()
+	listed := r.State.Claim(a.Step)
 	if listed == nil || listed.ID != a.ID {
 		return mission.Claim{}, mission.Problem("stale_attempt", "attempt %s is not the attempt the ledger lists", a.ID)
 	}
+	r.State.Active, r.State.Current = a.ID, a.Step
 	d, e := s.Files.Dir(r.Handle)
 	if e != nil {
 		return mission.Claim{}, e
