@@ -22,10 +22,10 @@ function formatCwd(cwd: string, home: string | undefined): string {
 	return rel === "" ? "~" : `~${sep}${rel}`;
 }
 
-class RoundedEditor extends CustomEditor {
-	private bottomBorder = "";
+export class RoundedEditor extends CustomEditor {
+	protected bottomBorder = "";
 
-	constructor(private readonly getSpeed: () => TokenSpeed, ...args: ConstructorParameters<typeof CustomEditor>) {
+	constructor(readonly getSpeed: () => TokenSpeed, ...args: ConstructorParameters<typeof CustomEditor>) {
 		super(...args);
 	}
 
@@ -34,10 +34,14 @@ class RoundedEditor extends CustomEditor {
 		return this.bottomBorder;
 	}
 
-	render(width: number): string[] {
-		if (width < 4) return super.render(width);
+	protected renderInner(width: number): string[] {
+		return super.render(width);
+	}
 
-		const inner = super.render(width - 2);
+	render(width: number): string[] {
+		if (width < 4) return this.renderInner(width);
+
+		const inner = this.renderInner(width - 2);
 		if (inner.length === 0) return inner;
 
 		const wall = this.borderColor("│");
