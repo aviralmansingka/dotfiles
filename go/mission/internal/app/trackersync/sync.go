@@ -206,14 +206,14 @@ func (s *Sync) push(ctx context.Context, handle string) error {
 		case conflicting:
 			publish = r.State.Status.Finished()
 			if !publish {
-				if err := s.mark(ctx, specs, ticket, r.Mission, next); err != nil {
+				if err := (desk{specs}).mark(ctx, ticket, r.Mission, next); err != nil {
 					return err
 				}
 			}
 		}
 	}
 	if publish {
-		t, err := s.publish(ctx, specs, handle, r.Mission, ticket)
+		t, err := (desk{specs}).publish(ctx, handle, r.Mission, ticket)
 		if err != nil {
 			return err
 		}
@@ -485,23 +485,23 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 	verdict := judge(ticket, r.Mission, next, hasDefine(q))
 	switch {
 	case finishedNow:
-		if err := s.settled(ctx, specs, &ticket, "the mission ended"); err != nil {
+		if err := (desk{specs}).settled(ctx, &ticket, "the mission ended"); err != nil {
 			return err
 		}
 		ticket.BlockHash, ticket.SpecHash = theirs, ours
 	case verdict == conflicting:
-		if err := s.mark(ctx, specs, &ticket, r.Mission, next); err != nil {
+		if err := (desk{specs}).mark(ctx, &ticket, r.Mission, next); err != nil {
 			return err
 		}
 		next = r.Mission
 	case verdict == takeMission:
 		if !readonly && !hasDefine(q) {
-			if ticket, err = s.publish(ctx, specs, handle, r.Mission, &ticket); err != nil {
+			if ticket, err = (desk{specs}).publish(ctx, handle, r.Mission, &ticket); err != nil {
 				return err
 			}
 		}
 	case verdict == inStep:
-		if err := s.settled(ctx, specs, &ticket, "both versions are the same now"); err != nil {
+		if err := (desk{specs}).settled(ctx, &ticket, "both versions are the same now"); err != nil {
 			return err
 		}
 		ticket.BlockHash, ticket.SpecHash = theirs, ours
@@ -511,12 +511,12 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 			return err
 		}
 		if err == nil {
-			if err := s.settled(ctx, specs, &ticket, "the mission now runs the tracker's version"); err != nil {
+			if err := (desk{specs}).settled(ctx, &ticket, "the mission now runs the tracker's version"); err != nil {
 				return err
 			}
 			ticket.BlockHash, ticket.SpecHash = theirs, theirs
 			if renamed {
-				if ticket, err = s.publish(ctx, specs, handle, next, &ticket); err != nil {
+				if ticket, err = (desk{specs}).publish(ctx, handle, next, &ticket); err != nil {
 					return err
 				}
 			}

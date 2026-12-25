@@ -61,16 +61,18 @@ func parseTime(s string) time.Time {
 	return t
 }
 
-func (s *Sync) publish(ctx context.Context, specs missions.Specs, handle string, m mission.Mission, t *mission.Ticket) (mission.Ticket, error) {
-	out, err := specs.Publish(ctx, missions.Spec{Handle: handle, Mission: m}, t)
+type desk struct{ missions.Specs }
+
+func (d desk) publish(ctx context.Context, handle string, m mission.Mission, t *mission.Ticket) (mission.Ticket, error) {
+	out, err := d.Publish(ctx, missions.Spec{Handle: handle, Mission: m}, t)
 	if err != nil {
 		return out, err
 	}
-	if _, quiet := specs.(readOnly); quiet {
+	if _, quiet := d.Specs.(readOnly); quiet {
 		return out, nil
 	}
 	out.SpecHash = specmd.Hash(m)
-	snap, err := specs.Fetch(ctx, out, time.Time{})
+	snap, err := d.Fetch(ctx, out, time.Time{})
 	if err != nil {
 		return out, err
 	}
@@ -80,28 +82,28 @@ func (s *Sync) publish(ctx context.Context, specs missions.Specs, handle string,
 	if t != nil {
 		out.Conflict = t.Conflict
 	}
-	return out, s.settled(ctx, specs, &out, "the ticket now shows the mission's version")
+	return out, d.settled(ctx, &out, "the ticket now shows the mission's version")
 }
 
-func (s *Sync) mark(ctx context.Context, specs missions.Specs, t *mission.Ticket, ours, theirs mission.Mission) error {
+func (d desk) mark(ctx context.Context, t *mission.Ticket, ours, theirs mission.Mission) error {
 	mine, other := specmd.Hash(ours), specmd.Hash(theirs)
 	if t.Conflict != nil && t.Conflict.Mission == mine && t.Conflict.Tracker == other {
 		return nil
 	}
 	c := &mission.SpecConflict{Mission: mine, Tracker: other, At: mission.Now(), Changes: specmd.Diff(ours, theirs)}
-	if err := specs.Project(ctx, *t, missions.View{Notes: []missions.Note{{Key: conflictKey, Body: conflictNote(*c)}}}); err != nil {
+	if err := d.Project(ctx, *t, missions.View{Notes: []missions.Note{{Key: conflictKey, Body: conflictNote(*c)}}}); err != nil {
 		return err
 	}
 	t.Conflict = c
 	return nil
 }
 
-func (s *Sync) settled(ctx context.Context, specs missions.Specs, t *mission.Ticket, how string) error {
+func (d desk) settled(ctx context.Context, t *mission.Ticket, how string) error {
 	if t.Conflict == nil {
 		return nil
 	}
 	body := "**Spec conflict settled**: " + how + ".\n\n" + versions(*t.Conflict)
-	if err := specs.Project(ctx, *t, missions.View{Notes: []missions.Note{{Key: conflictKey, Body: body}}}); err != nil {
+	if err := d.Project(ctx, *t, missions.View{Notes: []missions.Note{{Key: conflictKey, Body: body}}}); err != nil {
 		return err
 	}
 	t.Conflict = nil
@@ -174,16 +176,16 @@ func (s *Sync) Keep(ctx context.Context, handle, side string) error {
 		if err := s.Commands.Redefine(handle, next, r.State.Revision); err != nil {
 			return err
 		}
-		if err := s.settled(ctx, specs, &ticket, "the mission now runs the tracker's version"); err != nil {
+		if err := (desk{specs}).settled(ctx, &ticket, "the mission now runs the tracker's version"); err != nil {
 			return err
 		}
 		ticket.BlockHash, ticket.SpecHash = seen.Tracker, seen.Tracker
 		if renamed {
-			if ticket, err = s.publish(ctx, specs, handle, next, &ticket); err != nil {
+			if ticket, err = (desk{specs}).publish(ctx, handle, next, &ticket); err != nil {
 				return err
 			}
 		}
-	} else if ticket, err = s.publish(ctx, specs, handle, r.Mission, &ticket); err != nil {
+	} else if ticket, err = (desk{specs}).publish(ctx, handle, r.Mission, &ticket); err != nil {
 		return err
 	} else if _, quiet := specs.(readOnly); quiet {
 		ticket.BlockHash, ticket.SpecHash, ticket.Conflict = seen.Tracker, seen.Mission, nil

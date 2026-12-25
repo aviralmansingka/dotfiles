@@ -11,19 +11,14 @@ import (
 	"mission.local/prototype/internal/ports/missions"
 )
 
-type Queue interface {
-	missions.Outbox
-	missions.Repos
-}
-
-func Trackers(ctx context.Context, w io.Writer, q Queue, now time.Time) []Check {
+func Trackers(ctx context.Context, w io.Writer, outbox missions.Outbox, registry missions.Repos, now time.Time) []Check {
 	d := &probe{w: w}
-	repos, err := q.MissionRepos(ctx)
+	repos, err := registry.MissionRepos(ctx)
 	if err != nil {
 		d.report("trackers", err, "")
 		return d.checks
 	}
-	lags, err := trackersync.Behind(ctx, q, q, now)
+	lags, err := trackersync.Behind(ctx, outbox, registry, now)
 	if err != nil {
 		d.report("trackers", err, "")
 		return d.checks
