@@ -4,13 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"strings"
+
+	"mission.local/prototype/internal/ports/missions"
 )
 
 func token(ctx context.Context) (string, error) {
@@ -19,7 +20,7 @@ func token(ctx context.Context) (string, error) {
 	}
 	out, err := exec.CommandContext(ctx, "gh", "auth", "token").Output()
 	if err != nil || len(bytes.TrimSpace(out)) == 0 {
-		return "", errors.New("github: set GITHUB_TOKEN or sign in with gh")
+		return "", fmt.Errorf("github: set GITHUB_TOKEN or sign in with gh: %w", missions.ErrNoLogin)
 	}
 	return strings.TrimSpace(string(out)), nil
 }
