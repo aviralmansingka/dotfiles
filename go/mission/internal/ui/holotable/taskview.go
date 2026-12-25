@@ -21,12 +21,6 @@ func WithoutTasks(reason string) Option {
 	return func(m *Model) { m.tasksSrc, m.tasksNone = nil, reason }
 }
 
-// stubbed is what a task action says in the prototype.
-const stubbed = "prototype: no actions yet"
-
-// elsewhereHint is board's hint on a claim the viewer holds, but not here.
-const elsewhereHint = "Yours, but not from this holotable: it's held until the lease ends."
-
 // chip is one removable filter: a token's key and value.
 type chip struct{ key, val string }
 
@@ -478,49 +472,4 @@ func (m *Model) linkTask() (Task, bool) {
 		return m.taskRows[m.mainCur], true
 	}
 	return Task{}, false
-}
-
-// taskAction flashes the stub for an action board would offer on the open
-// task; others are not offered.
-func (m *Model) taskAction(act action) {
-	if m.view.kind != entryTasks || !m.threadOpen || !m.detail.loaded {
-		return
-	}
-	for _, a := range m.offered(m.detail.task) {
-		if a.act == act {
-			m.flash = stubbed
-			return
-		}
-	}
-	m.flash = binding(act).Help().Desc + " is not offered for this task"
-}
-
-// offer is one action on the task card.
-type offer struct {
-	act     action
-	primary bool
-	danger  bool
-}
-
-// offered lists board's actions for t, primaries first, then the menu.
-func (m *Model) offered(t Task) []offer {
-	mv := movesFor(t, m.actor, m.at)
-	var out []offer
-	add := func(on bool, a action, primary, danger bool) {
-		if on {
-			out = append(out, offer{a, primary, danger})
-		}
-	}
-	add(mv.claim, actClaim, true, false)
-	add(mv.held, actComplete, true, false)
-	add(mv.held, actRelease, false, false)
-	add(mv.unblock, actUnblock, true, false)
-	add(mv.reopen, actReopen, true, false)
-	add(mv.held, actRenew, false, false)
-	add(mv.held, actFail, false, false)
-	add(mv.held || mv.hold, actBlock, false, false)
-	add(mv.assign, actAssign, false, false)
-	add(mv.pool, actPool, false, false)
-	add(mv.cancel, actCancel, false, true)
-	return out
 }

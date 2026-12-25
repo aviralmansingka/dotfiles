@@ -359,7 +359,7 @@ func bgSeqFg(c color.Color) string {
 	return s[:strings.LastIndex(s, "x")]
 }
 
-func TestTaskDetailAndStubbedActions(t *testing.T) {
+func TestTaskDetailAndItsKeys(t *testing.T) {
 	m, _, _ := tasksAt(t, 160, 45)
 	press(m, "9")
 	selectTask(t, m, "dotfiles/holotable-comms/S03")
@@ -370,7 +370,7 @@ func TestTaskDetailAndStubbedActions(t *testing.T) {
 	pane := threadColumn(m)
 	for _, want := range []string{"task", "q close", "S03 Composer: post and reply from the TUI",
 		"○ ready", "·  T02  trooper-holotable-2's lease ran", "owner   AVI  aviral", "needs  S01 completed",
-		" c claim ", "b  block for a person…", "a  assign…", "X  cancel the task…", stubbed, "history ─"} {
+		"X  cancel the mission…", "history ─"} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("detail lacks %q:\n%s", want, strings.Join(plain(m), "\n"))
 		}
@@ -379,17 +379,17 @@ func TestTaskDetailAndStubbedActions(t *testing.T) {
 	if strings.Contains(pane, "reply to thread") || strings.Contains(pane, "Reply…") {
 		t.Fatalf("the card has a composer:\n%s", pane)
 	}
-	for _, not := range []string{"unblock", "reopen", "release"} {
+	for _, not := range []string{"unblock", "reopen", "release", "assign", "pool", "prototype"} {
 		if strings.Contains(pane, not) {
 			t.Fatalf("detail offers %q for a ready task:\n%s", not, pane)
 		}
 	}
 	press(m, "c")
-	if !strings.Contains(statusRow(m), stubbed) {
+	if !strings.Contains(statusRow(m), "may not claim; only the captain or trooper may") {
 		t.Fatalf("c: status %q", statusRow(m))
 	}
 	press(m, "u")
-	if !strings.Contains(statusRow(m), "unblock is not offered for this task") {
+	if !strings.Contains(statusRow(m), "u does nothing here: S03 is ready") {
 		t.Fatalf("u: status %q", statusRow(m))
 	}
 
@@ -398,20 +398,20 @@ func TestTaskDetailAndStubbedActions(t *testing.T) {
 	selectTask(t, m, "dotfiles/bus-store/S02")
 	press(m, "enter")
 	pane = threadColumn(m)
-	for _, want := range []string{"◫ blocked", "held   [review] Judge approved", " u unblock ", "a  assign…", "X  cancel the task…"} {
+	for _, want := range []string{"◫ blocked", "held   [review] Judge approved", " u accept C01… ", "R  send C01 back…", "X  cancel the mission…"} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("blocked detail lacks %q:\n%s", want, pane)
 		}
 	}
 	press(m, "u")
-	if !strings.Contains(statusRow(m), stubbed) {
+	if !strings.Contains(statusRow(m), "demo steps take no mission commands") {
 		t.Fatalf("u on blocked: %q", statusRow(m))
 	}
 	press(m, "q")
 	selectTask(t, m, "dotfiles/ledger-to-bus/S02")
 	press(m, "enter")
 	pane = threadColumn(m)
-	for _, want := range []string{"✗ failed", "reason A rerun double-posts", " R reopen ", "X  cancel the task…"} {
+	for _, want := range []string{"✗ failed", "reason A rerun double-posts", " R reopen the mission… "} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("failed detail lacks %q:\n%s", want, pane)
 		}
@@ -420,12 +420,12 @@ func TestTaskDetailAndStubbedActions(t *testing.T) {
 	selectTask(t, m, "dotfiles/bus-store/S01")
 	press(m, "enter")
 	pane = threadColumn(m)
-	if !strings.Contains(pane, "result Port frozen") || strings.Contains(pane, stubbed) || !strings.Contains(pane, "o open thread in #bus-store") {
+	if !strings.Contains(pane, "result Port frozen") || !strings.Contains(pane, "o open thread in #bus-store") {
 		t.Fatalf("completed detail:\n%s", pane)
 	}
 	press(m, "c")
-	if strings.Contains(statusRow(m), stubbed) {
-		t.Fatal("an action not offered flashed the stub")
+	if !strings.Contains(statusRow(m), "c does nothing here: S01 is completed") {
+		t.Fatalf("c on a completed step: %q", statusRow(m))
 	}
 	// The claimed task: holder and lease on the head line.
 	press(m, "q")

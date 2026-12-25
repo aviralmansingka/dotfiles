@@ -196,11 +196,15 @@ and later runs resume it even after pi was killed.
 
 `codex` cannot take a chosen id. It starts with `codex PROMPT` or
 `codex exec PROMPT` and writes `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`,
-whose first line is a `session_meta` record with the id and cwd. When the process
-exits, the CLI records the newest rollout written in the run's cwd since launch as
-the run's `session_id` and `session_file`; later runs resume it with
-`codex [exec] resume ID MESSAGE`. A codex run that is killed before it exits
-records no session, and the next run starts fresh. `CODEX_HOME` is not followed.
+whose first line is a `session_meta` record with the id and cwd. While the process
+runs, the CLI looks every second for the newest rollout written in the run's cwd since
+launch, skipping those Codex spawned for a reviewer or subagent, and records it as the
+run's `session_id` and `session_file`; later runs resume it with
+`codex [exec] resume ID MESSAGE`, even after the run was killed. `CODEX_HOME` is not
+followed. Every Codex run sends approval requests to its automatic reviewer
+(`codex --approve-for-me PROMPT`), and a command it approves runs outside the sandbox. Interactive
+Codex asks to trust a repository it has not seen, so trust it once before a trooper
+floats there.
 
 `agy` (Antigravity CLI) is not a harness yet: its documented headless mode is
 `agy -p`, but its session ids, resume flags and transcript location are not
@@ -749,8 +753,13 @@ Missions, decisions and agents:
   context and the history. `A` shows answered ones.
 - **Checkpoints:** on a checkpoint post, `A` approves it and `V` sends its step back, each
   with a note.
-- **Tasks** (`g t`) lists every mission step from the ledger, by state. Its action keys are
-  placeholders and change nothing yet (#879).
+- **Tasks** (`g t`) lists every mission step from the ledger, by state. `enter` opens a
+  step's card, which lists the keys that work on it now. As yourself: `u` accepts a
+  checkpoint or resumes a stopped crew, `R` retries the step or reopens the mission, and `X`
+  cancels the whole mission. As a captain or trooper (`ctrl+a`): `c` claims, `r` releases,
+  `n` renews the lease, `b` blocks the step for a person and `u` unblocks it. Each runs the
+  matching `mission` command, asks for a note where the command takes one, and shows the
+  result or error in the status bar.
 - **Clones** (`g l`) shows each agent session as a lane, with its turns, tokens and cost.
   `[` and `]` step through turns, `h`/`l` pan, `-`/`+` zoom, `0` refits, and `w` cycles
   today, 7 days and all. Turns appear within a minute (see Usage and cost).

@@ -33,3 +33,19 @@ func TestDiscoverSessionToleratesACoarseFileClock(t *testing.T) {
 		t.Fatalf("a rollout stamped just before launch by a coarse clock was missed: %q %q", id, got)
 	}
 }
+
+func TestDiscoverSessionSkipsTheReviewerCodexSpawns(t *testing.T) {
+	cwd, dir, launched := t.TempDir(), t.TempDir(), time.Now()
+	h := Harness{Transcript: filepath.Join(dir, "rollout-*-{session}.jsonl")}
+	for name, meta := range map[string]string{
+		"rollout-1-main.jsonl":     `{"session_id":"main","id":"main","source":"exec","thread_source":"user","cwd":"` + cwd + `"}`,
+		"rollout-2-reviewer.jsonl": `{"session_id":"main","id":"reviewer","parent_thread_id":"main","source":{"subagent":{"other":"guardian"}},"thread_source":"guardian_review","cwd":"` + cwd + `"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(`{"type":"session_meta","payload":`+meta+"}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if id, _ := h.DiscoverSession(cwd, launched); id != "main" {
+		t.Fatalf("the reviewer's rollout was taken for the trooper's: %q", id)
+	}
+}

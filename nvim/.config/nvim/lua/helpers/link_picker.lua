@@ -74,12 +74,27 @@ local function fetch_drive_files(token, cb)
 end
 
 local function fetch_drive(cb)
-  local cred = drive_credentials()
-  if not cred then
-    return cb(nil, "No Google credentials found")
-  end
   if drive_token and drive_token.expires > os.time() + 30 then
     return fetch_drive_files(drive_token.value, cb)
+  end
+  local cred = drive_credentials()
+  if not cred then
+    if vim.fn.executable("google-workspace-exec") == 0 then
+      return cb(nil, "No Google credentials found")
+    end
+    return run_json({
+      "google-workspace-exec",
+      "--",
+      "sh",
+      "-c",
+      'cat "$WORKSPACE_MCP_CREDENTIALS_DIR/$USER_GOOGLE_EMAIL.json"',
+    }, function(data, err)
+      if not data or not data.token then
+        return cb(nil, err or "Google sign-in failed")
+      end
+      drive_token = { value = data.token, expires = os.time() + 3000 }
+      fetch_drive_files(drive_token.value, cb)
+    end)
   end
 
   run_json({

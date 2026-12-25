@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"mission.local/prototype/internal/domain/mission"
 )
 
 // TaskState is a step's state on board's task model.
@@ -63,6 +65,10 @@ type Task struct {
 	CreatedAt time.Time
 	// Thread is the step's thread root on the bus, 0 when it has none.
 	Thread int64
+
+	Run        string
+	Checkpoint string
+	Allows     []mission.Action
 }
 
 // TaskEvent is one task.* event, as board's live feed carries them.
@@ -318,31 +324,4 @@ func eventLine(e TaskEvent, short, name func(string) string) string {
 		return "canceled" + by + more(noteLine(e.Note))
 	}
 	return e.Type + by
-}
-
-// taskMoves is board's moves(): what the viewer may do with a task. The
-// prototype holds no claims, so held never holds.
-type taskMoves struct {
-	claim, held, hold, unblock, reopen, assign, pool, cancel bool
-	// elsewhere is board's: the viewer holds the claim, but not from here,
-	// so it stays held until the lease ends.
-	elsewhere bool
-}
-
-func movesFor(t Task, viewer string, now time.Time) taskMoves {
-	cur := stateNow(t, now)
-	finished := cur == TaskCompleted || cur == TaskFailed || cur == TaskCanceled
-	// The owner changes it: the principal itself, or the actor it made the
-	// task as.
-	owns := viewer == t.Owner || viewer == t.By
-	return taskMoves{
-		elsewhere: cur == TaskClaimed && t.Claim != nil && t.Claim.Actor == viewer,
-		claim:     cur == TaskReady && (t.For == "" || t.For == viewer),
-		hold:      owns && (cur == TaskWaiting || cur == TaskReady),
-		unblock:   owns && cur == TaskBlocked,
-		reopen:    owns && cur == TaskFailed,
-		assign:    owns && !finished,
-		pool:      owns && !finished && t.For != "",
-		cancel:    owns && cur != TaskCompleted && cur != TaskCanceled,
-	}
 }
