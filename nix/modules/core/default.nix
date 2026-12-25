@@ -22,6 +22,10 @@ let
 
   baoExec = import ../../lib/bao-exec.nix { inherit lib pkgs; };
   bao-exec = baoExec.package;
+  google-workspace-exec = pkgs.callPackage ../../packages/google-workspace-exec {
+    inherit bao-exec;
+    baoAddr = baoExec.addr;
+  };
 
   playwright-mcp = pkgs.callPackage ../../pkgs/playwright-mcp.nix { };
 
@@ -56,6 +60,7 @@ in
         tb-vim
         tasktrace
         bao-exec
+        google-workspace-exec
         playwright-mcp
       ]
       ++ lib.optional (rataflow-view != null) rataflow-view

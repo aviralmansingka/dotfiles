@@ -429,11 +429,21 @@ in
     }) hosts
   )
   // {
+    "openbao/policies/host-homelab-google.hcl".text = ''
+      path "secret/data/google-workspace" {
+        capabilities = ["read"]
+      }
+
+      path "secret/metadata/google-workspace" {
+        capabilities = ["read"]
+      }
+    '';
     "openbao/policies/fleet-host.hcl".text = fleetHostPolicy;
   };
 
   home.sessionVariables = {
     BAO_ADDR = localUrl;
+    OPENBAO_TAILNET_NAME_HOMELAB_GOOGLE = "homelab";
     OPENBAO_TAILNET_NAME_MACBOOK = "avirals-macbook-pro";
   };
 
