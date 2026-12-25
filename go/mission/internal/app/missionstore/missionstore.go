@@ -367,10 +367,13 @@ func (u uploads) put(r mission.Record, known []mission.Evidence, timeout func() 
 			continue
 		}
 		seen[e.Hash] = true
-		p, err := u.files.Path(r.Mission.Repo, r.Mission.Slug, e.Path)
-		if err != nil {
-			u.fail(err)
-			continue
+		p := e.Path
+		if !filepath.IsAbs(p) {
+			var err error
+			if p, err = u.files.Path(r.Mission.Repo, r.Mission.Slug, e.Path); err != nil {
+				u.fail(err)
+				continue
+			}
 		}
 		data, err := os.ReadFile(p)
 		if err != nil || mission.Digest(data) != e.Hash {
