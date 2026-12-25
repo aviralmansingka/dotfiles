@@ -113,3 +113,38 @@ func (s *Homes) ClosePane(session, block string) error {
 	}
 	return nil
 }
+
+func (s *Homes) adopt(session, anchor string, floats []string) {
+	for _, block := range floats {
+		if _, e := s.Rex.Call("session.move_block", map[string]any{"session_id": session, "block_id": block, "anchor_block_id": anchor, "direction": "horizontal", "side": "after"}); e != nil {
+			continue
+		}
+		v, e := s.Rex.Call("session.float_block", map[string]any{"session_id": session, "block_id": block, "bounds": map[string]any{"x": floatBase, "y": floatBase, "w": floatSize, "h": floatSize}})
+		if e == nil {
+			_, _ = s.Rex.Call("session.set_layer_state", map[string]any{"session_id": session, "layer_id": text(v["layer_id"]), "state": "minimized"})
+		}
+	}
+}
+
+func floatsLeftIn(view map[string]any, label string) []string {
+	var out []string
+	windows, _ := view["windows"].([]any)
+	for _, w := range windows {
+		wm, _ := w.(map[string]any)
+		if text(wm["label"]) != label {
+			continue
+		}
+		layers, _ := wm["layers"].([]any)
+		for _, l := range layers {
+			lm, _ := l.(map[string]any)
+			blocks, _ := lm["blocks"].([]any)
+			for _, b := range blocks {
+				bm, _ := b.(map[string]any)
+				if id := text(bm["block_id"]); id != "" && text(lm["kind"]) == "floating" {
+					out = append(out, id)
+				}
+			}
+		}
+	}
+	return out
+}

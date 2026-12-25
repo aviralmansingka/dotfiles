@@ -108,6 +108,9 @@ func TestASilentCaptainIsRevivedOnceWithItsSession(t *testing.T) {
 	if after.State.Sortie != 1 || after.State.Sorties[0].Session != before.State.Sorties[0].Session {
 		t.Fatalf("sorties = %+v", after.State.Sorties)
 	}
+	if f := d.rex.floats; len(d.rex.windows["dotfiles"]) != 1 || len(f) != 1 || f[0].block != d.trooperAt.Block || f[0].state != "minimized" || f[0].window != after.State.Sorties[0].Seat.Window {
+		t.Fatalf("the trooper does not float minimized over the captain's one tab: %+v %q", f, d.rex.windows["dotfiles"])
+	}
 	was, is := before.State.Attempts[0], after.State.Attempts[0]
 	if len(after.State.Attempts) != 1 || is.ID != was.ID || is.Status != was.Status || is.PID != was.PID || is.Seat.Block != was.Seat.Block || len(d.rex.args("session.new_layer")) != 0 {
 		t.Fatalf("the trooper changed: %+v", is)
