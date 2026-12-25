@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -56,6 +57,7 @@ type Change struct {
 type Step struct {
 	ID         string
 	Title      string
+	Needs      []string
 	Status     string
 	Harness    string
 	Model      string
@@ -227,14 +229,31 @@ func CardOf(r mission.Record) Card {
 	if n := len(r.State.Sorties); n > 0 {
 		c.Captain = r.State.Sorties[n-1].Captain
 	}
-	for _, st := range r.Mission.Steps {
-		c.Steps = append(c.Steps, stepOf(r, st))
+	for i, st := range r.Mission.Steps {
+		s := stepOf(r, st)
+		if r.Mission.Branching() {
+			s.Needs = r.Mission.StepNeeds(i)
+		}
+		c.Steps = append(c.Steps, s)
 	}
+	c.Steps = needsFirst(c.Steps)
 	for _, cp := range r.Mission.Checkpoints {
 		c.Gates = append(c.Gates, Gate{ID: cp.ID, After: cp.After, Question: cp.Question,
 			Status: string(cmp.Or(r.State.Checkpoints[cp.ID].Status, mission.CheckpointNotReached))})
 	}
 	return c
+}
+
+func needsFirst(steps []Step) []Step {
+	rest, out, placed := slices.Clone(steps), make([]Step, 0, len(steps)), map[string]bool{}
+	for len(rest) > 0 {
+		i := max(0, slices.IndexFunc(rest, func(s Step) bool {
+			return !slices.ContainsFunc(s.Needs, func(n string) bool { return !placed[n] })
+		}))
+		placed[rest[i].ID] = true
+		out, rest = append(out, rest[i]), slices.Delete(rest, i, i+1)
+	}
+	return out
 }
 
 func ticketName(t mission.Ticket) string {

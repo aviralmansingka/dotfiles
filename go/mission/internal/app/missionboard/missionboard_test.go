@@ -2,6 +2,8 @@ package missionboard
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -217,5 +219,24 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestStepsShowNeedsAndComeAfterThem(t *testing.T) {
+	m := mission.Mission{Steps: []mission.Step{{ID: "S01", Needs: mission.Needs{"S03"}}, {ID: "S02", Needs: mission.Needs{}}, {ID: "S03", Needs: mission.Needs{"S02"}}}}
+	var got []string
+	for _, s := range CardOf(mission.Record{Mission: m}).Steps {
+		got = append(got, s.ID+":"+strings.Join(s.Needs, ","))
+	}
+	if want := []string{"S02:", "S03:S02", "S01:S03"}; !slices.Equal(got, want) {
+		t.Fatalf("steps %q, want %q", got, want)
+	}
+	for i := range m.Steps {
+		m.Steps[i].Needs = nil
+	}
+	for _, s := range CardOf(mission.Record{Mission: m}).Steps {
+		if s.Needs != nil {
+			t.Fatalf("%s of a straight mission shows needs %q", s.ID, s.Needs)
+		}
 	}
 }

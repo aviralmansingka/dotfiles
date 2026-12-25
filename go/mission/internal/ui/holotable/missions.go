@@ -50,6 +50,7 @@ type MissionChange struct {
 type MissionStep struct {
 	ID         string
 	Title      string
+	Needs      []string
 	Status     string
 	Harness    string
 	Model      string

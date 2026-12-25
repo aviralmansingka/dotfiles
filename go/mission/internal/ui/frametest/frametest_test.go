@@ -14,6 +14,7 @@ func TestBorderBreaks(t *testing.T) {
 			"│      │\n" +
 			"╰──────╯\n",
 		"a quote bar in the text":            "╭──────────╮\n│ run it   │\n│ │ go vet │\n│          │\n╰──────────╯\n",
+		"a graph joined by step marks":       "✓\n├─╮\n│ ◉\n◌ │\n├─╯\n◌\n",
 		"a divider that ends above a footer": "╭─ Pick ────╮\n│ one │ two │\n│ esc close │\n╰───────────╯\n",
 	} {
 		if b := BorderBreaks(screen); len(b) != 0 {
