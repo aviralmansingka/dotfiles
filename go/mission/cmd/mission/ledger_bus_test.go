@@ -192,9 +192,14 @@ func (f *ledgerCLI) setenv(key, value string) {
 
 func (f *ledgerCLI) call(actor string, argv ...string) (ledgerEnvelope, int) {
 	f.t.Helper()
+	return f.exec(append([]string{"--as", actor}, argv...)...)
+}
+
+func (f *ledgerCLI) exec(argv ...string) (ledgerEnvelope, int) {
+	f.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	args := append([]string{"--as", actor, "--json"}, argv...)
+	args := append([]string{"--json"}, argv...)
 	cmd := exec.CommandContext(ctx, filepath.Join(f.bin, "mission"), args...)
 	cmd.Dir, cmd.Env = f.root, f.env
 	var stderr bytes.Buffer
