@@ -73,17 +73,30 @@ func openSQLite(ctx context.Context, path string) (*sqlitebus.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return sqlitebus.Open(ctx, path, blobstore.Dir(abs+".files"))
-}
-
-func openPostgres(ctx context.Context, dsn string) (*pgbus.Store, error) {
-	r2, err := blobstore.R2FromEnv()
+	bucket, err := r2Bucket()
 	if err != nil {
 		return nil, err
 	}
-	var bucket blob.Bucket
-	if r2 != nil {
-		bucket = r2
+	s, err := sqlitebus.Open(ctx, path, blobstore.Dir(abs+".files"))
+	if err != nil {
+		return nil, err
+	}
+	s.UseBucket(bucket)
+	return s, nil
+}
+
+func r2Bucket() (blob.Bucket, error) {
+	r2, err := blobstore.R2FromEnv()
+	if r2 == nil {
+		return nil, err
+	}
+	return r2, nil
+}
+
+func openPostgres(ctx context.Context, dsn string) (*pgbus.Store, error) {
+	bucket, err := r2Bucket()
+	if err != nil {
+		return nil, err
 	}
 	return pgbus.Open(ctx, dsn, blobstore.Dir(blobstore.CacheDir()), bucket)
 }

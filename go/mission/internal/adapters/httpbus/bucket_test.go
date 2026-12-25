@@ -12,6 +12,7 @@ import (
 
 	"mission.local/prototype/internal/adapters/blobstore"
 	"mission.local/prototype/internal/adapters/pgbus"
+	"mission.local/prototype/internal/adapters/sqlitebus"
 	"mission.local/prototype/internal/ports/blob"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/bus/bustest"
@@ -32,6 +33,21 @@ func bucketBus(t *testing.T) (*pgbus.Store, string) {
 func TestPortConformanceOverPostgresWithABucket(t *testing.T) {
 	bustest.Run(t, func(t *testing.T) (bus.Store, func(*testing.T) bus.Store) {
 		s, _ := bucketBus(t)
+		base := serve(t, s, nil)
+		return client(t, base, "admin-token"), func(t *testing.T) bus.Store { return client(t, base, "admin-token") }
+	})
+}
+
+func TestPortConformanceOverSQLiteWithABucket(t *testing.T) {
+	bustest.Run(t, func(t *testing.T) (bus.Store, func(*testing.T) bus.Store) {
+		bucket := blobstore.ScratchBucket(t)
+		path := filepath.Join(t.TempDir(), "bus.db")
+		s, err := sqlitebus.Open(context.Background(), path, blobstore.Dir(path+".files"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { s.Close() })
+		s.UseBucket(bucket)
 		base := serve(t, s, nil)
 		return client(t, base, "admin-token"), func(t *testing.T) bus.Store { return client(t, base, "admin-token") }
 	})

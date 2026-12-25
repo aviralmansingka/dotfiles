@@ -121,6 +121,11 @@ func (m *Mover) gather(ctx context.Context, tables []transfer.Table) ([]transfer
 		return nil, nil, err
 	}
 	var lost []Lost
+	lose := func(sha string, l Lost) {
+		if _, err := m.Bucket.Size(ctx, sha); err != nil {
+			lost = append(lost, l)
+		}
+	}
 	for _, d := range docs {
 		r, err := missions.Decode(d)
 		if err != nil {
@@ -140,7 +145,7 @@ func (m *Mover) gather(ctx context.Context, tables []transfer.Table) ([]transfer
 				}
 			}
 			if err != nil {
-				lost = append(lost, Lost{Hash: e.Hash, From: d.Handle + " " + e.Path, Why: err.Error()})
+				lose(sha, Lost{Hash: e.Hash, From: d.Handle + " " + e.Path, Why: err.Error()})
 				continue
 			}
 			found = append(found, transfer.File{SHA: sha, Path: path})
@@ -150,7 +155,7 @@ func (m *Mover) gather(ctx context.Context, tables []transfer.Table) ([]transfer
 		for _, sha := range values(tables, ref.table, ref.column) {
 			if sha != "" && !have[sha] {
 				have[sha] = true
-				lost = append(lost, Lost{Hash: "sha256:" + sha, From: ref.table, Why: "no such file beside the bus"})
+				lose(sha, Lost{Hash: "sha256:" + sha, From: ref.table, Why: "no such file beside the bus"})
 			}
 		}
 	}

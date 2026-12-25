@@ -6,6 +6,8 @@
 
   fleet.dotfiles.checkout = "/home/avirus/dotfiles";
 
+  fleet.mission.files = "r2";
+
   sops.defaultSopsFile = ../../secrets/homelab.yaml;
 
   services.rex = {

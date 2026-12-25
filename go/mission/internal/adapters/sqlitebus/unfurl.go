@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"mission.local/prototype/internal/ports/blob"
@@ -84,13 +85,44 @@ func (s *Store) HiddenUnfurls(ctx context.Context, ids []int64) (map[int64]bool,
 
 func (s *Store) SaveBlob(ctx context.Context, data []byte) (string, error) {
 	sha := blob.Sum(data)
-	return sha, s.blobs.Put(ctx, sha, data)
+	return sha, s.Put(ctx, sha, data)
 }
 
-func (s *Store) BlobPath(sha string) string { return s.blobs.File(sha) }
+func (s *Store) BlobPath(sha string) string {
+	if s.bucket == nil {
+		return s.blobs.File(sha)
+	}
+	p, _ := s.Path(context.Background(), sha)
+	return p
+}
 
 func (s *Store) Put(ctx context.Context, sha string, data []byte) error {
+	if s.bucket != nil {
+		return s.bucket.Put(ctx, sha, data)
+	}
 	return s.blobs.Put(ctx, sha, data)
 }
 
-func (s *Store) Path(ctx context.Context, sha string) (string, error) { return s.blobs.Path(ctx, sha) }
+func (s *Store) Path(ctx context.Context, sha string) (string, error) {
+	path, err := s.blobs.Path(ctx, sha)
+	if s.bucket == nil || !errors.Is(err, bus.ErrNotFound) {
+		return path, err
+	}
+	data, err := s.bucket.Get(ctx, sha)
+	if err != nil {
+		return "", err
+	}
+	if err := s.blobs.Put(ctx, sha, data); err != nil {
+		return "", err
+	}
+	return s.blobs.Path(ctx, sha)
+}
+
+func (s *Store) Stored() bool { return s.bucket != nil }
+
+func (s *Store) PresignBlob(method, sha string) (string, http.Header, error) {
+	if s.bucket == nil {
+		return "", nil, nil
+	}
+	return s.bucket.Presign(method, sha, blob.PresignTTL)
+}

@@ -46,3 +46,28 @@ func Check(sha string, data []byte) error {
 	}
 	return nil
 }
+
+func Uploaded(ctx context.Context, bucket Bucket, files []bus.Attachment) ([]bus.Attachment, error) {
+	if bucket == nil {
+		return nil, fmt.Errorf("%w: no bucket is configured", bus.ErrInvalid)
+	}
+	if len(files) > bus.MaxAttachments {
+		return nil, fmt.Errorf("%w: %d attachments; a message carries at most %d", bus.ErrInvalid, len(files), bus.MaxAttachments)
+	}
+	stored := make([]bus.Attachment, 0, len(files))
+	for _, f := range files {
+		named, err := bus.PrepareAttachments([]bus.AttachmentInput{{Name: f.Name, ContentType: f.ContentType}})
+		if err != nil {
+			return nil, err
+		}
+		size, err := bucket.Size(ctx, f.SHA256)
+		if err != nil {
+			return nil, fmt.Errorf("%w: upload %s before posting it: %v", bus.ErrInvalid, f.Name, err)
+		}
+		if size > bus.MaxAttachmentSize {
+			return nil, fmt.Errorf("%w: %s is %d bytes; the limit is %d", bus.ErrTooLarge, f.Name, size, bus.MaxAttachmentSize)
+		}
+		stored = append(stored, bus.Attachment{Name: f.Name, ContentType: named[0].ContentType, Size: size, SHA256: f.SHA256})
+	}
+	return stored, nil
+}

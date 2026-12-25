@@ -119,7 +119,7 @@ WHERE next_at IS NOT NULL AND next_at <= ? ORDER BY next_at, id`, stamp(now)))
 			if in.Mentions, err = bus.ResolveMentions(in.Channel, sch.Author, sch.Text, actors); err != nil {
 				return err
 			}
-			res, err := s.post(ctx, tx, in)
+			res, err := s.post(ctx, tx, in, nil)
 			if err != nil {
 				return fmt.Errorf("schedule s%d: %w", sch.ID, err)
 			}
