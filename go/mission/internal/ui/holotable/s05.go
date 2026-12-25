@@ -365,6 +365,16 @@ func (m *Model) yank(cmd bool) tea.Cmd {
 	return m.clip(text)
 }
 
+func (m *Model) yankRaw() tea.Cmd {
+	msg, ok := m.selectedMsg()
+	if !ok {
+		m.flash = "select a message to yank"
+		return nil
+	}
+	m.flash = fmt.Sprintf("yanked the raw text of %d", msg.ID)
+	return tea.Raw(ansi.SetSystemClipboard(msg.Text))
+}
+
 func (m *Model) clip(text string) tea.Cmd {
 	m.flash = "yanked " + text
 	return tea.Raw(ansi.SetSystemClipboard(text))
