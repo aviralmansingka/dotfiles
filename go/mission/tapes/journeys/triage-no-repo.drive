@@ -7,5 +7,5 @@ key g m
 wait /missions +all repos/
 wait /Quarterly access/
 expect /Judges vote/
-expect-not /follows this tab's repo/
+expect-not /a every repo/
 capture triage-no-repo

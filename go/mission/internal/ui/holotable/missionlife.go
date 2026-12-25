@@ -40,7 +40,7 @@ func (m *Model) missionMoves(c MissionCard) []missionMove {
 			out = append(out, mv)
 		}
 	}
-	add("start", missionMove{key: "s", hint: "start", argv: []string{"start", h}, done: h + " started"})
+	add("start", missionMove{key: "s", hint: "start", argv: []string{"start", h}, ask: "esc cancels", blank: true, done: h + " started"})
 	add("stop", missionMove{key: "S", hint: "stop", argv: []string{"stop", h}, flag: "--note", ask: "why; enter alone stops the crew", blank: true, done: h + " stopped"})
 	add("resume", missionMove{key: "u", hint: "resume", argv: []string{"resume", h}, done: h + " resumed"})
 	if open, ok := m.openMission(); ok && open.Handle == h && m.msn.step < len(c.Steps) && c.Steps[m.msn.step].Retry {
@@ -106,10 +106,14 @@ func (m *Model) lifecycleKey(k string) (tea.Cmd, bool) {
 		m.flash = errDemoMission.Error()
 	case m.msn.busy:
 		m.flash = "still running the last key"
-	case mv.flag == "":
+	case mv.ask == "":
 		return m.runMove(mv, ""), true
 	default:
-		return m.askMission(mv.hint+" "+cmp.Or(shortHandle(c.Handle), c.Handle)+" · ", mv.ask, mv.blank, func(text string) tea.Cmd { return m.runMove(mv, text) }), true
+		prompt := mv.hint + " " + cmp.Or(shortHandle(c.Handle), c.Handle) + " · "
+		if mv.flag == "" {
+			prompt = "enter " + mv.hint + "s " + strings.TrimPrefix(prompt, mv.hint+" ")
+		}
+		return m.askMission(prompt, mv.ask, mv.blank, func(text string) tea.Cmd { return m.runMove(mv, text) }), true
 	}
 	return nil, true
 }
@@ -120,6 +124,10 @@ func shortHandle(h string) string {
 }
 
 func (m *Model) runMove(mv missionMove, text string) tea.Cmd {
+	if text != "" && mv.flag == "" {
+		m.flash = mv.hint + " takes no note; nothing was run"
+		return nil
+	}
 	argv := mv.argv
 	if text != "" {
 		argv = append(slices.Clone(argv), mv.flag, text)
