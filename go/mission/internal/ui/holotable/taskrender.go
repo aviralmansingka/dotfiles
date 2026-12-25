@@ -612,44 +612,34 @@ func (m *Model) detailLines(w int) []string {
 		fact("reason", t.Reason)
 	}
 
-	// The actions board would offer: the primaries as buttons, then the
-	// menu, cancel last and red.
 	offers := m.offered(t)
 	if len(offers) > 0 {
 		blank()
 		var primary []string
 		for _, o := range offers {
 			if o.primary {
-				b := binding(o.act).Help()
-				primary = append(primary, m.tag(m.pal.bright, m.pal.pillText, true, b.Key+" "+b.Desc))
+				primary = append(primary, m.tag(m.pal.bright, m.pal.pillText, true, binding(o.act).Help().Key+" "+o.label))
 			}
 		}
-		if len(primary) > 0 {
-			add(strings.Join(primary, " "))
+		if row := strings.Join(primary, " "); lg.Width(row) <= textW {
+			if row != "" {
+				add(row)
+			}
+		} else {
+			for _, p := range primary {
+				add(p)
+			}
 		}
 		for _, o := range offers {
 			if o.primary {
 				continue
 			}
-			b := binding(o.act).Help()
 			st := m.bDim()
 			if o.danger {
 				add(m.pal.fg(m.pal.line).Render(strings.Repeat("─", min(textW, 20))))
-				st = m.pal.fg(m.pal.warn) // destructive, not an alert: orange
+				st = m.pal.fg(m.pal.warn)
 			}
-			add(m.pal.fg(m.pal.insert).Render(fmt.Sprintf("%-2s", b.Key)) + " " + st.Render(b.Desc))
-		}
-		for _, line := range wrapWords(stubbed, textW) {
-			add(m.bFaint().Italic(true).Render(line))
-		}
-	}
-
-	// Board's hint for a claim the viewer holds from elsewhere. Board says
-	// "this tab", its browser tab; here that is this holotable.
-	if movesFor(t, m.actor, at).elsewhere {
-		blank()
-		for _, line := range wrapWords(elsewhereHint, textW) {
-			add(m.bFaint().Italic(true).Render(line))
+			add(m.pal.fg(m.pal.insert).Render(fmt.Sprintf("%-2s", binding(o.act).Help().Key)) + " " + st.Render(o.label))
 		}
 	}
 
@@ -711,6 +701,18 @@ func (m *Model) taskPane(w, h int) []string {
 	if _, mainW, _ := m.settled(); mainW > 0 {
 		lines = append(lines, m.closeTitle("task", w, m.focus == PaneThread, m.cardNote()))
 	}
-	lines = append(lines, window(m.threadText, m.threadVP, w, h-len(lines), strings.Repeat(" ", w))...)
-	return pad(lines, w, h)
+	return pad(append(lines, m.taskCard(w, h-len(lines))...), w, h)
+}
+
+func (m *Model) taskCard(w, h int) []string {
+	var note []string
+	if m.acting != nil && m.covered() {
+		note = m.composerBox(w, m.filter.View(), true, "")
+	} else if m.flash != "" && m.covered() {
+		for _, line := range wrapWords(m.flash, max(1, w-3)) {
+			note = append(note, "  "+m.pal.fg(m.pal.warn).Render(line))
+		}
+	}
+	rows := max(0, h-len(note))
+	return append(pad(window(m.threadText, m.threadVP, w, rows, strings.Repeat(" ", w)), w, rows), note...)
 }

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -308,7 +309,25 @@ func cloneTask(t *Task) Task {
 		b := *t.Blocked
 		c.Blocked = &b
 	}
+	if c.State == TaskBlocked && c.Blocked.Kind == "review" {
+		c.Checkpoint = "C01"
+	}
+	c.Allows = demoAllows(c)
 	return c
+}
+
+func demoAllows(t Task) []mission.Action {
+	switch t.State {
+	case TaskReady, TaskClaimed:
+		return []mission.Action{"claim", "cancel"}
+	case TaskBlocked:
+		return []mission.Action{"accept", "retry", "cancel"}
+	case TaskFailed:
+		return []mission.Action{"reopen"}
+	case TaskWaiting:
+		return []mission.Action{"cancel"}
+	}
+	return nil
 }
 
 // List returns the tasks matching f, oldest first. A named state is matched

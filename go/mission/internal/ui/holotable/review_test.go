@@ -129,9 +129,7 @@ func TestChipsWrapAndHeadersAlign(t *testing.T) {
 	}
 }
 
-// MINOR 5: the for fact drops "via" for the acting user, and board's
-// elsewhere hint shows on a claim the viewer holds from elsewhere.
-func TestForFactAndElsewhereHint(t *testing.T) {
+func TestForFactDropsVia(t *testing.T) {
 	m, _, _ := tasksAt(t, 160, 45)
 	if row := rowOf(t, m, "S01 Mirror mission"); !strings.Contains(row, "for  CAP  captain-ledger-to-bus ") || strings.Contains(row, "via") {
 		t.Fatalf("for fact %q", row)
@@ -140,17 +138,6 @@ func TestForFactAndElsewhereHint(t *testing.T) {
 	press(m, "enter")
 	if !strings.Contains(threadColumn(m), "for     CAP  captain-ledger-to-bus") {
 		t.Fatalf("card for fact:\n%s", threadColumn(m))
-	}
-	press(m, "q")
-	selectTask(t, m, "dotfiles/bus-store/S03")
-	press(m, "enter")
-	if strings.Contains(threadColumn(m), "Yours, but not from") {
-		t.Fatal("the hint shows for a claim someone else holds")
-	}
-	m.actor = trpBS // the holder views it
-	m.Update(tea.WindowSizeMsg{Width: 160, Height: 45})
-	if !strings.Contains(strings.Join(m.threadText, "\n"), "Yours, but not from this holotable") {
-		t.Fatalf("no elsewhere hint for the holder:\n%s", threadColumn(m))
 	}
 }
 
@@ -217,16 +204,6 @@ func TestCountdownAlignsToTheSecond(t *testing.T) {
 	m.Update(taskTickMsg{})
 	if got != 750*time.Millisecond {
 		t.Fatalf("tick scheduled after %v, want 750ms", got)
-	}
-}
-
-// MINOR 9: the stub message fits the status bar at 80 columns.
-func TestStubFitsAt80(t *testing.T) {
-	m, _, _ := tasksAt(t, 100, 24)
-	selectTask(t, m, "dotfiles/ledger-to-bus/S01")
-	press(m, "enter", "a")
-	if !strings.Contains(statusRow(m), stubbed) {
-		t.Fatalf("status %q lacks %q", statusRow(m), stubbed)
 	}
 }
 

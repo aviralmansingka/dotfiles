@@ -753,8 +753,13 @@ Missions, decisions and agents:
   context and the history. `A` shows answered ones.
 - **Checkpoints:** on a checkpoint post, `A` approves it and `V` sends its step back, each
   with a note.
-- **Tasks** (`g t`) lists every mission step from the ledger, by state. Its action keys are
-  placeholders and change nothing yet (#879).
+- **Tasks** (`g t`) lists every mission step from the ledger, by state. `enter` opens a
+  step's card, which lists the keys that work on it now. As yourself: `u` accepts a
+  checkpoint or resumes a stopped crew, `R` retries the step or reopens the mission, and `X`
+  cancels the whole mission. As a captain or trooper (`ctrl+a`): `c` claims, `r` releases,
+  `n` renews the lease, `b` blocks the step for a person and `u` unblocks it. Each runs the
+  matching `mission` command, asks for a note where the command takes one, and shows the
+  result or error in the status bar.
 - **Clones** (`g l`) shows each agent session as a lane, with its turns, tokens and cost.
   `[` and `]` step through turns, `h`/`l` pan, `-`/`+` zoom, `0` refits, and `w` cycles
   today, 7 days and all. Turns appear within a minute (see Usage and cost).
