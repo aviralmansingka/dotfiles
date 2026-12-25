@@ -90,7 +90,12 @@ func TestOpenTypesTheResumeCommandInANewWindowPerHarness(t *testing.T) {
 			a := endedRun(t, s, h, hs.Name, "sess-"+hs.Name, nil)
 			v, e := s.Open(h, "S01", "", false)
 			must(t, e)
-			want := strings.Join(quoteAll(harness.Expand(hs.Resume, map[string]string{"session": "sess-" + hs.Name, "message": ""})), " ")
+			want := map[string]string{
+				"claude": "claude --resume sess-claude",
+				"pi":     "pi --session sess-pi",
+				"codex":  "codex resume --approve-for-me sess-codex",
+				"agy":    "agy --mode accept-edits --conversation sess-agy",
+			}[hs.Name]
 			line, args := windowLine(t, f)
 			opts := args["layout"].(map[string]any)["block"].(map[string]any)["options"].(map[string]any)
 			if v.Action != "window" || v.Command != want || opts["cwd"] != a.Cwd || args["window_label"] != "test-mission S01 scout" {
@@ -106,16 +111,6 @@ func TestOpenTypesTheResumeCommandInANewWindowPerHarness(t *testing.T) {
 			}
 		})
 	}
-}
-
-func quoteAll(argv []string) []string {
-	out := []string{}
-	for _, a := range argv {
-		if a != "" {
-			out = append(out, shellWord(a))
-		}
-	}
-	return out
 }
 
 func TestOpenFallsBackToTheTranscript(t *testing.T) {
