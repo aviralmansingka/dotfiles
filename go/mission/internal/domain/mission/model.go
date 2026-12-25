@@ -228,6 +228,7 @@ type State struct {
 	Attempts    []Attempt             `yaml:"attempts" json:"attempts"`
 	Decisions   []Decision            `yaml:"decisions,omitempty" json:"decisions,omitempty"`
 	Edits       []StepEdit            `yaml:"step_edits,omitempty" json:"step_edits,omitempty"`
+	PullRequest *PullRequest          `yaml:"pull_request,omitempty" json:"pull_request,omitempty"`
 }
 type StepEdit struct {
 	Step   string `yaml:"step" json:"step"`

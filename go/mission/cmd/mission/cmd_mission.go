@@ -88,6 +88,14 @@ func cmdAccept(a Args, s *app) (any, error) {
 	return s.review().Accept(a.At(1), a.At(2), a.Get("note"), actor)
 }
 
+func cmdPullRequest(a Args, s *app) (any, error) {
+	h, step, rest := stepArgs(a)
+	if h == "" || step != "" || len(rest) != 0 {
+		return nil, mission.Problem("usage", "pr needs a mission: mission pr REPO/SLUG")
+	}
+	return s.shipper().Open(h)
+}
+
 func authorize(cmd string, a Args) error {
 	profile := busProfile(a)
 	role, e := mission.RoleOf(profile)
