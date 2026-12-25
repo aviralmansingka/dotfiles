@@ -74,9 +74,17 @@ const holotableHelp = `Holotable, the chat TUI over the same bus store:
       holder and live lease countdown or other state fact, channel and age.
       / filters with channel: label: owner: for: tokens shown as chips; x
       or backspace removes the last. enter opens the task card (state,
-      owner, for, needs, held, result, reason), board's actions (stubbed in
-      this prototype), the event history, and o opens the step's thread,
+      owner, for, needs, held, result, reason), the keys that work on the
+      step now, the event history, and o opens the step's thread,
       where replies go: the tasks view and the card have no composer.
+      On an open card a captain or trooper claims (c: mission claim),
+      releases (r: mission release), renews (n: mission heartbeat) and
+      blocks a step for a person (b: mission progress needs-input). u is
+      mission accept on a checkpoint, mission resume on a stopped mission,
+      else mission progress working. R is mission retry, or mission reopen
+      once the mission failed or was canceled. X is mission cancel, which
+      ends the whole mission. The general accepts, resumes, retries,
+      reopens and cancels. Keys that take a note ask for it; esc runs nothing.
       Tasks read the missions ledger on the bus:
       waiting (an earlier step is not done), ready (claimable), claimed
       (a live claim, its lease counting down from the last heartbeat),
@@ -200,7 +208,7 @@ func cmdHolotable(a Args, parseErr error) int {
 	}
 	if !a.Has("demo") {
 		go followTrackers(ctx, statePath(a), s, 10*time.Second, func(context.Context, error) {})
-		opts = append(opts, holotable.WithCheckpoints(holotableCheckpoints{vault: statePath(a)}), holotable.WithAgents(newHolotableAgents(statePath(a))), holotableTasks(statePath(a), s))
+		opts = append(opts, holotable.WithCheckpoints(holotableCheckpoints{vault: statePath(a)}), holotable.WithTaskRunner(holotableTaskRunner{vault: statePath(a)}), holotable.WithAgents(newHolotableAgents(statePath(a))), holotableTasks(statePath(a), s))
 		if projects, ok := holotableProjectSource(statePath(a), s); ok {
 			opts = append(opts, projects)
 		}
