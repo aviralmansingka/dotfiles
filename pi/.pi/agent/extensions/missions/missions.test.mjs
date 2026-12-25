@@ -1082,6 +1082,18 @@ test("the missions command opens Holotable in a Rex block of its own", async () 
   assert.deepEqual(calls[0].args.slice(5), ["holotable"]);
 });
 
+test("a captain acts as MISSION_USER when it differs from the login name", needsCLI, async t => {
+  const root = mkdtempSync(join(tmpdir(), "pi-mission-user-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const env = { ...process.env, USER: "login", MISSION_USER: "owner", MISSION_BIN: bin, MISSION_BUS: join(root, "bus.db"), MISSION_STATE: join(root, "state"), MISSION_ACTOR: "captain-demo" };
+  const bridge = new MissionBridge({ env });
+  await bridge.busCall(["actors", "register"]);
+  const { message } = await bridge.busCall(["post", "m/dotfiles/demo", "On it."]);
+  assert.equal(message.author, "owner/captain-demo");
+  const { actors } = await bridge.busCall(["actors"]);
+  assert.deepEqual(actors.map(a => a.id).filter(id => id.endsWith("/captain-demo")), ["owner/captain-demo"]);
+});
+
 test("the mission tool posts and replies as each clone on the same Holotable thread", needsCLI, async t => {
   const root = mkdtempSync(join(tmpdir(), "pi-mission-chat-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

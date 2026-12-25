@@ -12,6 +12,17 @@ func TestSeatsKeepARemoteBusURLAsIs(t *testing.T) {
 	}
 }
 
+func TestSeatsActAsTheUserWhoOpenedThem(t *testing.T) {
+	t.Setenv("MISSION_USER", "owner")
+	if env := StateEnv(t.TempDir()); !strings.Contains(strings.Join(env, "\n"), "MISSION_USER=owner") {
+		t.Errorf("StateEnv() = %v", env)
+	}
+	t.Setenv("MISSION_USER", "")
+	if env := StateEnv(t.TempDir()); strings.Contains(strings.Join(env, "\n"), "MISSION_USER") {
+		t.Errorf("StateEnv() = %v", env)
+	}
+}
+
 func TestSeatsNeverCarryTheDatabasePassword(t *testing.T) {
 	t.Setenv("MISSION_BUS", "postgresql://u:secret@db.example/mission")
 	if env := StateEnv(t.TempDir()); strings.Contains(strings.Join(env, "\n"), "secret") {
