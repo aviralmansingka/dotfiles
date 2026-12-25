@@ -64,6 +64,10 @@ type Task struct {
 	Reason    string
 	CreatedAt time.Time
 	Thread    int64
+
+	Run        string
+	Checkpoint string
+	Allows     []mission.Action
 }
 
 type Event struct {
@@ -250,7 +254,37 @@ func (s *Source) task(r mission.Record, row views.StepRow) Task {
 			t.Reason = endNote(last, "run-failed")
 		}
 	}
+	if last != nil && mission.Active(*last) {
+		t.Run = last.ID
+	}
+	t.Checkpoint, _ = pendingReview(r, st.ID)
+	t.Allows = allows(r, t)
 	return t
+}
+
+func allows(r mission.Record, t Task) []mission.Action {
+	var out []mission.Action
+	free := r.State.Active == "" || r.State.Active == t.Run
+	if free && (t.State == Ready || t.State == Claimed) && r.Claimable() == nil && r.HasAttemptsLeft(t.Step) == nil {
+		out = append(out, "claim")
+	}
+	for _, event := range []string{"accept", "retry", "resume", "reopen", "cancel"} {
+		if _, e := mission.Transition(r, mission.Move{Event: event, Step: t.Step}, ""); e != nil {
+			continue
+		}
+		switch event {
+		case "accept":
+			if t.Checkpoint == "" || t.Checkpoint != r.State.Pending {
+				continue
+			}
+		case "retry":
+			if _, e := r.RetryTarget(t.Step); e != nil || !free {
+				continue
+			}
+		}
+		out = append(out, mission.Action(event))
+	}
+	return out
 }
 
 func (s *Source) claim(a mission.Attempt) *Claim {

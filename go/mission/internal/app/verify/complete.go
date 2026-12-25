@@ -23,6 +23,7 @@ type Completion struct {
 	Already       bool                  `json:"already,omitempty"`
 	PendingReview *ledger.PendingReview `json:"pending_review"`
 	NextCommand   *string               `json:"next_command"`
+	PullRequest   *mission.PullRequest  `json:"pull_request,omitempty"`
 }
 
 type CompleteReq struct {
@@ -185,7 +186,7 @@ func (s *Verifier) Complete(h, stepID string, req CompleteReq) (Completion, erro
 			checks = mission.VerificationSummary(a.Verifications[len(a.Verifications)-1])
 		}
 	}
-	return Completion{Handle: out.Handle, Step: out.Step, Attempt: out.Attempt, Status: status, Checks: checks, PendingReview: ledger.ReviewOf(r), NextCommand: ledger.NextCommand(r)}, e
+	return Completion{Handle: out.Handle, Step: out.Step, Attempt: out.Attempt, Status: status, Checks: checks, PendingReview: ledger.ReviewOf(r), NextCommand: ledger.NextCommand(r), PullRequest: r.State.PullRequest}, e
 }
 
 func (s *Verifier) addEvidence(r mission.Record, a mission.Attempt, refs []string) error {

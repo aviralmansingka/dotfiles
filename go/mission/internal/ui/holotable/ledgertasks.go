@@ -53,6 +53,7 @@ func fromLedger(t tasks.Task) Task {
 		ID: t.ID, Step: t.Step, Title: t.Title, Channel: t.Channel, Labels: t.Labels,
 		State: TaskState(t.State), Owner: t.Owner, By: t.By, For: t.For, Needs: t.Needs,
 		Result: t.Result, Reason: t.Reason, CreatedAt: t.CreatedAt, Thread: t.Thread,
+		Run: t.Run, Checkpoint: t.Checkpoint, Allows: t.Allows,
 	}
 	if t.Claim != nil {
 		v.Claim = &TaskClaim{Actor: t.Claim.Actor, Until: t.Claim.Until}

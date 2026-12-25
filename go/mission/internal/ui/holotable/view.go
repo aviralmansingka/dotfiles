@@ -78,7 +78,7 @@ func (m *Model) mainRows() int {
 	head := max(headRows, len(m.mainHead))
 	if m.view.kind == entryTasks {
 		rows := m.height - head
-		if m.mode == ModeFilter || m.mode == ModeJump {
+		if m.mode == ModeFilter || m.mode == ModeJump || m.mode == ModeLabel {
 			rows -= composerRows
 		}
 		if m.taskHeadShown() {
@@ -163,7 +163,14 @@ func (m *Model) sync() {
 		m.threadSelAt = start - m.threadVP.YOffset()
 	}
 
-	m.filter.SetWidth(max(1, mainW-9))
+	noteW := mainW
+	if m.acting != nil {
+		if m.covered() {
+			_, _, noteW = m.settled()
+		}
+		noteW -= lg.Width(m.filter.Prompt)
+	}
+	m.filter.SetWidth(max(1, noteW-9))
 	m.composer.Placeholder = m.placeholder()
 	m.reply.Placeholder = "Reply…"
 	if m.threadDecisionWaiting() {
@@ -1493,7 +1500,7 @@ func shortName(actor string) string {
 }
 
 func firstLine(s string) string {
-	line, _, _ := strings.Cut(s, "\n")
+	line, _, _ := strings.Cut(clean(s), "\n")
 	return line
 }
 

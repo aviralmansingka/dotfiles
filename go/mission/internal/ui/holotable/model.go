@@ -421,6 +421,7 @@ type Model struct {
 	pendingTap           *pendingTap
 	actions              *actionSheet
 	longIDs              map[int64]bool
+	raw                  map[int64]bool
 	freeMain, freeThread *int
 	dragBase             *int
 	keepBottom           bool
@@ -444,6 +445,9 @@ type Model struct {
 	agents      Agents
 	clones      clonesState
 	deciding    *deciding
+	taskRunner  TaskRunner
+	acting      *taskMove
+	taskBusy    bool
 
 	gfx    graphics
 	rich   richState
@@ -488,7 +492,7 @@ func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model 
 	m := &Model{ctx: ctx, store: s, actor: actor, live: true, width: 80, height: 24, dark: true,
 		focus: PaneSidebar, folded: map[string]bool{}, mainRowLines: 3, seenSet: map[int64]bool{}, tick: tea.Tick,
 		threadInbox: map[int64]bool{}, arrivedMain: map[int64]bool{}, arrivedThread: map[int64]bool{},
-		drafts: map[string]*draft{}, motion: newMotion(), gest: newRecognizer(), longIDs: map[int64]bool{}}
+		drafts: map[string]*draft{}, motion: newMotion(), gest: newRecognizer(), longIDs: map[int64]bool{}, raw: map[int64]bool{}}
 	m.filter = textinput.New()
 	m.filter.Prompt = "/ "
 	m.gfx = graphics{truecolor: true}
@@ -1177,6 +1181,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				m.threadCur = i
 			}
 		}
+	case taskDoneMsg:
+		return m.applyTaskDone(v)
 	case checkpointDecidedMsg:
 		return m.applyDecided(v)
 	case commandsRanMsg:
@@ -1626,6 +1632,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.mode == ModeLabel && m.snoozing != 0 {
 		return m.snoozeKey(msg)
 	}
+	if m.mode == ModeLabel && m.acting != nil {
+		return m.taskNoteKey(msg)
+	}
 	if m.mode == ModeLabel && m.deciding != nil {
 		return m.decideKey(msg)
 	}
@@ -1677,13 +1686,12 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			act = actReply
 		case actReopen:
 			act = actReplyQuote
-		case actFail:
-			act = actFollow
 		case actUnblock:
 			act = actMarkUnread
-		case actAssign:
-			act = actAnswer
 		}
+	}
+	if m.view.kind == entryTasks && (act == actFollow || act == actAnswer) {
+		return nil
 	}
 	if m.view.kind == entryScheduled && scheduleBlocks(act) {
 		return nil
@@ -1755,6 +1763,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.toggleArchived()
 	case actOpenAgent:
 		return m.startOpenAgent()
+	case actYankRaw:
+		return m.yankRaw()
+	case actRaw:
+		m.toggleRaw()
 	case actPin:
 		m.togglePin()
 	case actRun:
@@ -1817,6 +1829,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case actToggleThread:
 		return m.toggleThread()
 	case actFold:
+		if m.focus != PaneSidebar && m.selectedID() != 0 {
+			m.togglePin()
+			return nil
+		}
 		return m.fold()
 	case actNextUnread:
 		return m.jumpUnread(1)
@@ -1849,8 +1865,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.removeChip()
 	case actGoLink:
 		return m.goLink()
-	case actClaim, actComplete, actRelease, actRenew, actFail, actBlock, actUnblock, actReopen, actAssign, actPool, actCancel:
-		m.taskAction(act)
+	case actClaim, actRelease, actRenew, actBlock, actUnblock, actReopen, actCancel:
+		return m.taskAction(act)
 	case actDown:
 		return m.moveBy(1)
 	case actUp:

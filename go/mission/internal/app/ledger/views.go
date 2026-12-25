@@ -45,6 +45,10 @@ func NextCommand(r mission.Record) *string {
 		line := mission.AcceptCommand(r.Handle, pr.ID, "")
 		return &line
 	}
+	if r.State.PullRequestFailed() {
+		line := mission.PullRequestCommand(r.Handle)
+		return &line
+	}
 	return nil
 }
 

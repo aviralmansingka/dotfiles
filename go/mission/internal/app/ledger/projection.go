@@ -13,6 +13,11 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
+const (
+	pullRequestEvent       = "pull-request"
+	pullRequestFailedEvent = "pull-request-failed"
+)
+
 type ledgerPost struct {
 	step, attempt, event, key, text string
 	checkpoint                      string
@@ -20,6 +25,7 @@ type ledgerPost struct {
 
 type ledgerSnapshot struct {
 	status            mission.MissionStatus
+	pullRequest       mission.PullRequest
 	sortie, decisions int
 	steps             map[string]mission.StepState
 	checkpoints       map[string]mission.CheckState
@@ -29,6 +35,9 @@ type ledgerSnapshot struct {
 
 func snapshotLedger(r mission.Record) ledgerSnapshot {
 	s := ledgerSnapshot{status: r.State.Status, sortie: r.State.Sortie, decisions: len(r.State.Decisions), steps: maps.Clone(r.State.Steps), checkpoints: maps.Clone(r.State.Checkpoints), attempts: map[string]bool{}, events: map[string]bool{}}
+	if r.State.PullRequest != nil {
+		s.pullRequest = *r.State.PullRequest
+	}
 	for _, a := range r.State.Attempts {
 		s.attempts[a.ID] = true
 		for _, ev := range a.Events {
@@ -107,6 +116,14 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 	if name != "" {
 		add("", "", name, fmt.Sprintf("%d/mission/%s", r.State.Revision+1, name), r.Handle+" "+name)
 	}
+	if pr := r.State.PullRequest; pr != nil {
+		switch {
+		case pr.URL != "" && pr.URL != s.pullRequest.URL:
+			add("", "", pullRequestEvent, "pull-request/"+pr.URL, "The mission succeeded. Its pull request is open: "+pr.URL)
+		case r.State.PullRequestFailed() && pr.Error != s.pullRequest.Error:
+			add("", "", pullRequestFailedEvent, fmt.Sprintf("%d/pull-request-failed", r.State.Revision+1), "The mission succeeded, but its pull request did not open.\n\n```\n"+pr.Error+"\n```\n\nRetry with `"+mission.PullRequestCommand(r.Handle)+"`.")
+		}
+	}
 	return posts
 }
 
@@ -144,9 +161,15 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 		in := bus.PostInput{Channel: "m/" + r.Handle, Re: root, Author: author, Reserved: true,
 			Text: p.event + ": " + p.text, IdempotencyKey: p.key,
 			Labels: map[string]string{"kind": "event", "step": p.step, "mission.event": p.event}}
+		if p.event == pullRequestEvent || p.event == pullRequestFailedEvent {
+			in.Text = p.text
+			in.Labels = map[string]string{"kind": pullRequestEvent, "mission.event": p.event}
+		}
 		reason := ""
 		switch {
 		case p.event == "failed" && (p.step != "" || !runFailed):
+			reason = bus.ReasonFailure
+		case p.event == pullRequestFailedEvent:
 			reason = bus.ReasonFailure
 		case p.event == checkpointNoticeEvent:
 			reason = bus.ReasonCheckpoint

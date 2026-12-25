@@ -167,7 +167,10 @@ attempt fails if budget remains. The general can reopen a failed or canceled
 mission with fresh budgets. Implementation steps work on `mission/<slug>-SNN`
 and squash-merge onto the mission branch; scratch reopen cuts
 `mission/<slug>-sortie-N`. A pending checkpoint holds the merge until acceptance.
-On success the captain opens the mission PR; deterministic opening is #699.
+On success the CLI pushes the mission branch to `origin` and opens one pull request
+with the goal and a section per step. The link goes on the ledger, in `mission list`
+and in the mission channel. If the push or GitHub fails, the mission stays
+succeeded and `mission pr REPO/SLUG` retries.
 
 The captain's 30-second watcher only alerts about local stale or quiet troopers.
 Stale means no heartbeat for two minutes; quiet means no progress for three times
@@ -200,11 +203,15 @@ and later runs resume it even after pi was killed.
 
 `codex` cannot take a chosen id. It starts with `codex PROMPT` or
 `codex exec PROMPT` and writes `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`,
-whose first line is a `session_meta` record with the id and cwd. When the process
-exits, the CLI records the newest rollout written in the run's cwd since launch as
-the run's `session_id` and `session_file`; later runs resume it with
-`codex [exec] resume ID MESSAGE`. A codex run that is killed before it exits
-records no session, and the next run starts fresh. `CODEX_HOME` is not followed.
+whose first line is a `session_meta` record with the id and cwd. While the process
+runs, the CLI looks every second for the newest rollout written in the run's cwd since
+launch, skipping those Codex spawned for a reviewer or subagent, and records it as the
+run's `session_id` and `session_file`; later runs resume it with
+`codex [exec] resume ID MESSAGE`, even after the run was killed. `CODEX_HOME` is not
+followed. Every Codex run sends approval requests to its automatic reviewer
+(`codex --approve-for-me PROMPT`), and a command it approves runs outside the sandbox. Interactive
+Codex asks to trust a repository it has not seen, so trust it once before a trooper
+floats there.
 
 `agy` (Antigravity CLI) is not a harness yet: its documented headless mode is
 `agy -p`, but its session ids, resume flags and transcript location are not
@@ -689,8 +696,8 @@ Getting around (S05):
   filters. `x` drops the last chip; `esc` clears the filter. Tasks keep their own tokens.
 - `ctrl+a` switches the acting profile: pick an actor, or type a profile name for a new
   one. Unread counts, the inbox, and the sidebar header follow the switch.
-- `y` yanks the selected message id, and `y y` its `mission read ID` command, to the
-  clipboard with OSC 52.
+- `y` yanks the selected message id, `y y` its `mission read ID` command, and `Y` its raw
+  text, to the clipboard with OSC 52.
 - `E` puts your selected message in its composer, the channel's or the thread's; `enter`
   saves the edit, and `esc` cancels and brings back the draft it set aside. `D` asks
   `delete message N? y/n` in the header's status row; `y` deletes. On another actor's
@@ -716,9 +723,10 @@ Getting around (S05):
 - The last view and channel are saved per actor in `holotable.json`, and the next start
   opens there.
 - Messages render as Markdown: bold, italic, inline code, fenced code (kept verbatim,
-  long lines cut with …), lists, quotes, headings, links and rules. A message longer
-  than six rows shows its first six and `▸ N more lines` until selected. `space` pins the
-  selected message expanded or collapsed.
+  coloured by its language, long lines cut with …), lists, task lists, tables, quotes,
+  headings, links (clickable with OSC 8) and rules. A message longer than six rows shows
+  its first six and `▸ N more lines` until selected. `space` or `za` pins the selected
+  message expanded or collapsed, and `zr` switches it between raw text and Markdown.
 - `gv` views the selected message's attachment (`1`–`9` picks), and a click or tap on a
   `📎` chip or an image preview does the same: a full-screen box, or a `‹` sheet on a phone. `j`/`k`, `ctrl+d`/`ctrl+u`,
   `gg`/`G` and the wheel scroll it, `o` opens the file in the default app (as `gf` does),
@@ -770,8 +778,13 @@ Missions, decisions and agents:
   context and the history. `A` shows answered ones.
 - **Checkpoints:** on a checkpoint post, `A` approves it and `V` sends its step back, each
   with a note.
-- **Tasks** (`g t`) lists every mission step from the ledger, by state. Its action keys are
-  placeholders and change nothing yet (#879).
+- **Tasks** (`g t`) lists every mission step from the ledger, by state. `enter` opens a
+  step's card, which lists the keys that work on it now. As yourself: `u` accepts a
+  checkpoint or resumes a stopped crew, `R` retries the step or reopens the mission, and `X`
+  cancels the whole mission. As a captain or trooper (`ctrl+a`): `c` claims, `r` releases,
+  `n` renews the lease, `b` blocks the step for a person and `u` unblocks it. Each runs the
+  matching `mission` command, asks for a note where the command takes one, and shows the
+  result or error in the status bar.
 - **Clones** (`g l`) shows each agent session as a lane, with its turns, tokens and cost.
   `[` and `]` step through turns, `h`/`l` pan, `-`/`+` zoom, `0` refits, and `w` cycles
   today, 7 days and all. Turns appear within a minute (see Usage and cost).

@@ -14,5 +14,5 @@ profiles:
       fleet-provider: aws
     secret_bundles:
       canary: bao:secret/data/hosts/{host}/canary
-    flake_ref: git+https://github.com/aviralmansingka/dotfiles?rev=704777b201e001fa6883426bd1205f1f18494f75
+    flake_ref: git+https://github.com/aviralmansingka/dotfiles?rev=46cf2491eeb8591b22bc9982e2de1248a45d97ab
     tailnet_tag: tag:aws-host

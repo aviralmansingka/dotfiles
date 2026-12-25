@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/adapters/checks"
+	"mission.local/prototype/internal/adapters/ghpulls"
 	"mission.local/prototype/internal/adapters/gitworktree"
 	"mission.local/prototype/internal/adapters/osproc"
 	"mission.local/prototype/internal/adapters/pisession"
@@ -20,6 +21,7 @@ import (
 	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/app/runs"
 	"mission.local/prototype/internal/app/seat"
+	"mission.local/prototype/internal/app/ship"
 	"mission.local/prototype/internal/app/sortie"
 	"mission.local/prototype/internal/app/verify"
 	"mission.local/prototype/internal/app/views"
@@ -153,11 +155,15 @@ func (s *app) projects() ([]mission.Project, error) {
 
 func (s *app) verifier() *verify.Verifier {
 	return &verify.Verifier{Ledger: s.ledger(), Claims: s.claims(), Reports: s.reports(), Worktree: s.worktree(),
-		Checks: s.Checks, Checkouts: s.Git, Refs: s.Git, Files: s.Store, Repos: s.Store, Identity: s.Git, Sorties: s.sorties()}
+		Checks: s.Checks, Checkouts: s.Git, Refs: s.Git, Files: s.Store, Repos: s.Store, Identity: s.Git, Sorties: s.sorties(), Shipper: s.shipper()}
 }
 
 func (s *app) review() *review.Review {
-	return &review.Review{Ledger: s.ledger(), Evidence: s.verifier(), Files: s.Store, Identity: s.Git}
+	return &review.Review{Ledger: s.ledger(), Evidence: s.verifier(), Files: s.Store, Identity: s.Git, Shipper: s.shipper()}
+}
+
+func (s *app) shipper() *ship.Shipper {
+	return &ship.Shipper{Ledger: s.ledger(), Branches: s.Git, Publisher: s.Worktrees, Pulls: ghpulls.CLI{}, Host: s.Git}
 }
 
 func (s *app) asks() *review.Asks {

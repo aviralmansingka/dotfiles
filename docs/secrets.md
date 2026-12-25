@@ -507,7 +507,7 @@ Gateway key, which stays at the shared path S03 created.
 | sops `fleet-provision-temporal.env` | `host/homelab/fleet-provision-temporal` | `FLEET_TEMPORAL_DB_PASSWORD` | `fleet-provision-temporal-schema` and `fleet-provision-temporal` |
 | `~/.config/pi-semianalysis-cookie` (read by path) | `host/homelab/pi-semianalysis-cookie` | `PI_SEMIANALYSIS_COOKIE` (`passport_session_id=…`) | `semianalysis-sync.service`; the script reads the variable, else its old file |
 | `~/.config/pi-browserbase.env` | `host/homelab/pi-browserbase` | the env file's | no consumer in this repo: the host's own MCP config, outside it |
-| `~/.config/pi-google-workspace.env` | `host/homelab/pi-google-workspace` | the env file's | the `google_workspace` MCP server; `pi/.pi/agent/mcp.json` (tracked, linked on every host) runs the bao-exec form; a host that kept its own `~/.pi/agent/mcp.json` replaces it with the link (docs/pi-live-config.md) |
+| `~/.config/pi-google-workspace.env` and `~/.google_workspace_mcp/credentials/*.json` | `google-workspace` | `USER_GOOGLE_EMAIL`, `GOOGLE_WORKSPACE_ACCOUNTS` | `google-workspace-exec`, below |
 | `~/.config/pi-slack-mcp.env` | `host/homelab/pi-slack-mcp` | the env file's | no consumer in this repo: the host's own MCP config |
 | (new) the Cody Slack app's tokens | `host/homelab/mission-slack` | `MISSION_SLACK_APP_TOKEN` (`xapp-`), `MISSION_SLACK_BOT_TOKEN` (`xoxb-`) | `mission-slack.service` on the local bus: `bao-exec …/mission-slack -- mission slack run` ([mission-slack.md](mission-slack.md)); on the cloud bus `mission-dispatch-commander.service` reads `shared/mission-cloud` instead |
 
@@ -536,7 +536,7 @@ The switch is one generation for every unit, so every path is written first.
 ssh homelab
 cd ~/dotfiles && git pull --ff-only
 openbao-hosts seed homelab
-for n in pi-browserbase pi-google-workspace pi-slack-mcp pi-stt-client; do
+for n in pi-browserbase pi-slack-mcp pi-stt-client; do
   openbao-hosts put-env "host/homelab/$n" < "$HOME/.config/$n.env"
 done
 openbao-hosts put-value host/homelab/pi-stt-tokens PI_STT_TOKENS < ~/.config/pi-stt-tokens
@@ -550,7 +550,7 @@ Expected: one `wrote secret/<path> version <n> … field(s): …` line per entry
 and no value anywhere.
 
 **2. Switch:** `ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch'`,
-then edit the host's own MCP config for the three MCP servers above.
+then edit the host's own MCP config for the browserbase and Slack servers.
 
 **3. Verify** each unit is active and its start read its path once (the
 audit-log count of S03), and that `ls ~/.config/*.env` lists none of the
@@ -570,16 +570,67 @@ and its name from `HOMELAB_PENDING_OWNER_DELETION` in
 exactly `openbao-approle.json`, `openbao-init.json` and
 `openbao-snapshot-token`.
 
+### Runbook 7 — Google Workspace sign-in on the lab
+
+`google-workspace-exec -- COMMAND` reads `secret/data/google-workspace`,
+exchanges each account's refresh token at Google, and runs COMMAND with
+`WORKSPACE_MCP_CREDENTIALS_DIR` set to a private directory in
+`XDG_RUNTIME_DIR`. The files there hold one-hour access tokens, renewed every
+45 minutes, and go away with the command. It does not run COMMAND when the
+`USER_GOOGLE_EMAIL` account gets no token. Pi's `google_workspace` server and
+Neovim's link picker use it.
+
+The role `host-homelab-google` reads that one path. Its access file is
+`~/.config/openbao/google-workspace-approle.json`, outside sops: when it is
+lost, mint another. The daily age-encrypted OpenBao snapshot is the escrow of
+the refresh tokens.
+
+**Set up**, on the lab after `just switch`:
+
+```sh
+OPENBAO_TAILNET_NAME_HOMELAB_GOOGLE=homelab openbao-hosts converge homelab-google
+mkdir -p ~/.config/openbao
+openbao-hosts rotate homelab-google --out ~/.config/openbao/google-workspace-approle.json
+```
+
+**Store the accounts** from a directory of workspace-mcp credential files. This
+replaces the entry, so the directory holds every account:
+
+```sh
+cd ~/.google_workspace_mcp/credentials
+{ printf 'USER_GOOGLE_EMAIL=%s\nGOOGLE_WORKSPACE_ACCOUNTS=' you@example.com
+  jq -nc '[inputs | select(.refresh_token?)
+           | {key: (input_filename | sub(".*/"; "") | rtrimstr(".json")),
+              value: {client_id, client_secret, refresh_token, scopes}}] | from_entries' ./*@*.json
+} | openbao-hosts put-env google-workspace
+```
+
+**Replace one refresh token** (Google answers `invalid_grant`): sign in with
+workspace-mcp and `WORKSPACE_MCP_CREDENTIALS_DIR` set to an empty private
+directory, then merge its file into the entry and delete the directory:
+
+```sh
+export NEW=/path/to/dir/you@example.com.json
+BAO_EXEC_CREDENTIAL_FILE=~/.config/openbao/google-workspace-approle.json \
+  bao-exec google-workspace -- bash -c '
+    printf "USER_GOOGLE_EMAIL=%s\nGOOGLE_WORKSPACE_ACCOUNTS=" "$USER_GOOGLE_EMAIL"
+    jq -c --arg e "$(basename "$NEW" .json)" "(env.GOOGLE_WORKSPACE_ACCOUNTS | fromjson)
+      + {(\$e): {client_id, client_secret, refresh_token, scopes}}" "$NEW"' |
+  openbao-hosts put-env google-workspace
+```
+
+A sealed or stopped OpenBao, or a revoked refresh token, now stops the server
+from starting. The error names which.
+
 ## Open items
 
 Recorded here because they are the operator's, not the code's:
 
-1. **The four plaintext env files go into KV, not sops.** `pi-browserbase.env`,
-   `pi-google-workspace.env`, `pi-slack-mcp.env` and `pi-stt-client.env` have
-   KV paths (Runbook 6); until the owner writes them and shreds the files they
-   still sit under `~/.config` on the lab. The browserbase, Slack and Google
-   Workspace MCP servers are configured outside this repo, so their switch is a
-   host edit.
+1. **The three plaintext env files go into KV, not sops.** `pi-browserbase.env`,
+   `pi-slack-mcp.env` and `pi-stt-client.env` have KV paths (Runbook 6); until
+   the owner writes them and shreds the files they still sit under `~/.config`
+   on the lab. The browserbase and Slack MCP servers are configured outside this
+   repo, so their switch is a host edit.
 2. **The two path-read credentials read the environment now.**
    `pi-stt-worker.py` reads `PI_STT_TOKENS` and `semianalysis_sync.py` reads
    `PI_SEMIANALYSIS_COOKIE`, both from bao-exec. The semianalysis 403 is the

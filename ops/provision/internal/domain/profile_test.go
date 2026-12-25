@@ -152,14 +152,14 @@ func TestCatalogRejectsDuplicateAndEmptyProfileSets(t *testing.T) {
 	}
 }
 
-const pinnedCatalogRef = "git+https://github.com/aviralmansingka/dotfiles?rev=704777b201e001fa6883426bd1205f1f18494f75"
+const pinnedCatalogRef = "git+https://github.com/aviralmansingka/dotfiles?rev=46cf2491eeb8591b22bc9982e2de1248a45d97ab"
 
 func TestValidateRemoteFlakeRefAcceptsThePinnedCatalogRef(t *testing.T) {
 	t.Parallel()
 	accepted := []string{
 		pinnedCatalogRef,
-		"github:aviralmansingka/dotfiles/704777b201e001fa6883426bd1205f1f18494f75",
-		"git+ssh://git@github.com/aviralmansingka/dotfiles?rev=704777b201e001fa6883426bd1205f1f18494f75",
+		"github:aviralmansingka/dotfiles/46cf2491eeb8591b22bc9982e2de1248a45d97ab",
+		"git+ssh://git@github.com/aviralmansingka/dotfiles?rev=46cf2491eeb8591b22bc9982e2de1248a45d97ab",
 	}
 	for _, ref := range accepted {
 		ref := ref
@@ -194,7 +194,7 @@ func TestValidateRemoteFlakeRefRefusesARelativeTargetWithTheFix(t *testing.T) {
 
 func TestValidateRemoteFlakeRefRefusesAnImpreciseRevision(t *testing.T) {
 	t.Parallel()
-	const rev = "704777b201e001fa6883426bd1205f1f18494f75"
+	const rev = "46cf2491eeb8591b22bc9982e2de1248a45d97ab"
 	near := map[string]string{
 		"39-character rev": rev[:39],
 		"41-character rev": rev + "0",
@@ -226,7 +226,7 @@ func TestValidateRemoteFlakeRefRefusesAFragment(t *testing.T) {
 	fragmented := []string{
 		pinnedCatalogRef + "#homeConfigurations.rex.activationPackage",
 		pinnedCatalogRef + "#fleet",
-		"github:aviralmansingka/dotfiles/704777b201e001fa6883426bd1205f1f18494f75#fleet",
+		"github:aviralmansingka/dotfiles/46cf2491eeb8591b22bc9982e2de1248a45d97ab#fleet",
 	}
 	for _, ref := range fragmented {
 		ref := ref
