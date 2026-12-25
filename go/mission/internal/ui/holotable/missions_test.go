@@ -91,7 +91,7 @@ func TestModelPickWritesTheStepLabels(t *testing.T) {
 	if !strings.Contains(screenText(m), "claude-haiku-5-5") {
 		t.Fatalf("the picker lacks the configured model:\n%s", screenText(m))
 	}
-	press(m, "l", "j", "enter")
+	press(m, "j", "enter")
 	if len(src.set) != 1 || src.set[0] != "dotfiles/tracker-sync S04 codex gpt-5-codex" {
 		t.Fatalf("set %q", src.set)
 	}

@@ -34,6 +34,8 @@ func Parse(harness string, r io.Reader) ([]usage.Turn, error) {
 		p = &claude{}
 	case "codex":
 		p = &codex{}
+	case "agy":
+		return nil, nil
 	default:
 		return nil, fmt.Errorf("no usage parser for harness %q", harness)
 	}

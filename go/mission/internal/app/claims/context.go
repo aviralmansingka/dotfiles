@@ -26,8 +26,8 @@ func stepBrief(r mission.Record, st mission.Step) string {
 		if a.Brief != "" {
 			text = a.Brief
 		}
-		if h, e := harness.Named(a.Harness); e == nil && h.DecisionReply != "" {
-			text += "\n" + h.DecisionReply + "\n"
+		if h, e := harness.Named(a.Harness); e == nil && h.Guidance != "" {
+			text += "\n" + h.Guidance + "\n"
 		}
 	}
 	thread := "THREAD_ID"

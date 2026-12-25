@@ -180,7 +180,7 @@ gets `claim_lost`.
 
 ## Harnesses
 
-Pi can run every crew rank. Claude and Codex can only run troopers. Step labels
+Pi can run every crew rank. Claude, Codex and agy can only run troopers. Step labels
 `harness` and `model` select a trooper; mission labels `captain_harness` (Pi only)
 and `captain_model` select the captain. `attempts` can be set per mission or step;
 `sorties` and `update_every` (default `5m`) are mission labels. Step fields
@@ -206,9 +206,17 @@ followed. Every Codex run sends approval requests to its automatic reviewer
 Codex asks to trust a repository it has not seen, so trust it once before a trooper
 floats there.
 
-`agy` (Antigravity CLI) is not a harness yet: its documented headless mode is
-`agy -p`, but its session ids, resume flags and transcript location are not
-documented, and it is reported to print nothing when stdout is not a terminal.
+`agy` (Antigravity CLI) cannot take a chosen id either. It starts with `agy -i PROMPT` or
+`agy -p PROMPT` and lists the latest conversation of each folder in
+`~/.gemini/antigravity-cli/cache/last_conversations.json`, which the CLI reads the same
+way; later runs resume it with `agy --conversation ID`. Its token use is not recorded.
+Without a rule, `agy` refuses every shell command in a headless run, so each run writes
+`~/.gemini/config/projects/mission-<repo>-<slug>-<step>.json` and names it with
+`--project`. The file allows `git add`, `commit`, `status`, `diff` and `log`, `ls`, `cat`,
+`mission complete`, `fail`, `reply` and `read`, and writes in the worktree and the run's
+artifact folder. It is deleted when the run ends; one left by a killed run applies only to
+sessions that name it, and the step's next run replaces it. `agy` must be signed in on the
+machine, and it exits 0 even when it refused a command.
 
 A session started by hand reports itself through
 `mission attach --harness H --session-id ID` (a Claude Code `SessionStart` hook

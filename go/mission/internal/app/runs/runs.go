@@ -136,11 +136,10 @@ func (s *Runs) runHarness(h string, req harness.Run) (any, error) {
 		return nil, e
 	}
 	argv, e := s.harnessArgv(c, hs, req.Headless, req.Resume)
-	argv = hs.WithModel(argv, req.Model)
-	if e == nil && len(req.Extra) > 0 {
-		argv = append(append([]string{argv[0]}, req.Extra...), argv[1:]...)
-	}
-	if e != nil {
+	extra, revoke, denied := hs.Grant(c)
+	defer revoke()
+	argv = harness.WithArgs(hs.WithModel(argv, req.Model), append(extra, req.Extra...)...)
+	if e = cmp.Or(e, denied); e != nil {
 		r, _ := s.Claims.Release(c.Handle, "", c.Attempt.ID, "harness did not start: "+e.Error())
 		return r, e
 	}

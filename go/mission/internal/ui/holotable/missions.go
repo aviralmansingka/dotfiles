@@ -99,7 +99,7 @@ func WithMissionModels(models map[string][]string) Option {
 	return func(m *Model) { m.msn.models = models }
 }
 
-var trooperHarnesses = []string{"pi", "claude", "codex"}
+var trooperHarnesses = []string{"pi", "claude", "codex", "agy"}
 
 type missionsState struct {
 	src     MissionSource

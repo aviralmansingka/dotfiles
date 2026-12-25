@@ -26,7 +26,8 @@ type Harness struct {
 	ResumeHeadless []string
 	Model          []string
 	Transcript     string
-	DecisionReply  string
+	Latest         string
+	Guidance       string
 }
 
 var Harnesses = []Harness{
@@ -47,7 +48,7 @@ var Harnesses = []Harness{
 		ResumeHeadless: []string{"pi", "-p", "--session", "{session}", "{message}"},
 		Model:          []string{"--model", "{model}"},
 		Transcript:     "{session}",
-		DecisionReply:  "After you ask for a decision, keep working on anything unblocked. The reply arrives in this Pi session automatically. Do not poll or wait for the reply.",
+		Guidance:       "After you ask for a decision, keep working on anything unblocked. The reply arrives in this Pi session automatically. Do not poll or wait for the reply.",
 	},
 	{
 		Name: "codex", Binary: "codex", Env: "CODEX_THREAD_ID",
@@ -57,6 +58,17 @@ var Harnesses = []Harness{
 		ResumeHeadless: []string{"codex", "exec", "--approve-for-me", "resume", "{session}", "{message}"},
 		Model:          []string{"--model", "{model}"},
 		Transcript:     "~/.codex/sessions/*/*/*/rollout-*-{session}.jsonl",
+	},
+	{
+		Name: "agy", Binary: "agy",
+		Interactive:    []string{"agy", "--mode", "accept-edits", "-i", "{brief_text}"},
+		Headless:       []string{"agy", "--mode", "accept-edits", "-p", "{brief_text}"},
+		Resume:         []string{"agy", "--mode", "accept-edits", "--conversation", "{session}", "-i", "{message}"},
+		ResumeHeadless: []string{"agy", "--mode", "accept-edits", "--conversation", "{session}", "-p", "{message}"},
+		Model:          []string{"--model", "{model}"},
+		Transcript:     "~/.gemini/antigravity-cli/brain/{session}/.system_generated/logs/transcript_full.jsonl",
+		Latest:         "~/.gemini/antigravity-cli/cache/last_conversations.json",
+		Guidance:       agyGuidance,
 	},
 }
 
@@ -86,10 +98,17 @@ func Of(argv []string) string {
 func (h Harness) CanResume() bool { return len(h.Resume) > 0 }
 
 func (h Harness) WithModel(argv []string, model string) []string {
-	if model == "" || len(argv) == 0 {
+	if model == "" {
 		return argv
 	}
-	return append(append([]string{argv[0]}, Expand(h.Model, map[string]string{"model": model})...), argv[1:]...)
+	return WithArgs(argv, Expand(h.Model, map[string]string{"model": model})...)
+}
+
+func WithArgs(argv []string, args ...string) []string {
+	if len(argv) == 0 {
+		return argv
+	}
+	return append(append([]string{argv[0]}, args...), argv[1:]...)
 }
 
 func Expand(template []string, vars map[string]string) []string {
@@ -157,6 +176,9 @@ func (h Harness) TranscriptFile(cwd, session string) string {
 }
 
 func (h Harness) DiscoverSession(cwd string, since time.Time) (id, file string) {
+	if h.Latest != "" {
+		return h.latestConversation(cwd, since)
+	}
 	if h.PresetSession != "" || !strings.Contains(h.Transcript, "*") {
 		return "", ""
 	}
