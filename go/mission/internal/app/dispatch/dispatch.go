@@ -370,7 +370,10 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 			return
 		}
 		crew = w
-		ac.Harness, ac.Model, ac.Cwd, ac.PromptFile = w.Harness, w.Model, w.Cwd, ""
+		ac.Harness, ac.Cwd = w.Harness, w.Cwd
+		if !w.Judging {
+			ac.Model, ac.PromptFile = w.Model, ""
+		}
 	}
 	if live, err := d.store.Live(ctx, j.Actor); err == nil && live {
 		end("skipped", "a live session holds the actor")
@@ -449,13 +452,13 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 	}
 	note := ""
 	if d.Crew != nil && IsCrew(j.Actor) {
-		room, err := d.Crew.Enter(j.Actor, sess.Session, crew)
+		room, err := d.Crew.Enter(j.Actor, sess.Session, stepOf(thread), crew)
 		if err != nil {
 			giveUp(oneLine(err.Error()))
 			return
 		}
 		defer room.Leave()
-		ac.Cwd, sess.Session, note = room.Cwd, room.Session, room.Note
+		ac.Cwd, ac.Model, sess.Session, note = room.Cwd, cmp.Or(room.Model, ac.Model), room.Session, room.Note
 	}
 	rctx, stop := d.beating(ctx, j, m.Channel)
 	reply, session, err := d.exec(rctx, ac, j, m.Channel, sess, prompt(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == "", resumed, note))
@@ -478,6 +481,15 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		})
 	}
 	end("done", fmt.Sprintf("replied #%d with %s in %s", posted.Message.ID, ac.Harness, time.Since(started).Round(time.Millisecond)))
+}
+
+func stepOf(thread []bus.Message) string {
+	for _, m := range thread {
+		if step := m.Labels["step"]; step != "" {
+			return step
+		}
+	}
+	return ""
 }
 
 func (d *Dispatcher) beating(ctx context.Context, j bus.DispatchJob, channel string) (context.Context, func()) {

@@ -551,6 +551,10 @@ Live test plan (a scratch repo and Linear team):
 
 `mission dispatch` answers a tag of any agent that has no live session.
 
+A tag of `@judge-N` in a step's thread needs no earlier run: it starts a judge on Pi with the
+step's `judge_model` label (else the dispatch config's model), told the step's acceptance,
+checks and result.
+
 A tagged captain, trooper, scout or judge whose session is Pi's resumes live, on a machine
 with `rex`: the captain in its mission's tab, the others in a minimized float over that tab.
 The pane picks up the tag, answers from the session itself, takes later tags, and closes
@@ -571,7 +575,7 @@ queue through `mission serve`, and a user's token dispatches only that user's ag
 says which of them takes a tag:
 
 1. A captain, trooper, scout or judge that has run answers on the machine it ran on.
-2. In `m/REPO/SLUG`, and for a captain that has not started, a `machine:NAME` label on the
+2. In `m/REPO/SLUG`, and for a captain or judge that has not started, a `machine:NAME` label on the
    mission decides, and else the repo's machine: `mission repo machine REPO NAME` (`any` unsets it).
 3. Everything else goes to the dispatcher whose config has no `homed_only: true`. Leave that line
    out on exactly one machine.
@@ -771,7 +775,8 @@ Missions, decisions and agents:
 - **Missions** (`g m`) is a board of the current repo's missions in four lanes: your call,
   running, ready and done. `a` shows every repo. `enter` opens a mission: its steps beside an
   inspector with the focused step's model, verdicts, acceptance and attempts. `m` picks a
-  step's harness and model, which the next attempt uses; merged steps are frozen.
+  step's harness and model, which the next attempt uses; `tab` there picks its judge's model.
+  A passed step still takes a judge's model until it merges; merged steps are frozen.
   `MISSION_MODELS="claude=a,b;codex=c"` adds models to the picker.
 - **Decisions** (`g d`, or `a` on a message or thread that waits for one) opens a float with
   every mission's waiting decisions. `1`–`9` or `space` pick options, `#` adds a note, `i`

@@ -126,7 +126,8 @@ Each project has one Rex session, named after the project in `mission project
 list`, or after the repository when no project covers the mission. The captain
 uses one `captain <slug>` tab in it, and the CLI recreates a closed session.
 `mission run STEP` opens a minimized float in that tab, also from outside Rex.
-Tagging a finished Pi trooper, scout or judge reopens its session in a minimized
+Tagging `@judge-<n>` in a step's thread starts a judge of that step on its `judge_model`,
+with the acceptance, checks and result in its prompt. Tagging a finished Pi trooper, scout or judge reopens its session in a minimized
 float there, and tagging an ended captain resumes it in the tab. Both close
 after 30 idle minutes, and so does a captain whose mission has succeeded. The
 session's first tab, `commander`, is Cody's conversation for the project; a
@@ -199,6 +200,7 @@ starts a new session. A live Pi run from the wrapper already knows its attempt.
 | --- | --- |
 | `harness` | Step: `pi` by default, or `claude` for a trooper. |
 | `model` | Step: harness model override. |
+| `judge_model` | Step: Pi model for its judges; `m` then `tab` on the Missions page sets it. |
 | `attempts` | Step override or mission default, 3 if unset. |
 | `sorties` | Mission: 3 by default. |
 | `update_every` | Mission: target progress interval, 5m by default. |

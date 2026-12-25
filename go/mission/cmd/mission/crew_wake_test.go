@@ -32,7 +32,7 @@ func enter(t *testing.T, crew *dispatchapp.LedgerCrew, actor, session string) di
 	if !found {
 		t.Fatalf("no attempt of %s", actor)
 	}
-	room, e := crew.Enter(actor, session, w)
+	room, e := crew.Enter(actor, session, "", w)
 	must(t, e)
 	return room
 }

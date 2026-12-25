@@ -782,12 +782,13 @@ export class MissionBridge {
     if (p.action === "judge") {
       const a = current.attempt;
       const st = a.Definition || (current.record.mission.steps || []).find(s => s.id === a.step) || {};
+      const judgeModel = current.record.mission.steps?.find(s => s.id === a.step)?.labels?.judge_model;
       const checks = [...new Set(["nonempty-artifact", ...(st.checks || [])])];
       const artifact = join(this.state, "missions", handle, a.artifact);
       const task = judgeTask({ handle, attempt, step: a.step, artifact, evidence: a.artifact,
         acceptance: st.acceptance || "", checks, state: this.state, binary: this.binary, cwd: a.cwd });
       return { handle, attempt, step: a.step, artifact, acceptance: st.acceptance || "", checks,
-        agent: "worker", name: "judge-" + a.step, task };
+        agent: "worker", name: "judge-" + a.step, ...(judgeModel ? { model: judgeModel } : {}), task };
     }
     const args = [p.action === "finish" ? "complete" : p.action, handle, current.attempt.step, "--attempt", attempt];
     if (p.action === "progress") {

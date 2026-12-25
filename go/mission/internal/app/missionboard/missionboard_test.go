@@ -194,6 +194,24 @@ func TestSetModelWritesTheStepLabels(t *testing.T) {
 	}
 }
 
+func TestSetJudgeModelLeavesTheRunningAttemptAlone(t *testing.T) {
+	l := newLab(t)
+	l.seed(t)
+	before := cards(t, l)["sandbox/running"].Steps[1]
+	must(t, l.src.SetJudgeModel("sandbox/running", "S02", "claude-haiku-5-5"))
+	after := cards(t, l)["sandbox/running"].Steps[1]
+	if after.Judge != "claude-haiku-5-5" || after.Model != before.Model || after.Harness != before.Harness || !after.Live {
+		t.Fatalf("step %+v", after)
+	}
+	must(t, l.src.SetJudgeModel("sandbox/running", "S02", ""))
+	if s := cards(t, l)["sandbox/running"].Steps[1]; s.Judge != "" {
+		t.Fatalf("an empty model keeps %q", s.Judge)
+	}
+	if err := l.src.SetJudgeModel("sandbox/running", "S01", "x"); err == nil {
+		t.Fatal("a merged step took a judge model")
+	}
+}
+
 func TestWaitWakesOnAChange(t *testing.T) {
 	l := newLab(t)
 	h := l.mission(t, "watch", nil, nil)

@@ -57,6 +57,8 @@ type MissionStep struct {
 	Running    string
 	Live       bool
 	Frozen     string
+	Judge      string
+	Judged     string
 	Agent      string
 	Budget     int
 	Acceptance string
@@ -90,6 +92,7 @@ type MissionSource interface {
 	List(ctx context.Context) ([]MissionCard, error)
 	Wait(ctx context.Context, after int64) (int64, error)
 	SetModel(ctx context.Context, handle, step, harness, model string) error
+	SetJudgeModel(ctx context.Context, handle, step, model string) error
 }
 
 func WithMissions(src MissionSource) Option { return func(m *Model) { m.msn.src = src } }
@@ -100,7 +103,17 @@ func WithMissionModels(models map[string][]string) Option {
 	return func(m *Model) { m.msn.models = models }
 }
 
-var trooperHarnesses = []string{"pi", "claude", "codex"}
+var (
+	trooperHarnesses = []string{"pi", "claude", "codex"}
+	judgeHarnesses   = []string{"pi"}
+)
+
+func (p modelPick) harnesses() []string {
+	if p.judge {
+		return judgeHarnesses
+	}
+	return trooperHarnesses
+}
 
 type missionsState struct {
 	src     MissionSource
@@ -119,6 +132,7 @@ type missionsState struct {
 }
 
 type modelPick struct {
+	judge   bool
 	harness int
 	model   int
 }
@@ -138,6 +152,7 @@ type missionsRetryMsg struct{}
 
 type modelSetMsg struct {
 	step, harness, model string
+	judge                bool
 	err                  error
 }
 
@@ -193,7 +208,11 @@ func (m *Model) updateMissions(msg tea.Msg) (tea.Cmd, bool) {
 	case modelSetMsg:
 		m.errs[srcMissionEdit] = v.err
 		if v.err == nil {
-			m.flash = v.step + " runs on " + v.harness + " · " + cmp.Or(v.model, "its default model") + " from its next attempt"
+			who, when := " runs on ", " from its next attempt"
+			if v.judge {
+				who, when = " is judged on ", " from its next judge turn"
+			}
+			m.flash = v.step + who + v.harness + " · " + cmp.Or(v.model, "its default model") + when
 		}
 		return m.loadMissions(), true
 	}
@@ -320,6 +339,9 @@ func (m *Model) modelOptions(harness string) []string {
 	}
 	for _, c := range m.msn.cards {
 		for _, st := range c.Steps {
+			if harness == judgeHarnesses[0] {
+				add(st.Judge)
+			}
 			if st.Harness != harness {
 				continue
 			}
@@ -338,13 +360,36 @@ func (m *Model) startPick() {
 		return
 	}
 	st := c.Steps[m.msn.step]
-	if st.Frozen != "" {
+	switch {
+	case st.Frozen == "":
+		m.msn.pick = m.pickFor(st, false)
+	case st.Judged == "":
+		m.msn.pick = m.pickFor(st, true)
+	default:
 		m.flash = st.ID + " keeps its model: " + st.Frozen
-		return
 	}
-	p := &modelPick{harness: max(0, slices.Index(trooperHarnesses, st.Harness))}
-	p.model = max(0, slices.Index(m.modelOptions(trooperHarnesses[p.harness]), st.Model))
-	m.msn.pick = p
+}
+
+func (m *Model) pickFor(st MissionStep, judge bool) *modelPick {
+	p := &modelPick{judge: judge}
+	model := st.Judge
+	if !judge {
+		p.harness, model = max(0, slices.Index(trooperHarnesses, st.Harness)), st.Model
+	}
+	p.model = max(0, slices.Index(m.modelOptions(p.harnesses()[p.harness]), model))
+	return p
+}
+
+func (m *Model) switchPick(st MissionStep) {
+	judge := !m.msn.pick.judge
+	switch {
+	case !judge && st.Frozen != "":
+		m.flash = st.ID + " keeps its model: " + st.Frozen
+	case judge && st.Judged != "":
+		m.flash = st.ID + " keeps its judge: " + st.Judged
+	default:
+		m.msn.pick = m.pickFor(st, judge)
+	}
 }
 
 func (m *Model) savePick() tea.Cmd {
@@ -355,10 +400,13 @@ func (m *Model) savePick() tea.Cmd {
 		return nil
 	}
 	step := c.Steps[m.msn.step].ID
-	harness := trooperHarnesses[p.harness]
+	harness := p.harnesses()[p.harness]
 	model := m.modelOptions(harness)[p.model]
 	ctx, src, handle := m.ctx, m.msn.src, c.Handle
 	return func() tea.Msg {
+		if p.judge {
+			return modelSetMsg{step: step, harness: harness, model: model, judge: true, err: src.SetJudgeModel(ctx, handle, step, model)}
+		}
 		return modelSetMsg{step: step, harness: harness, model: model, err: src.SetModel(ctx, handle, step, harness, model)}
 	}
 }
@@ -366,7 +414,7 @@ func (m *Model) savePick() tea.Cmd {
 func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	k := msg.String()
 	if p := m.msn.pick; p != nil {
-		opts := m.modelOptions(trooperHarnesses[p.harness])
+		opts := m.modelOptions(p.harnesses()[p.harness])
 		switch k {
 		case "j", "down":
 			p.model = min(len(opts)-1, p.model+1)
@@ -375,7 +423,11 @@ func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		case "h", "left":
 			p.harness, p.model = max(0, p.harness-1), 0
 		case "l", "right":
-			p.harness, p.model = min(len(trooperHarnesses)-1, p.harness+1), 0
+			p.harness, p.model = min(len(p.harnesses())-1, p.harness+1), 0
+		case "tab", "shift+tab":
+			if c, ok := m.openMission(); ok {
+				m.switchPick(c.Steps[m.msn.step])
+			}
 		case "enter":
 			return m.savePick(), true
 		case "esc":
