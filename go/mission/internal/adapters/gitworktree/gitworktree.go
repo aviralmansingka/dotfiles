@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
@@ -215,6 +216,11 @@ func (Workspace) SquashStep(cwd, branch, into, base, tip, title, body string) er
 	if _, e := gitText(cwd, "merge-base", "--is-ancestor", base, tip); e != nil {
 		return mission.Problem("step_base_changed", "%s does not descend from its recorded base %s", branch, base)
 	}
+	unlock, e := landing(cwd)
+	if e != nil {
+		return e
+	}
+	defer unlock()
 	head, e := catalog.Ref(cwd, into)
 	if e != nil {
 		return e
@@ -245,6 +251,21 @@ func (Workspace) SquashStep(cwd, branch, into, base, tip, title, body string) er
 		return mission.Problem("mission_tip_changed", "%s moved while %s was merging", into, branch)
 	}
 	return e
+}
+
+func landing(cwd string) (unlock func() error, e error) {
+	common, e := gitCommon(cwd)
+	if e != nil {
+		return nil, e
+	}
+	f, e := os.OpenFile(filepath.Join(common, "mission-landing.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if e != nil {
+		return nil, e
+	}
+	if e = syscall.Flock(int(f.Fd()), syscall.LOCK_EX); e != nil {
+		return nil, errors.Join(e, f.Close())
+	}
+	return f.Close, nil
 }
 
 func (Workspace) RetireStep(cwd, branch, into string) error {
