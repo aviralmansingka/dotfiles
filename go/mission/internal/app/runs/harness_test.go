@@ -246,7 +246,7 @@ func TestCodexRunRecordsTheSessionItWroteAndResumesIt(t *testing.T) {
 		t.Fatalf("a codex run records the rollout it wrote: %+v", first)
 	}
 	argv, _ := lastArgv(t, logs, "codex")
-	if len(argv) != 4 || argv[0] != "--model" || argv[1] != "gpt-test" || argv[2] != "exec" || !strings.HasPrefix(argv[3], "#") {
+	if len(argv) != 5 || strings.Join(argv[:4], " ") != "--model gpt-test exec --approve-for-me" || !strings.HasPrefix(argv[4], "#") {
 		t.Fatalf("codex starts headless with the model and the briefing: %q", argv)
 	}
 
@@ -256,13 +256,13 @@ func TestCodexRunRecordsTheSessionItWroteAndResumesIt(t *testing.T) {
 	if second := latestRun(t, s, h); second.SessionID != first.SessionID || second.SessionFile != first.SessionFile {
 		t.Fatalf("the resumed codex run records the same session: %+v", second)
 	}
-	if len(argv) != 4 || argv[0] != "exec" || argv[1] != "resume" || argv[2] != first.SessionID || !strings.HasPrefix(argv[3], "Resuming "+h+" S01") {
+	if len(argv) != 5 || strings.Join(argv[:4], " ") != "exec --approve-for-me resume "+first.SessionID || !strings.HasPrefix(argv[4], "Resuming "+h+" S01") {
 		t.Fatalf("a second codex run resumes its session: %q", argv)
 	}
 
 	v, e := s.Open(h, "S01", "", false)
 	must(t, e)
-	if v.Action != "print" || v.Command != "codex resume "+shellWord(first.SessionID) {
+	if v.Action != "print" || v.Command != "codex resume --approve-for-me "+shellWord(first.SessionID) {
 		t.Fatalf("open on an ended codex run prints codex's resume command: %+v", v)
 	}
 
@@ -271,7 +271,7 @@ func TestCodexRunRecordsTheSessionItWroteAndResumesIt(t *testing.T) {
 	must(t, e)
 	argv, _ = lastArgv(t, logs, "codex")
 	third := latestRun(t, s, h)
-	if third.SessionID == first.SessionID || third.SessionID == "" || len(argv) != 2 || argv[0] != "exec" {
+	if third.SessionID == first.SessionID || third.SessionID == "" || len(argv) != 3 || argv[0] != "exec" {
 		t.Fatalf("a run whose rollout is gone starts fresh with the brief: %q %+v", argv, third)
 	}
 }
