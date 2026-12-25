@@ -310,7 +310,7 @@ func (s *Runs) runProcess(c mission.Claim, argv []string, interactive, completeO
 			s.Ledger.Log(started, id, err)
 		}
 	}
-	lost := make(chan error, 1)
+	lost := make(chan error, 2)
 	halted := make(chan struct{})
 	if e != nil {
 		lost <- e
@@ -319,6 +319,7 @@ func (s *Runs) runProcess(c mission.Claim, argv []string, interactive, completeO
 	sigs := make(chan os.Signal, 2)
 	done := make(chan struct{})
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	halt := ledger.Halted(s.Ledger, handle, done)
 	go func() {
 		tick := time.NewTicker(s.BeatEvery)
 		defer tick.Stop()
@@ -343,11 +344,6 @@ func (s *Runs) runProcess(c mission.Claim, argv []string, interactive, completeO
 					return
 				}
 			case <-tick.C:
-				if s.runStopped(handle, id) {
-					close(halted)
-					stop()
-					return
-				}
 				if e := s.Claims.Beat(handle, id); e != nil {
 					if d, ok := e.(*mission.DomainError); ok && d.Code == "claim_lost" {
 						lost <- e
@@ -355,6 +351,14 @@ func (s *Runs) runProcess(c mission.Claim, argv []string, interactive, completeO
 						return
 					}
 				}
+			case r := <-halt:
+				if a, e := r.State.HeldRun(id); e != nil {
+					lost <- e
+				} else if a.Status == mission.AttemptStopped {
+					close(halted)
+				}
+				stop()
+				return
 			case <-look.C:
 				if s.recordSession(c, launched) {
 					look.Stop()
@@ -444,15 +448,6 @@ func (s *Runs) recordSession(c mission.Claim, launched time.Time) bool {
 		return e
 	})
 	return e == nil
-}
-
-func (s *Runs) runStopped(h, id string) bool {
-	r, e := s.Ledger.Load(h)
-	if e != nil {
-		return false
-	}
-	a, e := mission.FindAttempt(&r.State, id)
-	return e == nil && a.Status == mission.AttemptStopped
 }
 
 func (s *Runs) resumeMessage(r mission.Record, current, prev mission.Attempt) string {

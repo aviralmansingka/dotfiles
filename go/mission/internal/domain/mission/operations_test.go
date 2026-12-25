@@ -617,3 +617,22 @@ func TestThreadsAndBindings(t *testing.T) {
 		t.Fatalf("binding: %+v", r.State)
 	}
 }
+
+func TestAStoppedMissionIgnoresItsCrew(t *testing.T) {
+	r, a := claimed(t, begun(t, shape(2, nil)), "S01")
+	st, e := mission.Transition(r, mission.Move{Event: "stop"}, "general")
+	must(t, e)
+	r.State = st
+	r.State.StopRuns("halt")
+	a = r.State.Claim("S01")
+	r.State.RecordProgress(a, mission.Progress{ID: "p1", Status: mission.ProgressBlocked, Summary: "late"}, "trooper", nil)
+	_, e = r.State.RecordHook(a, mission.Event{ID: "e1", Type: "question"}, "f1")
+	must(t, e)
+	if r.State.Status != mission.StatusStopped || len(a.Progress) != 1 {
+		t.Fatalf("a late report moved the mission to %s", r.State.Status)
+	}
+	must(t, r.CompleteRun(a, "landed as the stop arrived", ""))
+	if r.State.Status != mission.StatusStopped || r.State.Stopped != mission.StatusRunning || !r.State.Passed("S01") {
+		t.Fatalf("a landed step keeps the mission stopped: %s from %q", r.State.Status, r.State.Stopped)
+	}
+}
