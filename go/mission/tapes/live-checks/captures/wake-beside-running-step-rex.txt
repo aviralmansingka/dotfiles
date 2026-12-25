@@ -1,0 +1,5 @@
+window 53221c 'captain solo' focused 0b811c zoom None
+   layer tiled  [('0b811c', 'captain solo')]
+   layer floating minimized [('b792e1', 'solo S02 trooper-solo-2')]
+   layer floating minimized [('227d46', 'revive trooper-solo-1')]
+window 21cc4a 'captain fan' focused 6b94f6 zoom None

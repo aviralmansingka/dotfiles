@@ -1,0 +1,54 @@
+/home/avirus/.local/bin/pi
+quality: LLM judge skipped (--no-judge); deterministic checks only
+quality: live direct-question: {"text":"`migrations/0007_fts.sql` adds the FTS5 index on `messages.text`."}
+quality: live direct-question-count: {"text":"3 tests failed in S02: `TestSearchRank`, `TestSearchEmpty`, and `TestSearchUnicode`."}
+quality: live yes-no: {"text":"S02 verdict: pass. All 4 required checks passed.\nS02 can merge once aviral accepts checkpoint C1.","react":"white_check_mark"}
+quality: live status-captain: {"text":"S01 merged. trooper-bus-search-1 is running S02 (attempt 2).\nS03 is ready. S04 waits for checkpoint C1.","react":"white_check_mark"}
+quality: live status-blocked: {"text":"Blocked on S03. `go vet` fails with `internal/bus/search.go:41: unreachable code`.\nI need the judge to confirm I can remove the dead `return`."}
+quality: live status-unknown: {"text":"I can’t confirm whether the benchmark finished. I haven’t run the benchmark, and I see no results in this thread."}
+quality: live do-rerun: {"text":"S02 passed on rerun. `go test ./...`: 214 passed, 0 failed in 38 s. `go vet` passed.","react":"white_check_mark"}
+quality: live do-find: {"text":"`go/mission/internal/adapters/sqlitebus/store.go:88` sets the typing expiry to 5 seconds: `typingTTL = 5 * time.Second`.","react":"white_check_mark"}
+quality: live do-long-start: {"text":"I’m checking `go/mission/internal/adapters/slack/bridge.go` to see where to connect search. I expect the port to take about an hour."}
+quality: live vague-improve: {"text":"Yes. Which change should I make first: BM25 ranking, prefix matches, or search across channels?"}
+quality: live vague-flaky: {"text":"2 tests flaked this week: TestTypingExpires (3 times) and TestWaitTimeout (once).\nWhich test should I fix?"}
+quality: live not-addressed: {}
+quality: live not-addressed-human: {}
+quality: live thread-not-mine: {}
+quality: live multi-own-part: {"text":"S02, attempt 2. I’m running tests."}
+quality: live multi-judge: {"text":"Pass on the S02 diff. One nit: no test covers an empty query."}
+quality: live explain-detail: {"text":"The Pi extension sends a mention as a follow-up when the clone is idle or as a steer when busy.\n1. While idle, the extension runs `mission tags --unre
+quality: live explain-list: {"text":"`NormalizeEmoji` has 4 callers:\n- `go/mission/cmd/mission/cmd_bus.go:270`\n- `go/mission/internal/adapters/sqlitebus/reactions.go:22`\n- `go/mission/i
+quality: live blocker-report: {"text":"Yes, S02 attempt 2 failed: TestSearchUnicode got 0 results for 'café', want 1.\nThe FTS5 `ascii` tokenizer caused the failure. Switching to `unicode61`
+quality: live blocker-fixed: {"text":"Fixed S03 in `9f3c2e1`. I removed the unreachable `return` at `internal/bus/search.go:41`. `go vet` now passes.","react":"white_check_mark"}
+quality: live history-decision: {"text":"We chose bm25 with title weight 2.0 for S03. Recency breaks ties."}
+quality: live history-owner: {"text":"trooper-bus-search-2 has S04 now."}
+quality: live thanks: {"react":"thumbs_up"}
+quality: live thanks-praise: {"react":"thumbs_up"}
+quality: live long-output: {"text":"3 tests failed in `go test ./internal/search`. Full log (42 lines): `artifacts/s02-test.log`\n<details><summary>TestSearchRank, TestSearchEmpty, TestSe
+quality: ok   direct-question       
+quality: ok   direct-question-count 
+quality: FAIL yes-no                  has /^\s*(yes|no)\b/: missing
+quality: ok   status-captain        
+quality: ok   status-blocked        
+quality: ok   status-unknown        
+quality: ok   do-rerun              
+quality: ok   do-find               
+quality: ok   do-long-start         
+quality: ok   vague-improve         
+quality: ok   vague-flaky           
+quality: ok   not-addressed         
+quality: ok   not-addressed-human   
+quality: ok   thread-not-mine       
+quality: ok   multi-own-part        
+quality: ok   multi-judge           
+quality: ok   explain-detail        
+quality: ok   explain-list          
+quality: ok   blocker-report        
+quality: ok   blocker-fixed         
+quality: ok   history-decision      
+quality: ok   history-owner         
+quality: ok   thanks                
+quality: ok   thanks-praise         
+quality: ok   long-output           
+quality (live): {"cases":25,"pass":24,"deterministic_pass":24}; PASS
+exit 0 end 1798188817

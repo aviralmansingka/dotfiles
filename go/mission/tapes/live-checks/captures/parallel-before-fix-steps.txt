@@ -1,0 +1,63 @@
+{
+  "data": [
+    {
+      "handle": "live885/fan",
+      "step": "S01",
+      "title": "Base file",
+      "state": "passed",
+      "claim": "released",
+      "run": "attempt-7c80617da8841f71931e2c56",
+      "holder": "trooper-fan-1",
+      "harness": "pi",
+      "machine": "homelab",
+      "checks": "nonempty-artifact: passed, cmd: grep -qx base base.txt: passed",
+      "next_command": null
+    },
+    {
+      "handle": "live885/fan",
+      "step": "S02",
+      "title": "Left file",
+      "state": "running",
+      "needs": [
+        "S01"
+      ],
+      "claim": "live",
+      "run": "attempt-9ab7998cdf94e46e1cc9fe25",
+      "holder": "trooper-fan-2",
+      "harness": "pi",
+      "machine": "homelab",
+      "next_command": "mission open live885/fan S02"
+    },
+    {
+      "handle": "live885/fan",
+      "step": "S03",
+      "title": "Right file",
+      "state": "running",
+      "needs": [
+        "S01"
+      ],
+      "claim": "live",
+      "run": "attempt-610841ab9c952fc4968d53e5",
+      "holder": "trooper-fan-2",
+      "harness": "pi",
+      "machine": "homelab",
+      "next_command": "mission open live885/fan S03"
+    },
+    {
+      "handle": "live885/fan",
+      "step": "S04",
+      "title": "Join both",
+      "state": "pending",
+      "needs": [
+        "S02",
+        "S03"
+      ],
+      "waiting_on": [
+        "S02",
+        "S03"
+      ],
+      "next_command": null
+    }
+  ],
+  "ok": true
+}

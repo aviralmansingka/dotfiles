@@ -1,0 +1,16 @@
+active f438ff
+window 9ab651 'holo' focused 6ded2c zoom None
+   layer tiled  [('6ded2c', 'shell')]
+window 53221c 'captain solo' focused 0b811c zoom None
+   layer tiled  [('0b811c', 'captain solo')]
+   layer floating minimized [('b792e1', 'solo S02 trooper-solo-2')]
+window 21cc4a 'captain fan' focused 6b94f6 zoom None
+   layer tiled  [('6b94f6', 'captain fan')]
+   layer floating minimized [('3731d7', 'fan S02 trooper-fan-2')]
+   layer floating minimized [('9de8c5', 'fan S03 trooper-fan-2')]
+window 01e463 'captain keys' focused 8d73bd zoom None
+   layer tiled  [('8d73bd', 'captain keys')]
+   layer floating minimized [('05fb72', 'keys S01 trooper-keys-1')]
+window f438ff 'captain remote-stop' focused 17ab56 zoom None
+   layer tiled  [('17ab56', 'captain remote-stop')]
+   layer floating minimized [('8c670b', 'remote-stop S01 trooper-remote-stop-1')]
