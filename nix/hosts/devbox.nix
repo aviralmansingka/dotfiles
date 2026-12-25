@@ -2,6 +2,10 @@
 
 let
   dispatcher = import ../lib/mission-dispatcher.nix { inherit lib pkgs; };
+  dispatcherConfig = dispatcher.config {
+    homedOnly = true;
+    model = "opengateway/deepseek/deepseek-v4.1-flash-ultrafast";
+  };
 in
 {
   home.username = lib.mkDefault "aviral";
@@ -18,7 +22,7 @@ in
 
   systemd.user.services.mission-dispatch-commander = dispatcher.daemon {
     description = "Mission cold wake for the repos and missions whose machine is this one";
-    command = "%h/.local/bin/mission dispatch --config ${dispatcher.config { homedOnly = true; }}";
+    command = "%h/.local/bin/mission dispatch --config ${dispatcherConfig}";
     conditions = [ "%h/.config/mission/remote.env" ];
     after = [ "rex.service" ];
   };

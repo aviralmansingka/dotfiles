@@ -11,6 +11,7 @@ in
     {
       githubRepos ? [ ],
       homedOnly ? false,
+      model ? null,
     }:
     pkgs.writeText "mission-dispatch-commander.yaml" (
       ''
@@ -18,6 +19,9 @@ in
       ''
       + lib.optionalString homedOnly ''
         homed_only: true
+      ''
+      + lib.optionalString (model != null) ''
+        model: ${model}
       ''
       + ''
         concurrency: 2
