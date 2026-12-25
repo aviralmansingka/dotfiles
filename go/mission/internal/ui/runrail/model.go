@@ -25,8 +25,7 @@ const (
 
 const (
 	pollEvery    = 400 * time.Millisecond
-	idleToFinish = 2
-	idleNoChild  = 4
+	idleNoExit   = 4
 	visibleEvery = 5
 	postTail     = 20
 )
@@ -38,6 +37,7 @@ type row struct {
 	exit    int
 	typed   bool
 	sawBusy bool
+	stopped bool
 	idle    int
 	polling bool
 	chain   bool
@@ -218,11 +218,13 @@ func (m *Model) applyStatus(v statusMsg) tea.Cmd {
 		return nil
 	}
 	r.idle++
-	if (!r.sawBusy || r.idle < idleToFinish) && r.idle < idleNoChild {
+	if v.st.Exit == nil && (!r.sawBusy && !r.stopped || r.idle < idleNoExit) {
 		return nil
 	}
 	r.ended = m.now()
 	switch {
+	case v.st.Exit == nil && r.stopped:
+		r.state, r.exit = failed, 130
 	case v.st.Exit == nil:
 		r.state = finished
 	case *v.st.Exit == 0:
@@ -230,7 +232,7 @@ func (m *Model) applyStatus(v statusMsg) tea.Cmd {
 	default:
 		r.state, r.exit = failed, *v.st.Exit
 	}
-	if r.state == failed {
+	if r.state != succeeded {
 		for j := v.i + 1; j < len(m.rows); j++ {
 			if m.rows[j].state == queued {
 				m.rows[j].state = skipped
@@ -347,6 +349,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.note = "nothing running here to stop"
 			return nil
 		}
+		m.rows[m.hover].stopped = true
 		terms, l := m.terms, m.rows[m.hover].shell
 		return func() tea.Msg {
 			if err := terms.Interrupt(l); err != nil {
@@ -452,7 +455,7 @@ func (m *Model) close() tea.Cmd {
 }
 
 func glyphText(s rowState) string {
-	return map[rowState]string{queued: "·", running: "●", succeeded: "✓", failed: "✗", finished: "✓", skipped: "⊘"}[s]
+	return map[rowState]string{queued: "·", running: "●", succeeded: "✓", failed: "✗", finished: "?", skipped: "⊘"}[s]
 }
 
 func resultText(r row) string {
@@ -531,7 +534,7 @@ func (m *Model) Render() string {
 			cursor = "▸"
 		}
 		glyph := glyphText(r.state)
-		ink := map[rowState]color.Color{queued: p.faint, running: p.yellow, succeeded: p.green, failed: p.red, finished: p.green, skipped: p.faint}[r.state]
+		ink := map[rowState]color.Color{queued: p.faint, running: p.yellow, succeeded: p.green, failed: p.red, finished: p.yellow, skipped: p.faint}[r.state]
 		if r.state == running {
 			glyph = spinner[m.ticks%len(spinner)]
 		}

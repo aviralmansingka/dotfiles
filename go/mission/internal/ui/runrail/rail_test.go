@@ -1,11 +1,12 @@
 package runrail
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -23,8 +24,12 @@ type fakeShell struct {
 	typed               []string
 	busy                int
 	exit                *int
+	exitFile            string
+	gone                int
 	closed              bool
 }
+
+const noExit = -1
 
 type fakeRex struct {
 	t       *testing.T
@@ -102,8 +107,15 @@ func (f *fakeRex) Run(args ...string) ([]byte, error) {
 		s := f.shells[block]
 		text := args[len(args)-1]
 		if text == "\x03" {
-			s.busy, s.exit = 0, ptr(130)
+			s.busy, s.exit = 0, nil
 			return nil, nil
+		}
+		s.exitFile = ""
+		if m := recordsExit.FindStringSubmatch(text); m != nil {
+			s.exitFile = m[2]
+			if text = m[1]; strings.Contains(text, "\n") {
+				text = "\x1b[200~" + text + "\x1b[201~"
+			}
 		}
 		s.typed = append(s.typed, text)
 		return nil, nil
@@ -113,6 +125,9 @@ func (f *fakeRex) Run(args ...string) ([]byte, error) {
 		s.busy = f.busyFor[script]
 		if code, ok := f.exits[script]; ok {
 			s.exit = ptr(code)
+			if code == noExit {
+				s.exit = nil
+			}
 		} else {
 			s.exit = ptr(0)
 		}
@@ -123,8 +138,15 @@ func (f *fakeRex) Run(args ...string) ([]byte, error) {
 			s.busy--
 			return []byte(`{"foreground":{"name":"go"},"last_exit":null}`), nil
 		}
-		b, _ := json.Marshal(map[string]any{"foreground": map[string]any{"name": "-zsh"}, "last_exit": s.exit})
-		return b, nil
+		if s.exit != nil && s.exitFile != "" {
+			if err := os.WriteFile(s.exitFile, fmt.Appendf(nil, "%d\n", *s.exit), 0o600); err != nil {
+				return nil, err
+			}
+		}
+		if s.gone != 0 {
+			return fmt.Appendf(nil, `{"foreground":null,"last_exit":{"exit_code":%d,"error":"exit status %[1]d"}}`, s.gone), nil
+		}
+		return []byte(`{"foreground":{"name":"-zsh"},"last_exit":null}`), nil
 	case args[0] == "block" && args[1] == "close":
 		f.shells[args[len(args)-1]].closed = true
 		return nil, nil
@@ -133,6 +155,8 @@ func (f *fakeRex) Run(args ...string) ([]byte, error) {
 	}
 	return nil, fmt.Errorf("unexpected rex %v", args)
 }
+
+var recordsExit = regexp.MustCompile(`(?s)^\x1b\[200~(.*)\necho \$\? > '([^']+)'\x1b\[201~$`)
 
 func ptr(n int) *int { return &n }
 
@@ -152,7 +176,9 @@ func newRail(t *testing.T, f *fakeRex, scripts ...string) *rail {
 		Place: Place{Session: "session:1", Window: "window:1"}, Float: DefaultFloat, Rail: DefaultRail}
 	clock := time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
 	r := &rail{t: t}
-	r.Model = New(spec, shells(f), func(channel string, re int64, text string) error {
+	terms := shells(f)
+	terms.Exits = t.TempDir()
+	r.Model = New(spec, terms, func(channel string, re int64, text string) error {
 		r.posts = append(r.posts, fmt.Sprintf("%s re #%d\n%s", channel, re, text))
 		return nil
 	}, func() time.Time { clock = clock.Add(time.Second); return clock })
@@ -247,14 +273,15 @@ func TestRailOpensAShellPerCommandBesideItself(t *testing.T) {
 func TestRailRunsInOrderAndStopsAtAFailure(t *testing.T) {
 	t.Parallel()
 	f := newFakeRex(t)
+	f.busyFor["go build ./..."] = 2
 	f.busyFor["go test ./..."] = 3
 	f.exits["make lint"] = 2
 	r := newRail(t, f, "go build ./...", "go test ./...", "make lint", "git push")
 	r.ticks(1)
 	if got := r.states(); !reflect.DeepEqual(got, []rowState{running, queued, queued, queued}) {
-		t.Fatalf("one idle poll ends nothing, since a builtin may still be running: %v", got)
+		t.Fatalf("the first command is still running: %v", got)
 	}
-	r.ticks(4)
+	r.ticks(2)
 	if got := r.states(); got[0] != succeeded || got[1] != running {
 		t.Fatalf("after the first finished: %v", got)
 	}
@@ -332,13 +359,71 @@ func TestRailStopRerunAndPost(t *testing.T) {
 	}
 }
 
+func TestRailWithoutAnExitCodeWaitsForABuiltinAndStopsAfterACommand(t *testing.T) {
+	t.Parallel()
+	f := newFakeRex(t)
+	f.exits["read answer"] = noExit
+	builtin := newRail(t, f, "read answer", "rm -r out")
+	builtin.ticks(20)
+	if got := builtin.states(); !reflect.DeepEqual(got, []rowState{running, queued}) {
+		t.Fatalf("a builtin that still waits has not finished: %v", got)
+	}
+	f = newFakeRex(t)
+	f.busyFor["make"], f.exits["make"] = 2, noExit
+	r := newRail(t, f, "make", "rm -r out")
+	r.ticks(12)
+	if got := r.states(); !reflect.DeepEqual(got, []rowState{finished, skipped}) {
+		t.Fatalf("an unknown result must not run the next command: %v", got)
+	}
+	if s := r.screen(); !strings.Contains(s, "? make") || strings.Contains(s, "✓") {
+		t.Fatalf("an unknown result must not look like a pass:\n%s", s)
+	}
+}
+
+func TestRailReadsTheExitOfAShellThatEnded(t *testing.T) {
+	t.Parallel()
+	f := newFakeRex(t)
+	f.exits["exit 7"] = noExit
+	r := newRail(t, f, "exit 7", "echo next")
+	f.shells[f.order[0]].gone = 7
+	r.ticks(3)
+	if got := r.states(); !reflect.DeepEqual(got, []rowState{failed, skipped}) || r.rows[0].exit != 7 {
+		t.Fatalf("%v exit %d", got, r.rows[0].exit)
+	}
+}
+
+func TestShellsRecordTheExitCodeInARealShell(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"bash", "zsh", "fish"} {
+		shell, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		s := Shells{Shell: shell, Exits: t.TempDir()}
+		l := Layer{Block: "block:01"}
+		for script, want := range map[string]int{"true": 0, "sh -c 'exit 7'": 7, "echo hi # note": 0, "cat <<EOF\nhi\nEOF\nfalse": 1} {
+			if name == "fish" && strings.Contains(script, "<<") {
+				continue
+			}
+			typed, err := s.recordExit(l, script)
+			if err != nil {
+				t.Fatal(err)
+			}
+			exec.Command(shell, "-c", typed).Run()
+			if got := s.exitOf(l); got == nil || *got != want {
+				t.Fatalf("%s: %q recorded %v, want %d", name, script, got, want)
+			}
+		}
+	}
+}
+
 func TestRailQMinimizesWhileRunningAndClosesWhenDone(t *testing.T) {
 	t.Parallel()
 	f := newFakeRex(t)
 	if _, err := shells(f).Open(railLabel("run #7"), "/work", Bounds{}, true, []string{"mission"}); err != nil {
 		t.Fatal(err)
 	}
-	f.busyFor["make"] = 6
+	f.busyFor["make"] = 8
 	r := newRail(t, f, "make", "make test")
 	r.ticks(2)
 	r.press("q")

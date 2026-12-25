@@ -140,7 +140,12 @@ func cmdHolotableRail(a Args, specPath string) int {
 		_, err = s.Post(ctx, bus.PostInput{Channel: channel, Re: re, Author: actor, Text: text})
 		return err
 	}
-	shells := runrail.Shells{Rex: rex.CLI{}, Place: spec.Place, Shell: spec.Shell}
+	exits, err := os.MkdirTemp("", "mission-run-")
+	if err != nil {
+		return emit(nil, err)
+	}
+	defer os.RemoveAll(exits)
+	shells := runrail.Shells{Rex: rex.CLI{}, Place: spec.Place, Shell: spec.Shell, Exits: exits}
 	m := runrail.New(spec, shells, post, time.Now)
 	if _, err := tea.NewProgram(m).Run(); err != nil {
 		return emit(nil, err)
