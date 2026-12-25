@@ -176,12 +176,16 @@ func (s *app) watcher() *watch.Watcher {
 
 func (s *app) captains() *sortie.Captains {
 	return &sortie.Captains{Ledger: s.ledger(), Worktree: s.worktree(), Seats: s.seats(), Files: s.Store, Repos: s.Store,
-		Host: s.Git, Procs: s.Procs, Watcher: s.watcher(), Exe: s.Exe, BeatEvery: s.BeatEvery}
+		Host: s.Git, Procs: s.Procs, Watcher: s.watcher(), Beats: s.Beats, Bus: s.Bus, Exe: s.Exe, BeatEvery: s.BeatEvery}
 }
 
 func (s *app) sorties() *sortie.Sorties {
 	return &sortie.Sorties{Ledger: s.ledger(), Captains: s.captains(), Claims: s.claims(), Worktree: s.worktree(),
 		Seats: s.seats(), Files: s.Store, Host: s.Git}
+}
+
+func (s *app) lookout() *sortie.Lookout {
+	return &sortie.Lookout{Recovery: sortie.Recovery{Sorties: s.sorties()}, Beats: s.Beats, Bus: s.Bus}
 }
 
 func (s *app) runs() *runs.Runs {

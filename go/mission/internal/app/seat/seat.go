@@ -94,7 +94,11 @@ func (s *Seats) Tab(session, label, name, cwd, line string) (window, block strin
 	}
 	window, anchor := tiledWindow(view, label)
 	if anchor == "" {
-		return s.Window(session, label, name, cwd, line)
+		window, block, e = s.Window(session, label, name, cwd, line)
+		if e == nil {
+			s.adopt(session, block, floatsLeftIn(view, label))
+		}
+		return window, block, e
 	}
 	shell := LoginShell()
 	v, e := s.Rex.Call("session.new_split", map[string]any{
