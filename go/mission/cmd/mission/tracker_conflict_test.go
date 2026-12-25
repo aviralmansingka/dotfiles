@@ -81,6 +81,7 @@ func TestAConflictKeepsBothVersions(t *testing.T) {
 func TestAConflictIsSettledFromEitherSide(t *testing.T) {
 	for _, by := range []string{"cli", "comment"} {
 		for side, want := range map[string]string{"mission": "From the CLI", "tracker": "From the ticket"} {
+			how := map[string]string{"mission": "the ticket now shows the mission's version", "tracker": "the mission now runs the tracker's version"}[side]
 			t.Run(by+" keeps "+side, func(t *testing.T) {
 				onEachEditable(t, func(t *testing.T, s *app, tr editableTracker) {
 					h, tk := bothChanged(t, s, tr)
@@ -100,7 +101,7 @@ func TestAConflictIsSettledFromEitherSide(t *testing.T) {
 							t.Fatalf("mission %q, ticket %q, conflict %+v", r.Mission.Goal, shownGoal(t, s, tk), r.State.Ticket.Conflict)
 						}
 					}
-					if n := conflictNotes(tr, tk); len(n) != 1 || !strings.Contains(n[0], "settled") {
+					if n := conflictNotes(tr, tk); len(n) != 1 || !strings.Contains(n[0], "settled**: "+how) {
 						t.Fatalf("notes %q", n)
 					}
 				})

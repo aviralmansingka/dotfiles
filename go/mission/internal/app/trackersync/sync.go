@@ -201,6 +201,10 @@ func (s *Sync) push(ctx context.Context, handle string) error {
 		}
 		next, _ := edited(snap, r.Mission)
 		switch judge(*ticket, r.Mission, next, defined) {
+		case inStep:
+			if err := (desk{specs}).settled(ctx, ticket, matchAgain); err != nil {
+				return err
+			}
 		case takeTracker:
 			publish = false
 		case conflicting:
@@ -501,7 +505,7 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 			}
 		}
 	case verdict == inStep:
-		if err := (desk{specs}).settled(ctx, &ticket, "both versions are the same now"); err != nil {
+		if err := (desk{specs}).settled(ctx, &ticket, matchAgain); err != nil {
 			return err
 		}
 		ticket.BlockHash, ticket.SpecHash = theirs, ours

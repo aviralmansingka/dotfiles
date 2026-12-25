@@ -27,6 +27,7 @@ const (
 	KeepTracker = "tracker"
 
 	conflictKey  = "conflict"
+	matchAgain   = "the mission and this ticket match again"
 	versionLimit = 6 << 10
 )
 
