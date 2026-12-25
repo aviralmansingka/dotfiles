@@ -89,6 +89,10 @@ func demoMissionCards(now time.Time) []MissionCard {
 		}
 		return s
 	}
+	after := func(s MissionStep, needs ...string) MissionStep {
+		s.Needs = append([]string{}, needs...)
+		return s
+	}
 	return []MissionCard{
 		{
 			Handle: "dotfiles/tracker-sync", Repo: demoRepo, Title: "Tracker edits flow back to the bus", Lane: LaneRunning, Status: "running",
@@ -127,10 +131,15 @@ func demoMissionCards(now time.Time) []MissionCard {
 			Goal: "Every worktree opens as a tab in the repo's Rex session.", Ticket: "#934", Captain: "captain-rex-tabs", Revision: 3, Created: at(3 * time.Hour),
 			Steps: []MissionStep{
 				passed("S01", "Tab registry", "codex", "gpt-5-codex"),
-				{ID: "S02", Title: "Reuse an open tab", Status: "running", Live: true, Harness: "claude", Model: "claude-opus-5-5", Running: "claude-opus-5-5",
+				{ID: "S02", Title: "Reuse an open tab", Needs: []string{"S01"}, Status: "running", Live: true, Harness: "claude", Model: "claude-opus-5-5", Running: "claude-opus-5-5",
 					Agent: "trooper-rex-tabs-1", Budget: 3, Checks: []MissionCheck{{Name: "cmd: go test ./internal/adapters/rex/..."}},
 					Attempts: []MissionAttempt{{ID: "run-2", Model: "claude-opus-5-5", Agent: "trooper-rex-tabs-1", Status: "running", Started: at(20 * time.Minute), Active: true}}},
-				waiting("S03", "Tape", "pi", "claude-haiku-5-5"),
+				{ID: "S03", Title: "Name tabs after their branch", Needs: []string{"S01"}, Status: "running", Live: true, Harness: "codex", Model: "gpt-5-codex", Running: "gpt-5-codex",
+					Agent: "trooper-rex-tabs-2", Budget: 3, Checks: []MissionCheck{{Name: "cmd: go test ./internal/app/rextabs/..."}},
+					Attempts: []MissionAttempt{{ID: "run-3", Model: "gpt-5-codex", Agent: "trooper-rex-tabs-2", Status: "running", Started: at(18 * time.Minute), Active: true}}},
+				after(waiting("S04", "Close tabs with their worktree", "codex", "gpt-5-codex"), "S02"),
+				after(waiting("S05", "Update the runbook", "pi", "claude-haiku-5-5")),
+				after(waiting("S06", "Drive tape", "pi", "claude-haiku-5-5"), "S03", "S04"),
 			},
 		},
 		{

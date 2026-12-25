@@ -147,11 +147,15 @@ func (m *Model) cardLines(c MissionCard, in int) []string {
 			}
 		}
 	case LaneRunning:
-		if ok {
-			l = append(l, m.stepIcon(cur)+" "+muted.Render(cur.ID+" ")+m.runsOn(cur)+muted.Render(fmt.Sprintf(" %d/%d", len(cur.Attempts), cur.Budget)))
-			if len(cur.Checks) > 0 {
+		live := slices.DeleteFunc(slices.Clone(c.Steps), func(s MissionStep) bool { return !s.Live })
+		if len(live) == 0 && ok {
+			live = append(live, cur)
+		}
+		for _, s := range live {
+			l = append(l, m.stepIcon(s)+" "+muted.Render(s.ID+" ")+m.runsOn(s)+muted.Render(fmt.Sprintf(" %d/%d", len(s.Attempts), s.Budget)))
+			if len(s.Checks) > 0 {
 				var dots string
-				for _, ch := range cur.Checks {
+				for _, ch := range s.Checks {
 					dots += m.verdictMark(ch.Verdict)
 				}
 				l = append(l, dots+muted.Render(" verifiers"))
@@ -364,14 +368,19 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 
 func (m *Model) stepList(c MissionCard, w int) []string {
 	muted := m.pal.fg(m.pal.muted)
+	rail, rw := stepRail(c.Steps)
 	var out []string
 	for i, s := range c.Steps {
+		if rail[i].join != "" {
+			out = append(out, fit(muted.Render(rail[i].join), w))
+		}
+		lanes := m.railCells(rail[i], rw, "")
 		var dots string
 		for _, ch := range s.Checks {
 			dots += m.verdictMark(ch.Verdict)
 		}
-		r1 := right(m.stepIcon(s)+" "+muted.Render(s.ID)+" "+m.pal.fg(m.pal.bright).Render(s.Title), dots, w)
-		r2 := "     " + muted.Render(s.Harness+" · ") + m.runsOn(s)
+		r1 := right(m.railCells(rail[i], rw, m.stepIcon(s))+" "+muted.Render(s.ID)+" "+m.pal.fg(m.pal.bright).Render(s.Title), dots, w)
+		r2 := lanes + "    " + muted.Render(s.Harness+" · ") + m.runsOn(s)
 		if i == m.msn.step {
 			r1, r2 = paint(r1, w, m.pal.selBg), paint(r2, w, m.pal.selBg)
 		}
@@ -382,7 +391,7 @@ func (m *Model) stepList(c MissionCard, w int) []string {
 		}
 		for _, g := range c.Gates {
 			if g.After == s.ID {
-				out = append(out, fit("  "+m.gateIcon(g)+" "+m.pal.fg(m.pal.stateBlocked).Render(g.ID)+" "+m.gateWord(g), w))
+				out = append(out, fit(lanes+" "+m.gateIcon(g)+" "+m.pal.fg(m.pal.stateBlocked).Render(g.ID)+" "+m.gateWord(g), w))
 			}
 		}
 	}
@@ -412,6 +421,7 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 	s := c.Steps[m.msn.step]
 	muted, text, bright := m.pal.fg(m.pal.muted), m.pal.fg(m.pal.text), m.pal.fg(m.pal.bright)
 	out := []string{m.titleStyle(true).Render(s.ID+" · "+s.Title) + "  " + muted.Render(s.Status), ""}
+	out = append(out, m.needsLines(c, s, w)...)
 	if p := m.msn.pick; p != nil {
 		out = append(out, inspectorHead(m, "runs on")+muted.Render("   writes the step's harness and model labels"), "")
 		hs := ""
