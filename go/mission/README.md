@@ -154,7 +154,10 @@ attempt fails if budget remains. The general can reopen a failed or canceled
 mission with fresh budgets. Implementation steps work on `mission/<slug>-SNN`
 and squash-merge onto the mission branch; scratch reopen cuts
 `mission/<slug>-sortie-N`. A pending checkpoint holds the merge until acceptance.
-On success the captain opens the mission PR; deterministic opening is #699.
+On success the CLI pushes the mission branch to `origin` and opens one pull request
+with the goal and a section per step. The link goes on the ledger, in `mission list`
+and in the mission channel. If the push or GitHub fails, the mission stays
+succeeded and `mission pr REPO/SLUG` retries.
 
 The captain's 30-second watcher only alerts about local stale or quiet troopers.
 Stale means no heartbeat for two minutes; quiet means no progress for three times

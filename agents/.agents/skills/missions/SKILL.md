@@ -153,8 +153,9 @@ on the step it follows; in Holotable, `A` and `V` do the same. Either clears the
 checkpoint's inbox entries. Otherwise the permitted rank can change an eligible
 definition or retry a failed step. Retry resets the unmerged step branch to its
 recorded base and adds the note to the new briefing. Do not weaken checks to
-get a pass. The repository queue squash-merges the eventual mission PR. On
-success the captain opens that PR; automatic PR opening is follow-up #699.
+get a pass. On success the CLI pushes the mission branch and opens the pull
+request itself; no agent opens one. `mission list` shows its link, or the retry
+command if the push or GitHub failed. The repository queue squash-merges it.
 
 An attempt is one step try, with a budget per step. A sortie is one mission try.
 Both defaults are three. A failure that spends a step's last attempt ends the
