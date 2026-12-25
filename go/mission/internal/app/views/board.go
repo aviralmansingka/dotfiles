@@ -1,6 +1,7 @@
 package views
 
 import (
+	"slices"
 	"strings"
 
 	"mission.local/prototype/internal/app/claims"
@@ -25,20 +26,22 @@ type Views struct {
 const StateReady = "ready"
 
 type StepRow struct {
-	Handle      string  `json:"handle"`
-	TicketURL   string  `json:"ticket_url,omitempty"`
-	Step        string  `json:"step"`
-	Title       string  `json:"title"`
-	State       string  `json:"state"`
-	Claim       string  `json:"claim,omitempty"`
-	ClaimSince  string  `json:"claim_since,omitempty"`
-	Run         string  `json:"run,omitempty"`
-	Holder      string  `json:"holder,omitempty"`
-	Harness     string  `json:"harness,omitempty"`
-	Machine     string  `json:"machine,omitempty"`
-	Checks      string  `json:"checks,omitempty"`
-	Review      string  `json:"review,omitempty"`
-	NextCommand *string `json:"next_command"`
+	Handle      string   `json:"handle"`
+	TicketURL   string   `json:"ticket_url,omitempty"`
+	Step        string   `json:"step"`
+	Title       string   `json:"title"`
+	State       string   `json:"state"`
+	Needs       []string `json:"needs,omitempty"`
+	WaitingOn   []string `json:"waiting_on,omitempty"`
+	Claim       string   `json:"claim,omitempty"`
+	ClaimSince  string   `json:"claim_since,omitempty"`
+	Run         string   `json:"run,omitempty"`
+	Holder      string   `json:"holder,omitempty"`
+	Harness     string   `json:"harness,omitempty"`
+	Machine     string   `json:"machine,omitempty"`
+	Checks      string   `json:"checks,omitempty"`
+	Review      string   `json:"review,omitempty"`
+	NextCommand *string  `json:"next_command"`
 }
 
 func (s *Views) Board(scope, state string) ([]StepRow, error) {
@@ -71,16 +74,17 @@ func (s *Views) Board(scope, state string) ([]StepRow, error) {
 func (s *Views) Rows(r mission.Record) []StepRow { return s.rowsOf(r) }
 
 func (s *Views) rowsOf(r mission.Record) []StepRow {
-	next, nextErr := mission.NextStep(r.Mission, r.State)
 	rows := []StepRow{}
-	for _, st := range r.Mission.Steps {
+	for i, st := range r.Mission.Steps {
 		ss := r.State.Steps[st.ID]
-		row := StepRow{Handle: r.Handle, Step: st.ID, Title: st.Title, State: string(ss.Status)}
+		row := StepRow{Handle: r.Handle, Step: st.ID, Title: st.Title, State: string(ss.Status), Needs: r.Mission.StepNeeds(i)}
 		if r.State.Ticket != nil {
 			row.TicketURL = r.State.Ticket.URL
 		}
-		if nextErr == nil && next.ID == st.ID && ss.Status != mission.StepRunning {
+		if mission.Ready(r.Mission, r.State, st.ID) {
 			row.State = StateReady
+		} else if ss.Status == mission.StepPending {
+			row.WaitingOn = r.Mission.Unmet(r.State, st.ID)
 		}
 		if r.State.Status == ledger.ClosedStatus && ss.Status != mission.StepPassed {
 			row.State = string(ledger.ClosedStatus)
@@ -114,15 +118,8 @@ func waitingReview(r mission.Record, step string) string {
 		if cp.After == step {
 			return cp.ID
 		}
-		gated := false
-		for _, st := range r.Mission.Steps {
-			if gated && !r.State.Passed(st.ID) {
-				if st.ID == step {
-					return cp.ID
-				}
-				break
-			}
-			gated = gated || st.ID == cp.After
+		if !r.State.Passed(step) && slices.Contains(r.Mission.Unmet(r.State, step), cp.After) {
+			return cp.ID
 		}
 	}
 	return ""

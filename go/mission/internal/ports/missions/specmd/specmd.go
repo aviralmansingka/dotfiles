@@ -21,6 +21,8 @@ type Page struct {
 const (
 	goalHeading       = "## Goal"
 	briefHeading      = "## Brief"
+	needsHeading      = "## Needs"
+	needsNothing      = "none"
 	acceptanceHeading = "## Acceptance"
 	checksHeading     = "## Checks"
 	separator         = " · "
@@ -106,6 +108,16 @@ func StepPage(st mission.Step) Page {
 	if s := strings.TrimSpace(st.Instructions); s != "" {
 		parts = append(parts, s)
 	}
+	if st.Needs != nil {
+		lines := []string{needsHeading}
+		for _, need := range st.Needs {
+			lines = append(lines, "- "+need)
+		}
+		if len(st.Needs) == 0 {
+			lines = append(lines, "- "+needsNothing)
+		}
+		parts = append(parts, strings.Join(lines, "\n"))
+	}
 	if s := strings.TrimSpace(st.Acceptance); s != "" {
 		parts = append(parts, acceptanceHeading+"\n"+s)
 	}
@@ -125,24 +137,42 @@ func StepPage(st mission.Step) Page {
 
 func ParseStep(p Page) mission.Step {
 	key, title := Key(p.Title)
-	sections := split(p.Body, acceptanceHeading, checksHeading)
+	sections := split(p.Body, needsHeading, acceptanceHeading, checksHeading)
 	st := mission.Step{ID: key, Title: title, Instructions: strings.TrimSpace(sections[""]), Acceptance: strings.TrimSpace(sections[acceptanceHeading])}
-	for _, line := range strings.Split(sections[checksHeading], "\n") {
-		line = strings.TrimSpace(line)
-		item, ok := strings.CutPrefix(line, "- ")
-		if !ok {
-			item, ok = strings.CutPrefix(line, "* ")
+	for _, item := range items(sections[checksHeading]) {
+		if c := uncode(item); c != "" {
+			st.Checks = append(st.Checks, c)
 		}
-		if ok {
-			if c := uncode(item); c != "" {
-				st.Checks = append(st.Checks, c)
-			}
+	}
+	for _, item := range items(sections[needsHeading]) {
+		if st.Needs == nil {
+			st.Needs = mission.Needs{}
+		}
+		if need, _ := Key(uncode(item)); need != "" {
+			st.Needs = append(st.Needs, need)
+		} else if !strings.EqualFold(uncode(item), needsNothing) {
+			st.Needs = append(st.Needs, uncode(item))
 		}
 	}
 	if len(p.Labels) > 0 {
 		st.Labels = maps.Clone(p.Labels)
 	}
 	return st
+}
+
+func items(section string) []string {
+	var out []string
+	for _, line := range strings.Split(section, "\n") {
+		line = strings.TrimSpace(line)
+		item, ok := strings.CutPrefix(line, "- ")
+		if !ok {
+			item, ok = strings.CutPrefix(line, "* ")
+		}
+		if ok {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 func CheckpointPage(cp mission.Checkpoint) Page {
@@ -227,6 +257,7 @@ func uncode(text string) string {
 type canonicalStep struct {
 	ID           string         `yaml:"id"`
 	Title        string         `yaml:"title"`
+	Needs        mission.Needs  `yaml:"needs,omitempty"`
 	Labels       mission.Labels `yaml:"labels,omitempty"`
 	Checks       []string       `yaml:"checks"`
 	Instructions string         `yaml:"instructions,omitempty"`
@@ -249,7 +280,7 @@ func Hash(m mission.Mission) string {
 		c.Labels = m.Labels
 	}
 	for _, st := range m.Steps {
-		cs := canonicalStep{ID: st.ID, Title: strings.TrimSpace(st.Title), Checks: mission.StepChecks(st),
+		cs := canonicalStep{ID: st.ID, Title: strings.TrimSpace(st.Title), Needs: st.Needs, Checks: mission.StepChecks(st),
 			Instructions: strings.TrimSpace(st.Instructions), Acceptance: strings.TrimSpace(st.Acceptance)}
 		if len(st.Labels) > 0 {
 			cs.Labels = st.Labels

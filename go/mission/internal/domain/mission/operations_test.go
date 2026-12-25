@@ -222,22 +222,22 @@ func TestCloseRefusesOpenWorkUnlessForced(t *testing.T) {
 
 func TestCancelReleasesTheActiveRun(t *testing.T) {
 	r, a := claimed(t, begun(t, shape(1, nil)), "S01")
-	must(t, r.Cancel("not needed", ""))
+	must(t, r.Cancel("not needed", func(string) string { return "" }))
 	a, _ = mission.FindAttempt(&r.State, a.ID)
 	if r.State.Status != mission.StatusCanceled || r.State.CloseNote != "not needed" || a.Status != mission.AttemptReleased || r.State.Steps["S01"].Status != mission.StepPending {
 		t.Fatalf("canceled: %+v", r.State)
 	}
-	wantCode(t, r.Cancel("twice", ""), "invalid_move")
+	wantCode(t, r.Cancel("twice", func(string) string { return "" }), "invalid_move")
 }
 
 func TestStopAndResumeRun(t *testing.T) {
 	r, a := claimed(t, begun(t, shape(1, nil)), "S01")
-	must(t, r.State.StopRun("halt"))
+	r.State.StopRuns("halt")
 	if a.Status != mission.AttemptStopped || a.Events[len(a.Events)-1].Summary != "halt" {
 		t.Fatalf("stopped: %+v", a)
 	}
 	n := len(a.Events)
-	must(t, r.State.StopRun("again"))
+	r.State.StopRuns("again")
 	if len(a.Events) != n {
 		t.Fatal("stopping a stopped run recorded another event")
 	}
@@ -249,7 +249,7 @@ func TestStopAndResumeRun(t *testing.T) {
 		t.Fatalf("resumed: %+v", a)
 	}
 	idle := fresh(shape(1, nil))
-	must(t, idle.State.StopRun("idle"))
+	idle.State.StopRuns("nothing")
 }
 
 func reviewed(t *testing.T, m mission.Mission) mission.Record {
@@ -423,8 +423,8 @@ func TestAdoptAttempts(t *testing.T) {
 	if b.Status != mission.AttemptInterrupted || !strings.Contains(b.Events[0].Summary, "attempt-c owns the ledger") {
 		t.Fatalf("orphan: %+v", b)
 	}
-	if r.State.Steps["S02"].Status != mission.StepFailed || r.State.Steps["S02"].Attempt != "attempt-b" {
-		t.Fatalf("orphan step: %+v", r.State.Steps["S02"])
+	if r.State.Steps["S02"].Status != mission.StepRunning || r.State.Steps["S02"].Attempt != "attempt-c" {
+		t.Fatalf("adopted step: %+v", r.State.Steps["S02"])
 	}
 }
 
