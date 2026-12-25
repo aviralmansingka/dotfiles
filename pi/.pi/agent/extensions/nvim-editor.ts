@@ -52,13 +52,16 @@ local function bare()
 	end
 end
 
-function _G.pi_prompt_state()
+_G.pi_prompt_revision = 0
+function _G.pi_prompt_sync()
+	if vim.api.nvim_get_current_buf() ~= buffer then return end
 	local height = vim.api.nvim_win_text_height(0, {}).all
 	if height <= vim.api.nvim_win_get_height(0) and vim.fn.line("w0") > 1 then
 		vim.fn.winrestview({ topline = 1, skipcol = 0 })
 	end
 	local cursor = vim.api.nvim_win_get_cursor(0)
-	return {
+	vim.rpcnotify(channel, "pi_sync", {
+		revision = pi_prompt_revision,
 		lines = vim.api.nvim_buf_get_lines(buffer, 0, -1, false),
 		line = cursor[1] - 1,
 		byte = cursor[2],
@@ -66,12 +69,7 @@ function _G.pi_prompt_state()
 		height = height,
 		above = vim.fn.line("w0") - 1,
 		below = vim.fn.line("$") - vim.fn.line("w$"),
-	}
-end
-
-local function sync()
-	if vim.api.nvim_get_current_buf() ~= buffer then return end
-	vim.rpcnotify(channel, "pi_sync", pi_prompt_state())
+	})
 end
 
 vim.api.nvim_create_autocmd({ "BufEnter", "WinEnter", "VimResized", "OptionSet" }, {
@@ -80,7 +78,7 @@ vim.api.nvim_create_autocmd({ "BufEnter", "WinEnter", "VimResized", "OptionSet" 
 })
 vim.api.nvim_create_autocmd(
 	{ "TextChanged", "TextChangedI", "TextChangedP", "CursorMoved", "CursorMovedI", "ModeChanged", "VimResized", "WinScrolled" },
-	{ group = group, callback = sync }
+	{ group = group, callback = pi_prompt_sync }
 )
 vim.keymap.set({ "i", "n" }, "<CR>", function()
 	local lines = vim.api.nvim_buf_get_lines(buffer, 0, -1, false)
@@ -92,11 +90,12 @@ bare()
 vim.cmd("startinsert")
 `;
 const SET_TEXT_LUA = `
-local lines, line, byte, insert = ...
+local revision, lines, line, byte, insert = ...
+_G.pi_prompt_revision = revision
 vim.api.nvim_buf_set_lines(0, 0, -1, false, lines)
 vim.api.nvim_win_set_cursor(0, { line + 1, byte })
 if insert then vim.cmd("startinsert") end
-return pi_prompt_state()
+pi_prompt_sync()
 `;
 const KEY_NAMES: Record<string, string> = {
 	enter: "CR",
@@ -215,6 +214,7 @@ export class NvimGrid {
 }
 
 interface PromptState {
+	revision: number;
 	lines: string[];
 	line: number;
 	byte: number;
@@ -235,8 +235,7 @@ export class NvimEditor extends RoundedEditor {
 	private ready = false;
 	private typedEarly: string[] = [];
 	private size = { width: 80, height: 5 };
-	private prompt: PromptState = { lines: [""], line: 0, byte: 0, mode: "i", height: 1, above: 0, below: 0 };
-	private unsettledWrites = 0;
+	private prompt: PromptState = { revision: 0, lines: [""], line: 0, byte: 0, mode: "i", height: 1, above: 0, below: 0 };
 	private provider?: AutocompleteProvider;
 	private completion?: Completion;
 	private completionRequest?: AbortController;
@@ -278,14 +277,17 @@ export class NvimEditor extends RoundedEditor {
 		if (method === "redraw") {
 			this.grid.redraw(params);
 			if (params.some(([name]) => name === "flush")) this.tui.requestRender();
-		} else if (method === "pi_sync" && this.ready && !this.unsettledWrites) {
+		} else if (method === "pi_sync" && this.ready) {
 			this.synced(params[0]);
 		} else if (method === "pi_submit") {
+			this.prompt = { ...this.prompt, lines: [""], line: 0, byte: 0, height: 1, above: 0, below: 0 };
+			this.onChange?.("");
 			this.submit(params[0]);
 		}
 	}
 
 	private synced(state: PromptState): void {
+		if (state.revision !== this.prompt.revision) return;
 		const { lines, line, byte } = this.prompt;
 		const textChanged = state.lines.join("\n") !== lines.join("\n");
 		const cursorMoved = state.line !== line || state.byte !== byte;
@@ -299,22 +301,16 @@ export class NvimEditor extends RoundedEditor {
 
 	private write(insert = false): void {
 		if (!this.ready) return;
-		const { lines, line, byte } = this.prompt;
-		this.unsettledWrites++;
+		const { revision, lines, line, byte } = this.prompt;
 		this.nvim
-			.request("nvim_exec_lua", SET_TEXT_LUA, [lines, line, byte, insert])
-			.then(
-				(state: PromptState) => {
-					if (--this.unsettledWrites === 0) this.synced(state);
-				},
-				() => this.unsettledWrites--,
-			);
+			.request("nvim_exec_lua", SET_TEXT_LUA, [revision, lines, line, byte, insert])
+			.catch(() => {});
 	}
 
 	private replace(lines: string[], line: number, column: number, insert = false): void {
 		const changed = lines.join("\n") !== this.getText();
 		this.closeCompletion();
-		this.prompt = { ...this.prompt, lines, line, byte: Buffer.byteLength(lines[line].slice(0, column)) };
+		this.prompt = { ...this.prompt, revision: this.prompt.revision + 1, lines, line, byte: Buffer.byteLength(lines[line].slice(0, column)) };
 		this.write(insert);
 		if (changed) this.onChange?.(this.getText());
 		this.tui.requestRender();
@@ -322,7 +318,8 @@ export class NvimEditor extends RoundedEditor {
 
 	private submit(lines: string[]): void {
 		this.promptIndex = -1;
-		this.replace([""], 0, 0, true);
+		this.closeCompletion();
+		this.tui.requestRender();
 		this.onSubmit?.(lines.join("\n").trim());
 	}
 
@@ -472,7 +469,11 @@ export class NvimEditor extends RoundedEditor {
 		} else if (matches("tui.input.tab")) {
 			this.applyCompletion();
 		} else if (matches("tui.select.confirm")) {
-			if (this.confirmAutocomplete() === "submit") this.submit(this.getLines());
+			if (this.confirmAutocomplete() === "submit") {
+				const lines = this.getLines();
+				this.replace([""], 0, 0, true);
+				this.submit(lines);
+			}
 		} else {
 			return false;
 		}

@@ -20,7 +20,8 @@ const notify = (method, ...params) => send([2, method, params]);
 let text = "";
 let byte = 0;
 let mode = "i";
-const state = () => ({ lines: text.split("\\n"), line: text.split("\\n").length - 1, byte, mode, height: 1, above: 0, below: 0 });
+let revision = 0;
+const state = () => ({ revision, lines: text.split("\\n"), line: text.split("\\n").length - 1, byte, mode, height: 1, above: 0, below: 0 });
 const uiMode = (name) => notify("redraw", ["mode_change", [name, 0]], ["flush", []]);
 const type = (added) => { text += added; byte = Buffer.byteLength(text.split("\\n").at(-1)); notify("pi_sync", state()); };
 process.stdin.on("end", () => process.exit(0));
@@ -30,10 +31,11 @@ process.stdin.on("data", (chunk) => {
 		if (method === "nvim_ui_attach") {
 			notify("redraw", ["grid_resize", [1, params[0], params[1]]], ["mode_change", ["insert", 0]], ["flush", []]);
 		} else if (method === "nvim_get_api_info") result = [1, {}];
-		else if (method === "nvim_exec_lua" && Array.isArray(params[1][0])) {
-			text = params[1][0].join("\\n");
-			byte = params[1][2];
-			result = state();
+		else if (method === "nvim_exec_lua" && params[1].length > 1) {
+			[revision] = params[1];
+			text = params[1][1].join("\\n");
+			byte = params[1][3];
+			notify("pi_sync", state());
 		} else if (method === "nvim_paste") type(params[0]);
 		else if (method === "nvim_input") {
 			if (params[0] === "<CR>") {
@@ -178,10 +180,16 @@ exports.SelectList = class {
 	assert.equal(editor.getText(), "draft", "the draft moves into Neovim");
 	editor.handleInput("!");
 	editor.handleInput("\r");
-	await until(() => submitted.length, "Enter submits");
+	await until(() => submitted.includes("draft!"), "Enter submits");
 	assert.deepEqual(submitted, ["draft!"], "keys typed while Neovim starts are kept");
 	assert.match(plain(editor.render(40)).at(-1), /INSERT/, "the bottom border shows the Neovim mode");
 	assert.equal(editor.getText(), "", "submitting clears the prompt");
+
+	editor.handleInput("a");
+	editor.handleInput("\r");
+	editor.handleInput("b");
+	await until(() => submitted.at(-1) === "a" && editor.getText() === "b", "keys typed right after Enter stay in the next prompt");
+	editor.setText("");
 
 	editor.handleInput("\x1b[A");
 	assert.equal(editor.getText(), "an earlier prompt", "Up recalls the session's prompts");
