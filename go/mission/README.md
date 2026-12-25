@@ -83,6 +83,11 @@ attempts, statuses and decisions. Neither side writes the other's fields.
   closing the mission as completed ends it as succeeded, and closing it as not
   planned cancels it. A comment that starts with
   `/accept`, `/revise` or `/cancel` acts as the mapped actor.
+- When the mission and its ticket both changed since they last matched, neither
+  is overwritten. The ticket gets one comment with both versions, holotable
+  lists the mission under Your call, and the mission keeps running its own.
+  Comment `/keep tracker` or `/keep mission`, or run
+  `mission tracker keep REPO/SLUG tracker|mission`.
 
 `MISSION_TRACKER_ACTORS=login=actor,…` maps tracker users to mission actors;
 comments from anyone else are ignored. `MISSION_TRACKER_OWNER_ACTOR` acts for
@@ -93,7 +98,8 @@ and `LINEAR_API_KEY`.
 
 A tracker outage does not fail the command: the write commits on the bus, its
 events wait in the bus outbox, and the next write or refresh retries
-them. Check logs, evidence files, worktrees, branches, heartbeats, chat and
+them. Holotable's Missions page and `mission doctor` say how many writes are
+waiting and why. Check logs, evidence files, worktrees, branches, heartbeats, chat and
 agent sessions do not leave the machine.
 
 ## Commands
@@ -817,7 +823,8 @@ whatever the hour it runs.
 
 Drives run the real binary in a private tmux server, without VHS. From the repo root,
 `scripts/verify-missions ui` runs every `tapes/drive/*.drive` scenario through
-`go test ./internal/e2e` (opt-in with `MISSION_E2E=1`; it skips without tmux), checks
+`go test ./internal/e2e` (opt-in with `MISSION_E2E=1`; it skips without tmux; CI runs it
+through `scripts/test-holotable-ui.sh`), checks
 that no tmux server or process outlives a run, and turns each capture into a PNG under
 `tapes/out/drive/<scenario>/`. One scenario: `scripts/holo-drive
 go/mission/tapes/drive/desktop-chat.drive`; `scripts/holo-drive` with no arguments prints

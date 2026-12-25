@@ -6,6 +6,7 @@ skill frontmatter, test discovery. This file holds only what no check can catch.
 - A project owns one Rex session (`mission project list`; without a project, the repository does);
   every mission or worktree is a tab inside it, never a session of its own. Reuse an existing worktree tab instead of starting a second session for it.
 - Tests never launch live pi, nvim, or tmux sessions: fake the binary on `PATH` instead.
+  The exception is `scripts/holo-drive`, which owns a private tmux server.
 - Register a rarely used tool with `exposure: "deferred"` and name it in the subagent profiles
   that need it; captains reach it through `tool_search`.
 - terminal-browser: a resize can multiply page zoom up to 500% (#618), so do not open a page in

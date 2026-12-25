@@ -18,3 +18,14 @@ func TestSeatsNeverCarryTheDatabasePassword(t *testing.T) {
 		t.Errorf("StateEnv() = %v", env)
 	}
 }
+
+func TestSeatsReachABusWithFilesInR2ThroughItsServer(t *testing.T) {
+	t.Setenv("MISSION_BUS", "/lab/bus.db")
+	if env := StateEnv(t.TempDir()); !strings.Contains(strings.Join(env, "\n"), "MISSION_BUS=/lab/bus.db") {
+		t.Errorf("StateEnv() = %v", env)
+	}
+	t.Setenv("MISSION_R2_BUCKET", "files")
+	if env := StateEnv(t.TempDir()); strings.Contains(strings.Join(env, "\n"), "MISSION_BUS=") {
+		t.Errorf("StateEnv() = %v", env)
+	}
+}

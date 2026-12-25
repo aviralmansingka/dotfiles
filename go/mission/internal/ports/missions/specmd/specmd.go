@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"go.yaml.in/yaml/v3"
 
@@ -293,6 +294,89 @@ func Layout(m mission.Mission) []Entry {
 		if !placed[cp.ID] {
 			out = append(out, Entry{Key: cp.ID, Checkpoint: true, Page: CheckpointPage(cp)})
 		}
+	}
+	return out
+}
+
+func SameWords(a, b mission.Mission) bool { return Hash(words(a)) == Hash(words(b)) }
+
+func words(m mission.Mission) mission.Mission {
+	plain := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if unicode.IsLetter(r) || unicode.IsNumber(r) {
+				return r
+			}
+			return -1
+		}, s)
+	}
+	m.Goal, m.Body = plain(m.Goal), plain(m.Body)
+	m.Steps = slices.Clone(m.Steps)
+	for i := range m.Steps {
+		m.Steps[i].Instructions, m.Steps[i].Acceptance = plain(m.Steps[i].Instructions), plain(m.Steps[i].Acceptance)
+	}
+	return m
+}
+
+func Diff(ours, theirs mission.Mission) []mission.SpecChange {
+	a, b := parts(ours), parts(theirs)
+	var out []mission.SpecChange
+	for _, p := range a {
+		if other := find(b, p.name); other != p.text {
+			out = append(out, mission.SpecChange{Part: p.name, Mission: p.text, Tracker: other})
+		}
+	}
+	for _, p := range b {
+		if !slices.ContainsFunc(a, func(q part) bool { return q.name == p.name }) {
+			out = append(out, mission.SpecChange{Part: p.name, Tracker: p.text})
+		}
+	}
+	if len(out) == 0 {
+		out = append(out, mission.SpecChange{Part: "Order", Mission: names(a), Tracker: names(b)})
+	}
+	return out
+}
+
+type part struct{ name, text string }
+
+func find(all []part, name string) string {
+	for _, p := range all {
+		if p.name == name {
+			return p.text
+		}
+	}
+	return ""
+}
+
+func names(all []part) string {
+	var out []string
+	for _, p := range all {
+		out = append(out, p.name)
+	}
+	return strings.Join(out, ", ")
+}
+
+func parts(m mission.Mission) []part {
+	labels := func(l mission.Labels) string {
+		var out []string
+		for k, v := range l {
+			out = append(out, k+":"+v)
+		}
+		slices.Sort(out)
+		return strings.Join(out, ", ")
+	}
+	out := []part{{"Title", strings.TrimSpace(m.Title)}, {"Goal", strings.TrimSpace(m.Goal)}, {"Brief", strings.TrimSpace(m.Body)},
+		{"Kind", m.Kind}, {"Labels", labels(m.Labels)}}
+	m.Steps = slices.Clone(m.Steps)
+	for i := range m.Steps {
+		m.Steps[i].Checks = mission.StepChecks(m.Steps[i])
+	}
+	for _, e := range Layout(m) {
+		_, title := Key(e.Page.Title)
+		text := strings.TrimSpace(title + "\n\n" + strings.TrimSpace(e.Page.Body))
+		if l := labels(e.Page.Labels); l != "" {
+			text += "\n\nLabels: " + l
+		}
+		out = append(out, part{e.Key, text})
 	}
 	return out
 }

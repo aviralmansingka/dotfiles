@@ -307,6 +307,14 @@ else
 
   check "legit: the service deletes fleet-host-test01 (204)" \
     [ "$(svc DELETE auth/approle/role/fleet-host-test01)" = 204 ]
+  check "legit: the service writes the role claim of fleet-host-test01 (200)" \
+    [ "$(svc POST secret/data/fleet/identity/roles/fleet-host-test01 '{"data":{"host_id":"host-test01"},"options":{"cas":0}}')" = 200 ]
+  check "legit: the service deletes the role claim of fleet-host-test01 (204)" \
+    [ "$(svc DELETE secret/metadata/fleet/identity/roles/fleet-host-test01)" = 204 ]
+  check "legit: the role claim of fleet-host-test01 is gone (404)" \
+    [ "$(svc GET secret/data/fleet/identity/roles/fleet-host-test01)" = 404 ]
+  check "the service cannot delete other fleet metadata (403)" \
+    [ "$(svc DELETE secret/metadata/fleet/tailscale-oauth)" = 403 ]
 fi
 rm -f -- "$tmp/svc.hdr" "$tmp/svc.json"
 

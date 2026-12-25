@@ -33,9 +33,9 @@ var Harnesses = []Harness{
 	{
 		Name: "claude", Binary: "claude", Env: "CLAUDECODE", PresetSession: "{uuid}",
 		Interactive:    []string{"claude", "--session-id", "{session}", "{brief_text}"},
-		Headless:       []string{"claude", "-p", "--session-id", "{session}", "{brief_text}"},
+		Headless:       []string{"claude", "-p", "--permission-mode", "auto", "--session-id", "{session}", "{brief_text}"},
 		Resume:         []string{"claude", "--resume", "{session}", "{message}"},
-		ResumeHeadless: []string{"claude", "-p", "--resume", "{session}", "{message}"},
+		ResumeHeadless: []string{"claude", "-p", "--permission-mode", "auto", "--resume", "{session}", "{message}"},
 		Model:          []string{"--model", "{model}"},
 		Transcript:     "~/.claude/projects/{cwd_slug}/{session}.jsonl",
 	},

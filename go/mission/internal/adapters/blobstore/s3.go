@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -62,13 +63,12 @@ func (s *S3) Presign(method, sha string, ttl time.Duration) (string, http.Header
 		return "", nil, fmt.Errorf("%w: blob %q is not a SHA-256", bus.ErrInvalid, sha)
 	}
 	header := http.Header{}
-	payload := unsignedPayload
 	if method == http.MethodPut {
-		header.Set("X-Amz-Content-Sha256", sha)
-		payload = sha
+		sum, _ := hex.DecodeString(sha)
+		header.Set("X-Amz-Checksum-Sha256", base64.StdEncoding.EncodeToString(sum))
 	}
 	u := s.Endpoint + "/" + s.Bucket + "/" + sha
-	signed, err := Presign(method, u, header, payload, s.Region, s.AccessKey, s.SecretKey, s.Now(), ttl)
+	signed, err := Presign(method, u, header, unsignedPayload, s.Region, s.AccessKey, s.SecretKey, s.Now(), ttl)
 	return signed, header, err
 }
 

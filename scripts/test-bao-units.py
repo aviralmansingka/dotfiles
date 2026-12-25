@@ -22,7 +22,7 @@ MIGRATED = {
     "fleet-provision-postgres": [f"host/{H}/fleet-provision-postgres"],
     "fleet-provision-temporal-schema": [f"host/{H}/fleet-provision-temporal"],
     "fleet-provision-temporal": [f"host/{H}/fleet-provision-temporal"],
-    "mission-slack": [f"host/{H}/mission-slack"],
+    "mission-slack": ["shared/mission-cloud", f"host/{H}/mission-slack"],
 }
 STARTED = ["pi-stt-worker", "pi-telegram", "pi-whatsapp", "mission-slack"]
 PI_LAYERS = [f"host/{H}/pi-mcp-oauth", "shared/opengateway"]

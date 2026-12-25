@@ -226,6 +226,10 @@ let
       capabilities = ["create", "read", "update", "delete"]
     }
 
+    path "secret/metadata/fleet/identity/roles/*" {
+      capabilities = ["read", "list", "delete"]
+    }
+
     # Host canaries and enrollment material, written when a host is created and
     # removed with the identity when it is torn down. A host's tree is
     # `hosts/<role name>/` (`fleet-host-<id>`), the segment the `fleet-host`
