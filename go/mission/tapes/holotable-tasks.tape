@@ -69,15 +69,14 @@ Enter
 Sleep 1500ms
 
 # enter opens the task card on the claimed step: holder and countdown,
-# owner and needs, board's actions (stubbed in the prototype), and the
-# event history.
+# owner and needs, the keys that work on it, and the event history.
 Type "jj"
 Sleep 600ms
 Enter
 Sleep 2500ms
 Screenshot tapes/out/holotable-tasks-detail.png
-# An action board offers here (a assign…) says it is a prototype stub.
-Type "a"
+# A key the acting profile may not use says who may.
+Type "n"
 Sleep 1500ms
 
 # The source completes S03 with no key press: the card, the row and the

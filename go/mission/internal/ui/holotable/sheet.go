@@ -46,7 +46,7 @@ func (m *Model) sheetPane(w, h int) []string {
 	blank := strings.Repeat(" ", tw)
 	lines := []string{m.sheetHead(tw)}
 	if m.view.kind == entryTasks {
-		lines = append(lines, window(m.threadText, m.threadVP, tw, m.listRows(), blank)...)
+		lines = append(lines, m.taskCard(tw, m.listRows())...)
 	} else {
 		lines = append(lines, m.threadPin...)
 		list := window(m.threadText, m.threadVP, tw, m.listRows(), blank)
