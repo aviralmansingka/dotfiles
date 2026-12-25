@@ -16,7 +16,7 @@ start holotable
 wait /Message #general/
 key Enter
 wait /sunset\.png · 3 KB/
-expect /▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀/
+wait /▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀/
 expect-not /📎 sunset\.png/
 capture previews-single
 
