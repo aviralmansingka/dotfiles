@@ -52,6 +52,7 @@ func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Recor
 			return r, mission.Problem("checks_failed", "required checks did not pass; the claim is kept: %s", mission.VerificationSummary(v))
 		}
 	}
+	squashed := false
 	r, e := s.Ledger.Update(h, func(r *mission.Record) error {
 		if e := r.RequireOpen(); e != nil {
 			return e
@@ -68,7 +69,7 @@ func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Recor
 		}
 		_ = s.Reports.SnapshotTranscript(r, a)
 		if !failed {
-			if claims.ManagedStep(*r, *a) {
+			if !squashed && claims.ManagedStep(*r, *a) {
 				if _, e := s.Worktree.Tip(*r, *a); e != nil {
 					return e
 				}
@@ -76,7 +77,7 @@ func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Recor
 					return e
 				}
 			}
-			if !s.Verified(*r, *a) {
+			if !squashed && !s.Verified(*r, *a) {
 				return mission.Problem("evidence_changed", "checked input changed; run checks again before completing")
 			}
 			if r.DefinitionHash != a.SpecHash {
@@ -94,10 +95,11 @@ func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Recor
 				return mission.Problem("too_large", "artifact exceeds 16 MiB")
 			}
 			a.ArtifactWritten(mission.Digest(b))
-			if !slices.ContainsFunc(r.Mission.Checkpoints, func(cp mission.Checkpoint) bool { return cp.After == a.Step }) {
+			if !squashed && !slices.ContainsFunc(r.Mission.Checkpoints, func(cp mission.Checkpoint) bool { return cp.After == a.Step }) {
 				if e := s.Merge(*r, *a); e != nil {
 					return e
 				}
+				squashed = claims.ManagedStep(*r, *a)
 			}
 		} else if a.Briefing {
 			snap := s.Subject(*r, *a, r.AttemptDefinition(*a))
