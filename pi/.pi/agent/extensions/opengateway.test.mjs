@@ -81,7 +81,7 @@ try {
 
 	const preload = new URL("../../../../nix/packages/pi/withhold-key.mjs", import.meta.url).href;
 	const probe = `
-		const inherited = require("node:child_process").execFileSync("env", { encoding: "utf8" });
+		const inherited = require("node:child_process").execFileSync("env", { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 		console.log(JSON.stringify([globalThis[Symbol.for("OPENGATEWAY_API_KEY")], inherited.includes("probe-key")]));`;
 	const child = spawnSync(process.execPath, ["--import", preload, "-e", probe], {
 		encoding: "utf8",
