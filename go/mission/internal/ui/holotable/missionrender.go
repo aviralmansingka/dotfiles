@@ -343,9 +343,9 @@ func (m *Model) missionBoard(w, h int) []string {
 		done = "hide done"
 	}
 	sel, _, _ := m.selectedCard()
-	keys := []string{"h/j/k/l", "move", "↵", "open", "d", done, "a", "all repos", "n", "new"}
+	keys := []string{"h/j/k/l", "move", "↵", "open", "f", "find", "d", done, "a", "all repos", "n", "new"}
 	if m.phone() {
-		keys = []string{"d", done, "n", "new"}
+		keys = []string{"f", "find", "d", done, "n", "new"}
 	}
 	foot := m.keyHints(append(keys, m.lifecycleHints(sel)...)...)
 	return append(pad(out, w, h-1), fit(" "+foot, w))
@@ -453,7 +453,7 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 	if m.phone() {
 		keys, life = life, keys
 	}
-	foot := m.keyHints(append(keys, life...)...)
+	foot := m.keyHints("f", "find") + "  " + m.keyHints(append(keys, life...)...)
 	if m.msn.edits {
 		foot = m.editHints(c)
 	}
@@ -462,9 +462,6 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 	}
 	if n := m.notice(); n != "" && m.msn.pick == nil {
 		foot = n + "  " + foot
-	}
-	if m.msn.note != nil {
-		foot = m.filter.View()
 	}
 	box := strings.Split(m.box(w, h-1, "", strings.Join(lines, "\n"), true), "\n")
 	return append(box, fit(" "+foot, w))
@@ -641,15 +638,31 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 	return out
 }
 
+func (m *Model) missionJumpRow(c MissionCard) string {
+	row := " " + m.laneMark(c.Lane) + " "
+	if c.Ticket != "" {
+		row += m.pal.fg(m.pal.link).Render(c.Ticket) + " "
+	}
+	if c.Repo != m.msn.repo {
+		row += m.pal.fg(m.pal.muted).Render(c.Repo) + " "
+	}
+	return row + m.pal.fg(m.pal.text).Render(c.Title) + " "
+}
+
 func (m *Model) missionsPane(w, h int) []string {
+	var pane []string
 	if c, ok := m.openMission(); ok {
-		return m.missionPage(c, w, h)
+		pane = m.missionPage(c, w, h)
+	} else {
+		pane = m.missionBoard(w, h)
 	}
-	board := m.missionBoard(w, h)
-	if m.msn.note != nil && len(board) > 0 {
-		board[len(board)-1] = fit(" "+m.filter.View(), w)
+	if m.mode == ModeJump {
+		m.listBox(pane[:h-1], w, m.jumpRows(), m.jump.sel)
 	}
-	return board
+	if m.mode == ModeJump || m.msn.note != nil {
+		pane[h-1] = fit(" "+m.filter.View(), w)
+	}
+	return pane
 }
 
 func (m *Model) phoneCards(w int) (lines []string, owners []int, selAt int) {

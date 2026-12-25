@@ -192,6 +192,7 @@ var Keymap = []Binding{
 	bind("Clones", actWriteHelp, "w", "today, 7 days or all; enter opens a day"),
 	bind("Clones", actWriteHelp, "enter / c", "unfold or fold finished lanes"),
 	bind("Views", actGoMissions, "gm", "go to missions (m: a step's model, E: spec edits)", "g m"),
+	bind("Views", actWriteHelp, "f", "on missions: find by ticket or title"),
 	bind("Views", actWriteHelp, "s / S / u", "on a mission: start, stop, resume"),
 	bind("Views", actWriteHelp, "R / X", "on a mission: retry its step or reopen it, cancel"),
 	bind("Views", actWriteHelp, "n / D", "on missions: define one in $EDITOR, edit its brief"),
