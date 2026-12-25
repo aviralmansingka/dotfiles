@@ -85,6 +85,10 @@ which deletes every SecretID of the role and the claim. It is idempotent. It doe
 accessor, and runs first in a teardown (§16). Every fleet host token carries the
 same policy, so `RevokeTokens` attributes a token by the `role_name` metadata
 AppRole login stamps on it (`lookup-accessor` → `meta.role_name`).
+OpenBao can keep listing an accessor whose token is gone, and it answers 403 for that
+one. `RevokeTokens` skips it and logs `host.identity.tokens_unreadable`; if no
+accessor at all can be looked up, the teardown fails, because then the service's own
+policy is wrong.
 
 ## 2. One-use wrapped SecretID delivery
 

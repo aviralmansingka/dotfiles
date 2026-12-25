@@ -205,7 +205,7 @@ func (a *IdentityAdmin) LookupTokenAccessor(ctx context.Context, accessor string
 			Meta     map[string]string `json:"meta"`
 		} `json:"data"`
 	}
-	found, err := a.client.writeIntoStatus(ctx, domain.TokenLookupAccessorPath, map[string]any{"accessor": accessor}, &reply)
+	found, err := a.client.postLookup(ctx, domain.TokenLookupAccessorPath, map[string]any{"accessor": accessor}, &reply)
 	if err != nil {
 		return ports.TokenAccessorInfo{}, false, fmt.Errorf("openbao: look up token accessor: %w", err)
 	}
@@ -238,7 +238,7 @@ func firstNonEmptyString(values ...string) string {
 	return ""
 }
 
-func (c *baoClient) writeIntoStatus(ctx context.Context, path string, body, out any) (bool, error) {
+func (c *baoClient) postLookup(ctx context.Context, path string, body, out any) (bool, error) {
 	request, err := c.request(ctx, http.MethodPost, path, body)
 	if err != nil {
 		return false, err
@@ -252,8 +252,12 @@ func (c *baoClient) writeIntoStatus(ctx context.Context, path string, body, out 
 	if err != nil {
 		return false, fmt.Errorf("read body: %w", err)
 	}
-	if response.StatusCode == http.StatusNotFound {
+	if response.StatusCode == http.StatusNotFound ||
+		response.StatusCode == http.StatusBadRequest && bytes.Contains(payload, []byte("invalid accessor")) {
 		return false, nil
+	}
+	if response.StatusCode == http.StatusForbidden {
+		return false, fmt.Errorf("%w: %s", ports.ErrTokenUnreadable, domain.SanitizeMessage(string(payload)))
 	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
 		return false, fmt.Errorf("status %d: %s", response.StatusCode, domain.SanitizeMessage(string(payload)))

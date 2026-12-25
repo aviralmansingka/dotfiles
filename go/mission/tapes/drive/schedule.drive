@@ -28,6 +28,7 @@ capture schedule-ghost
 
 # A running holotable sends the due one; it becomes a normal message.
 wait /ping the bridge.*mission\.schedule=s2/ 8
+wait /⏲ Scheduled +1/
 expect-not /⏲ 10:00 · ping the bridge/
 capture schedule-sent
 
