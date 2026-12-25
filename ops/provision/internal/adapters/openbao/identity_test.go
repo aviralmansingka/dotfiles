@@ -73,6 +73,7 @@ type fakeSecretID struct {
 	Role      string
 	Accessor  string
 	UsesLeft  int
+	Unlimited bool
 	TTL       int64
 	Destroyed bool
 }
@@ -249,7 +250,7 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		record, ok := f.secretID[body.SecretID]
-		if !ok || record.Destroyed || record.UsesLeft <= 0 || body.RoleID != f.roleIDs[record.Role] {
+		if !ok || record.Destroyed || (!record.Unlimited && record.UsesLeft <= 0) || body.RoleID != f.roleIDs[record.Role] {
 			writeError(w, http.StatusBadRequest, "invalid role or secret id")
 			return
 		}
@@ -319,7 +320,7 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 			secretID := fmt.Sprintf("secret-id-value-%04d", f.next)
 			accessor := fmt.Sprintf("secret-id-accessor-%04d", f.next)
 			role := f.roles[roleName]
-			f.secretID[secretID] = &fakeSecretID{Role: roleName, Accessor: accessor, UsesLeft: role.SecretIDUses, TTL: role.SecretIDTTL}
+			f.secretID[secretID] = &fakeSecretID{Role: roleName, Accessor: accessor, UsesLeft: role.SecretIDUses, Unlimited: role.SecretIDUses == 0, TTL: role.SecretIDTTL}
 			if header := r.Header.Get("X-Vault-Wrap-TTL"); header != "" && !f.ignoreWrapTTL {
 				f.wrapTTLSeen = header
 				wrapTTL, _ := time.ParseDuration(header + "s")
@@ -508,7 +509,7 @@ func TestIdentityAdminCreatesAPerHostRoleOnTheFixedPolicy(t *testing.T) {
 	if role.TokenTTL <= 0 || role.TokenTTL > 900 || role.TokenMaxTTL > 900 {
 		t.Fatalf("role TTLs = ttl %ds max %ds, want (0, 900]", role.TokenTTL, role.TokenMaxTTL)
 	}
-	if role.SecretIDTTL <= 0 || role.SecretIDUses < 2 {
+	if role.SecretIDTTL <= 0 || role.SecretIDUses != 0 {
 		t.Fatalf("login credential = ttl %ds uses %d, want a reboot-safe rotating credential", role.SecretIDTTL, role.SecretIDUses)
 	}
 	if f.claims["fleet-host-host-0001"] != "host-0001" {
