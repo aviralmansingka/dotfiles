@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -42,6 +43,8 @@ func frames(t *testing.T, m *Model, each func()) int {
 	return n
 }
 
+var timeOfDay = regexp.MustCompile(`[0-2][0-9]:[0-5][0-9]`)
+
 // settles checks that the last frame scheduled no tick, so an idle frame
 // costs nothing, and that the animated frame matches the reduced-motion one.
 func settles(t *testing.T, m, still *Model, ticks *int) {
@@ -51,7 +54,7 @@ func settles(t *testing.T, m, still *Model, ticks *int) {
 	if *ticks != before || m.motion.ticking || m.motion.moving() {
 		t.Fatal("a tick was scheduled once everything settled")
 	}
-	if got, want := m.Render(), still.Render(); got != want {
+	if got, want := timeOfDay.ReplaceAllString(m.Render(), "00:00"), timeOfDay.ReplaceAllString(still.Render(), "00:00"); got != want {
 		t.Fatalf("the settled frame differs from the reduced-motion one:\n%s\n----\n%s", got, want)
 	}
 }

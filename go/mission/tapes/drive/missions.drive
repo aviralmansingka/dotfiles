@@ -36,6 +36,20 @@ key Enter
 wait /S03 runs on claude/
 capture missions-model-saved
 
+key E
+wait /edit #2 v1 · Pin what a revert restores/
+capture missions-edits
+key R
+wait /send back edit #2 v1/
+type Name the check too
+key Enter
+wait /✗ sent back edit #2 v1/
+wait /▸ edit #2 v2/
+capture missions-edits-revised
+key A
+wait /✓ accepted edit #2 v2/
+key Escape
+wait /RUNS ON/
 key Escape
 wait /YOUR CALL/
 

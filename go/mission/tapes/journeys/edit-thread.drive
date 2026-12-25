@@ -1,0 +1,67 @@
+# J8, change a mission's spec with Cody: ask in its edit thread, which wakes him, send
+# his first proposal back, and accept the revision. Only accepting changes the spec and
+# the GitHub sub-issue.
+size 160x45
+run bash "$JOURNEY_SEED"
+run printf 'tries: 1\n' >"$JOURNEY_ROOT/dispatch.yaml"
+run MISSION_DISPATCH_CONFIG="$JOURNEY_ROOT/dispatch.yaml" mission dispatch --once
+start holotable
+wait /◆ Missions/
+key g m
+wait /Tracker edits flow back/
+key l
+key Enter
+wait /RUNS ON/
+key E
+wait /No edits yet/
+key E
+wait /ask cody/
+type S03 has to say what a revert restores.
+key Enter
+wait /asked Cody/
+wait /aviral.*S03 has to say what a revert restores/
+capture edit-thread-asked
+run MISSION_DISPATCH_CONFIG="$JOURNEY_ROOT/dispatch.yaml" mission dispatch --once
+run cat "$JOURNEY_ROOT/harness.log"
+expect-run /S03 has to say what a revert restores/
+expect-run /@commander \(aviral\/commander\)/
+expect-run /mission --as commander propose dotfiles\/tracker-sync --file brief.md/
+
+run mission --as commander propose dotfiles/tracker-sync --output "$JOURNEY_ROOT/brief.md"
+run sed -i 's/The revert comment says why\./The issue body is restored./' "$JOURNEY_ROOT/brief.md"
+run mission --as commander propose dotfiles/tracker-sync --file "$JOURNEY_ROOT/brief.md" --title "Say what a revert restores" --note "S03 only covered the comment."
+wait /edits ●1/ 10
+expect-not /captain-tracker-sync couldn't start/
+wait /▸ edit #1 v1 · Say what a revert restores +● pending/
+expect /- The revert comment says why/
+expect /\+ The issue body is restored/
+capture edit-thread-proposed
+
+key R
+wait /send back edit #1 v1/
+type Keep the comment too.
+key Enter
+wait /✗ sent back edit #1 v1/ 10
+run MISSION_ACTOR= mission steps dotfiles/tracker-sync --record
+expect-run /The revert comment says why/
+
+run sed -i 's/The issue body is restored\./The issue body is restored and the comment says why./' "$JOURNEY_ROOT/brief.md"
+run mission --as commander propose dotfiles/tracker-sync --edit 1 --file "$JOURNEY_ROOT/brief.md" --title "Say what a revert restores" --note "Both, now."
+wait /▸ edit #1 v2/ 10
+capture edit-thread-revised
+key A
+wait /edit #1 v2 accepted/ 10
+wait /✓ accepted edit #1 v2/ 10
+capture edit-thread-accepted
+run MISSION_ACTOR= mission steps dotfiles/tracker-sync --record
+expect-run /The issue body is restored and the comment says why/
+run MISSION_ACTOR= mission tracker sync --once
+run curl -fsS "$JOURNEY_CONTROL/body?key=S03"
+expect-run /The issue body is restored and the comment says why/
+key Escape
+wait /RUNS ON/
+size 50x44
+sleep 0.5
+key E
+wait /edit #1 v2/
+capture edit-thread-phone

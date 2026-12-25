@@ -1,13 +1,15 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 
-	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/proposals"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -49,20 +51,43 @@ func cmdDefine(a Args, s *app) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	repo, slug, e := mission.SplitHandle(h)
+	m, e := s.definer().Read(h, b)
 	if e != nil {
 		return nil, e
 	}
-	m := mission.Mission{Repo: repo, Slug: slug, Kind: "research"}
-	body, e := statefs.ParseMarkdown(b, &m)
-	if e != nil {
-		return nil, e
-	}
-	m.Repo, m.Slug, m.Body = repo, slug, body
 	for _, warning := range mission.DeprecationWarnings(m) {
 		fmt.Fprintln(os.Stderr, "warning: "+warning)
 	}
 	return s.definer().Define(h, m, a.Get("revision"))
+}
+
+func cmdPropose(a Args, s *app) (any, error) {
+	h, file, out := a.At(1), a.Get("file"), a.Get("output")
+	if h == "" || (file == "") == (out == "") {
+		return nil, mission.Problem("usage", "propose needs a brief: mission propose REPO/SLUG --file brief.md --title TITLE --note WHY, or --output brief.md to write the current one")
+	}
+	if out != "" {
+		b, e := s.definer().Brief(h)
+		if e != nil {
+			return nil, e
+		}
+		return map[string]string{"handle": h, "brief": out}, os.WriteFile(out, b, 0o600)
+	}
+	b, e := os.ReadFile(file)
+	if e != nil {
+		return nil, e
+	}
+	actor, e := ledger.Actor(busProfile(a))
+	if e != nil {
+		return nil, e
+	}
+	n := 0
+	if v := a.Get("edit"); v != "" {
+		if n, e = strconv.Atoi(v); e != nil || n < 1 {
+			return nil, mission.Problem("usage", "--edit must be the number of the edit to revise")
+		}
+	}
+	return s.proposals().Propose(context.Background(), h, proposals.Draft{Brief: b, Title: a.Get("title"), Note: a.Get("note"), Edit: n, Author: actor})
 }
 
 func cmdOpen(a Args, s *app) (any, error) {
@@ -111,6 +136,8 @@ func authorize(cmd string, a Args) error {
 		action = "claim"
 	case "verify":
 		action = "complete"
+	case "propose":
+		action = "define"
 	case "progress", "hook", "reply":
 		action = "post"
 	case "ask":

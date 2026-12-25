@@ -118,6 +118,9 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 - `mission define REPO/SLUG --file brief.md` makes the mission or edits unmerged
   steps, checks, and checkpoints. Merged and running steps are frozen;
   a hand edit to mission.md is refused as `brief_changed`.
+- `mission propose REPO/SLUG --file brief.md --title TITLE --note WHY` posts the change
+  and its diff in the mission's edit thread instead of applying it. `--edit N` revises
+  one, and `--output brief.md` writes the current brief to start from.
 - `mission start REPO/SLUG` creates the captain's briefing and starts sortie 1.
   It seats one captain tab in the mission's project session in Rex, and creates the
   session if it is closed. Without a Rex server it starts headless. The captain dispatches troopers through the CLI.
@@ -778,6 +781,9 @@ Missions, decisions and agents:
   step's harness and model, which the next attempt uses; `tab` there picks its judge's model.
   A passed step still takes a judge's model until it merges; merged steps are frozen.
   `MISSION_MODELS="claude=a,b;codex=c"` adds models to the picker.
+  `E` opens the mission's edit thread, and there asks Cody for a change to its spec. His
+  proposal shows as a diff: `A` accepts it, which edits the mission, and `R` sends it back
+  with your feedback for a new version. A proposal written for an older spec is outdated.
 - **Decisions** (`g d`, or `a` on a message or thread that waits for one) opens a float with
   every mission's waiting decisions. `1`–`9` or `space` pick options, `#` adds a note, `i`
   takes your own words, and `enter` sends. `[` and `]` switch between the question, its

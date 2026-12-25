@@ -41,11 +41,23 @@ func (l LedgerMissions) SetJudgeModel(ctx context.Context, handle, step, model s
 	return l.Source.SetJudgeModel(handle, step, model)
 }
 
+func (l LedgerMissions) AskEdit(ctx context.Context, handle, text, actor string) error {
+	return l.Source.Edits.Ask(ctx, handle, text, actor)
+}
+
+func (l LedgerMissions) AcceptEdit(ctx context.Context, handle string, id int64, actor string) error {
+	return l.Source.Edits.Accept(ctx, handle, id, actor)
+}
+
+func (l LedgerMissions) SendBackEdit(ctx context.Context, handle string, id int64, feedback, actor string) error {
+	return l.Source.Edits.SendBack(ctx, handle, id, feedback, actor)
+}
+
 func fromBoard(c missionboard.Card) MissionCard {
 	v := MissionCard{
 		Handle: c.Handle, Repo: c.Repo, Title: c.Title, Goal: c.Goal, Status: c.Status, Lane: MissionLane(c.Lane),
 		Ticket: c.Ticket, TicketURL: c.TicketURL, Captain: c.Captain, Revision: c.Revision, Created: c.Created,
-		Target: c.Target, Waiting: c.Waiting, SyncError: c.SyncError,
+		Target: c.Target, Waiting: c.Waiting, SyncError: c.SyncError, Edits: c.Edits,
 	}
 	for _, ch := range c.Conflict {
 		v.Conflict = append(v.Conflict, MissionChange(ch))

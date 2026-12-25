@@ -64,8 +64,8 @@ func TestMissionsSidebarCountsYourCalls(t *testing.T) {
 	m := missionsModel(t, 160, 45, NewDemoMissions(time.Now()))
 	for _, r := range m.side {
 		if r.kind == entryMissions {
-			if r.count != 1 {
-				t.Fatalf("Missions counts %d, want the one mission waiting on a checkpoint", r.count)
+			if r.count != 2 {
+				t.Fatalf("Missions counts %d, want one mission waiting on a checkpoint and one on a spec edit", r.count)
 			}
 			return
 		}

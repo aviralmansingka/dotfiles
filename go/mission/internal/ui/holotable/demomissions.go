@@ -5,6 +5,9 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"mission.local/prototype/internal/app/proposals"
+	"mission.local/prototype/internal/domain/mission"
 )
 
 type DemoMissions struct {
@@ -54,6 +57,76 @@ func (d *DemoMissions) SetModel(_ context.Context, handle, step, harness, model 
 
 func (d *DemoMissions) SetJudgeModel(_ context.Context, handle, step, model string) error {
 	return d.edit(handle, step, func(s *MissionStep) { s.Judge = model })
+}
+
+func (d *DemoMissions) AskEdit(_ context.Context, handle, text, actor string) error {
+	return d.thread(handle, func(c *MissionCard) error {
+		c.Edits = append(c.Edits, proposals.Note{ID: nextNote(c), Author: actor, At: time.Now(), Text: text})
+		return nil
+	})
+}
+
+func (d *DemoMissions) AcceptEdit(_ context.Context, handle string, id int64, actor string) error {
+	return d.decide(handle, id, proposals.Accepted, "", actor)
+}
+
+func (d *DemoMissions) SendBackEdit(_ context.Context, handle string, id int64, feedback, actor string) error {
+	return d.decide(handle, id, proposals.SentBack, feedback, actor)
+}
+
+func (d *DemoMissions) decide(handle string, id int64, state proposals.State, text, actor string) error {
+	return d.thread(handle, func(c *MissionCard) error {
+		i := slices.IndexFunc(c.Edits, func(n proposals.Note) bool { return n.ID == id && n.Edit != nil })
+		if i < 0 {
+			return mission.Problem("not_found", "message %d is not a spec edit", id)
+		}
+		e := *c.Edits[i].Edit
+		e.State = state
+		c.Edits[i].Edit = &e
+		c.Edits = append(c.Edits, proposals.Note{ID: nextNote(c), Author: actor, At: time.Now(), Text: text,
+			Decision: &proposals.Decision{Accepted: state == proposals.Accepted, Number: e.Number, Version: e.Version}})
+		if state == proposals.SentBack {
+			next := e
+			next.State, next.Version = proposals.Pending, e.Version+1
+			c.Edits = append(c.Edits, proposals.Note{ID: nextNote(c), Author: DemoUser + "/commander", At: time.Now(), Text: "Revised as you asked.", Edit: &next})
+		}
+		return nil
+	})
+}
+
+func nextNote(c *MissionCard) int64 { return int64(len(c.Edits) + 1) }
+
+func (d *DemoMissions) thread(handle string, change func(*MissionCard) error) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	i := slices.IndexFunc(d.cards, func(c MissionCard) bool { return c.Handle == handle })
+	if i < 0 {
+		return mission.Problem("not_found", "no mission %s", handle)
+	}
+	d.cards[i].Edits = slices.Clone(d.cards[i].Edits)
+	if err := change(&d.cards[i]); err != nil {
+		return err
+	}
+	d.version++
+	close(d.changed)
+	d.changed = make(chan struct{})
+	return nil
+}
+
+func demoEdits(at func(time.Duration) time.Time) []proposals.Note {
+	cody := DemoUser + "/commander"
+	return []proposals.Note{
+		{ID: 1, Author: cody, At: at(40 * time.Minute), Text: "One change to S05's labels.",
+			Edit: &proposals.Edit{Number: 1, Version: 1, Title: "Run the drive tape on pi", State: proposals.Accepted,
+				Hunks: []proposals.Hunk{{Part: "S05 · Drive tape: edit an issue, see the bus", Lines: []string{"- Labels: harness:codex, model:gpt-5-codex", "+ Labels: harness:pi, model:claude-haiku-5-5"}}}}},
+		{ID: 2, Author: DemoUser, At: at(38 * time.Minute), Decision: &proposals.Decision{Accepted: true, Number: 1, Version: 1}},
+		{ID: 3, Author: DemoUser, At: at(9 * time.Minute), Text: "S04's revert comment has to read well. Stop there so I can look."},
+		{ID: 4, Author: cody, At: at(7 * time.Minute), Text: "Edit #2 pins the restored text in S04's acceptance and adds a second question to C02, which already stops after it.",
+			Edit: &proposals.Edit{Number: 2, Version: 1, Title: "Pin what a revert restores", State: proposals.Pending, Hunks: []proposals.Hunk{
+				{Part: "S04 · Revert refused edits with a comment", Lines: []string{"  ## Acceptance", "- The revert comment says why.", "+ The issue body is restored byte for byte, and the comment names the refused change and why."}},
+				{Part: "C02", Lines: []string{"- Does the revert comment read well on a real issue?", "+ Does the revert comment read well on a real issue, and is the old text back?"}},
+			}}},
+	}
 }
 
 func (d *DemoMissions) edit(handle, step string, change func(*MissionStep)) error {
@@ -109,7 +182,7 @@ func demoMissionCards(now time.Time) []MissionCard {
 		{
 			Handle: "dotfiles/tracker-sync", Repo: demoRepo, Title: "Tracker edits flow back to the bus", Lane: LaneRunning, Status: "running",
 			Goal:   "A person edits a mission's issue or sub-issues in GitHub, and the bus picks up the new spec within a minute. An edit the domain refuses is reverted on the issue with a comment saying why.",
-			Ticket: "#912", Captain: "captain-tracker-sync", Revision: 14, Created: at(2 * time.Hour),
+			Ticket: "#912", Captain: "captain-tracker-sync", Revision: 14, Created: at(2 * time.Hour), Edits: demoEdits(at),
 			Steps: []MissionStep{
 				passed("S01", "Poll issue and sub-issue updated_at", "codex", "gpt-5-codex", "cmd: go test ./internal/adapters/githubsync/..."),
 				passed("S02", "Diff the fetched spec against the cache", "codex", "gpt-5-codex", "cmd: go test ./internal/app/trackersync/..."),
