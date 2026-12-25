@@ -19,7 +19,10 @@ in
 
   services.rex = {
     enable = true;
-    tailscale.enable = false;
+    tailscale = {
+      enable = true;
+      hostname = "devbox-rex";
+    };
   };
 
   systemd.user.services.mission-dispatch-commander = dispatcher.daemon {
