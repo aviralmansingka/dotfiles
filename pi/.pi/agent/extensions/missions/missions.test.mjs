@@ -252,7 +252,7 @@ test("existing session attaches, reports progress via CLI, and resumes across re
   await b.action(f.ctx,{action:"progress",status:"working",summary:"Mapped lifecycle hooks",next:"Test resume",evidence:[evidence]},"progress-stable");
   await b.action(f.ctx,{action:"progress",status:"working",summary:"Mapped lifecycle hooks",next:"Test resume",evidence:[evidence]},"progress-stable");
   const before=await b.call(["steps",f.handle,"--record"]);
-  assert.equal(before.state.attempts[0].progress.length,1);assert.match(before.state.attempts[0].progress[0].evidence[0].hash,/^sha256:/);
+  assert.equal(before.state.attempts[0].agent,b.attachedActor(f.handle));assert.equal(before.state.attempts[0].progress.length,1);assert.match(before.state.attempts[0].progress[0].evidence[0].hash,/^sha256:/);
   await b.end(f.ctx,{messages:[{role:"assistant",stopReason:"stop"}]});
   assert.equal((await b.current(f.ctx)).attempt.status,"running");
   await b.action(f.ctx,{action:"finish",brief:claim.artifact,summary:"Ready for review"});
