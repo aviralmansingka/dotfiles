@@ -412,11 +412,11 @@ func (s *Runs) runProcess(c mission.Claim, argv []string, interactive, completeO
 		return r, e
 	default:
 	}
-	if !interactive && p.Signal(0) == nil {
-		return r, mission.Problem("needs_reconciliation", "tracked process exited, but descendants remain in process group %d; the claim is kept", pid)
-	}
 	if _, e := r.State.HeldRun(id); e != nil {
 		return r, nil
+	}
+	if !interactive && p.Signal(0) == nil {
+		return r, mission.Problem("needs_reconciliation", "tracked process exited, but descendants remain in process group %d; the claim is kept", pid)
 	}
 	if completeOnExit && waitErr == nil {
 		brief, e := ledger.ReadBriefing(output, "complete")

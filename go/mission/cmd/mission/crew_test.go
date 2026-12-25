@@ -842,6 +842,17 @@ func TestAutoSortie(t *testing.T) {
 	}
 }
 
+func TestAutoSortieOutlivesALingeringTrooperProcess(t *testing.T) {
+	c := stubCrew(t)
+	c.rex.down = true
+	t.Setenv(testBeat, beatInterval.String())
+	t.Setenv("FAKE_CAPTAIN", `while mission run S01; do :; done`)
+	t.Setenv("FAKE_TROOPER", `"$FAKE_TEST_SLEEP" 1 >/dev/null 2>&1 & mission fail S01 --brief `+ledger.ShellQuote(testBrief(t, failureBrief)))
+	s, h := crewMission(t)
+	general(t, s, "start", h)
+	waitFor(t, "the mission to fail", func() bool { return load(t, s, h).State.Status == mission.StatusFailed })
+}
+
 func failSortie(t *testing.T, s *app, h string) {
 	t.Helper()
 	_, e := s.ledger().Update(h, func(r *mission.Record) error {
