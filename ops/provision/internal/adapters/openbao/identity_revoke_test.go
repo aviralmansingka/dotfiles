@@ -186,3 +186,13 @@ func authorizeRequestFor(hostID, name string) ports.AuthorizeRequest {
 		SecretBundles: []string{"bao:secret/data/hosts/" + domain.HostRolePrefix + hostID + "/canary"},
 	}
 }
+
+func TestLookupOfADanglingAccessorIsUnreadableNotMissing(t *testing.T) {
+	t.Parallel()
+	server := newFakeBao(t)
+	admin := server.admin(t)
+	server.accessors["accessor-dangling"] = fakeAccessor{Dangling: true}
+	if _, found, err := admin.LookupTokenAccessor(context.Background(), "accessor-dangling"); found || !errors.Is(err, ports.ErrTokenUnreadable) {
+		t.Fatalf("lookup of a dangling accessor = %v, %v; want ErrTokenUnreadable", found, err)
+	}
+}

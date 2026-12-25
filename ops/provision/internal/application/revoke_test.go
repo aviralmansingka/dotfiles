@@ -195,3 +195,27 @@ func contains(values []string, want string) bool {
 	}
 	return false
 }
+
+func TestRevokeTokensContinuesPastAnUnreadableAccessor(t *testing.T) {
+	t.Parallel()
+	h := newIdentityHarness(t)
+	ctx := context.Background()
+
+	req := authorizeRequest("host-0001", "canary-01")
+	if err := h.Service.AuthorizeHost(ctx, req); err != nil {
+		t.Fatalf("AuthorizeHost: %v", err)
+	}
+	h.Backend.MakeUnreadable(h.Backend.IssueToken(""))
+	if _, err := h.Service.RevokeTokens(ctx, req); err == nil {
+		t.Fatal("revocation must fail when no accessor can be looked up")
+	}
+
+	own := h.Backend.IssueAppRoleToken("fleet-host-host-0001", "default")
+	report, err := h.Service.RevokeTokens(ctx, req)
+	if err != nil {
+		t.Fatalf("RevokeTokens: %v", err)
+	}
+	if revoked := h.Backend.Revoked(); report.Revoked != 1 || report.Remaining != 0 || len(revoked) != 1 || revoked[0] != own {
+		t.Fatalf("report = %+v, revoked = %v; want only the host's own token %q", report, revoked, own)
+	}
+}

@@ -174,10 +174,20 @@ func (s *IdentityService) revokeIssuedTokens(ctx context.Context, identity domai
 	if err != nil {
 		return 0, 0, err
 	}
+	var unreadable error
+	skipped, readable := 0, 0
 	for _, accessor := range accessors {
 		info, found, lookupErr := s.backend.LookupTokenAccessor(ctx, accessor)
+		if errors.Is(lookupErr, ports.ErrTokenUnreadable) {
+			unreadable = lookupErr
+			skipped++
+			continue
+		}
 		if lookupErr != nil {
 			return revoked, remaining, lookupErr
+		}
+		if found {
+			readable++
 		}
 		if !found || info.RoleName != identity.RoleName {
 			continue
@@ -187,6 +197,16 @@ func (s *IdentityService) revokeIssuedTokens(ctx context.Context, identity domai
 			continue
 		}
 		revoked++
+	}
+	if unreadable != nil && readable == 0 {
+		return revoked, remaining, unreadable
+	}
+	if skipped > 0 {
+		s.log.Warn("host.identity.tokens_unreadable",
+			"host_id", identity.HostID,
+			"accessors_skipped", skipped,
+			"reason", "the server lists them and answers for others, so their tokens no longer exist",
+		)
 	}
 	return revoked, remaining, nil
 }

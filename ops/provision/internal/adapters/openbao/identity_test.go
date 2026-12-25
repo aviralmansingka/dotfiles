@@ -58,6 +58,7 @@ type fakeRole struct {
 }
 
 type fakeAccessor struct {
+	Dangling bool
 	Policies []string
 	RoleName string
 }
@@ -213,7 +214,11 @@ func (f *fakeBao) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		record, ok := f.accessors[body.Accessor]
 		if !ok {
-			writeError(w, http.StatusNotFound, "bad token accessor")
+			writeError(w, http.StatusBadRequest, "invalid accessor")
+			return
+		}
+		if record.Dangling {
+			writeError(w, http.StatusForbidden, "permission denied")
 			return
 		}
 		meta := map[string]any{}

@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/aviralmansingka/dotfiles/ops/provision/internal/domain"
@@ -33,6 +34,8 @@ type WrappedSecretID struct {
 	Accessor  string
 	TTL       time.Duration
 }
+
+var ErrTokenUnreadable = errors.New("the server refused to describe the token")
 
 type TokenAccessorInfo struct {
 	Accessor string
