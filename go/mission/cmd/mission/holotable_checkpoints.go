@@ -10,9 +10,13 @@ import (
 
 type holotableCheckpoints struct{ vault string }
 
-func holotableAllow(actor, action string) error {
+func holotableProfile(actor string) string {
 	_, profile, _ := strings.Cut(actor, "/")
-	a := Args{Flags: map[string][]string{"as": {profile}}, Pos: []string{action}}
+	return profile
+}
+
+func holotableAllow(actor, action string) error {
+	a := Args{Flags: map[string][]string{"as": {holotableProfile(actor)}}, Pos: []string{action}}
 	return authorize(action, a)
 }
 
@@ -52,8 +56,7 @@ func (c holotableCheckpoints) SendBack(handle, checkpoint, note, actor string) (
 	if step == "" {
 		return "", mission.Problem("not_found", "%s has no checkpoint %s", handle, checkpoint)
 	}
-	_, profile, _ := strings.Cut(actor, "/")
-	claim, e := s.runs().Retry(handle, step, profile, note)
+	claim, e := s.runs().Retry(handle, step, holotableProfile(actor), note)
 	if e != nil {
 		return "", e
 	}

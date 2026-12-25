@@ -1,0 +1,125 @@
+# Every key on a task card runs its mission command against a real ledger: a
+# trooper claims, renews, blocks, unblocks and releases; the general sends back,
+# accepts, cancels, reopens and resumes. Stub pi and rex stand in for the crew.
+# From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/task-keys.drive
+size 150x44
+env MISSION_HOLOTABLE_MOTION=off
+
+run mkdir -p "$MISSION_STATE/../sandbox" && git init -q "$MISSION_STATE/../sandbox" && mission repo add sandbox --checkout "$MISSION_STATE/../sandbox" --tracker none >/dev/null
+run printf '#!/bin/sh\nexit 0\n' >"$(dirname "$(command -v mission)")/pi" && chmod +x "$(dirname "$(command -v mission)")/pi"
+run printf '#!/bin/sh\nexit 1\n' >"$(dirname "$(command -v mission)")/rex" && chmod +x "$(dirname "$(command -v mission)")/rex"
+run printf '%s\n' '---' 'title: Task keys' 'kind: research' 'goal: Drive every key on the task card' 'steps:' '    - {id: S01, title: Write the note, labels: {harness: pi, attempts: "9"}}' '    - {id: S02, title: Publish the note, labels: {harness: pi}}' 'checkpoints:' '    - {id: C01, after: S01, kind: human, question: "Does the note read well?"}' '---' 'Task keys.' >"$MISSION_STATE/../brief.md"
+run mission define sandbox/task-keys --file "$MISSION_STATE/../brief.md" >/dev/null
+run printf '# Result\n\n## Outcome\nPassed\n\n## Summary\nWrote the note.\n\n## Changes\nAdded the note.\n\n## Evidence\n- note.md\n' >"$MISSION_STATE/../result.md"
+
+start holotable --as trooper-task-keys-1
+wait /◉ Tasks/
+key g t
+wait /S01 Write the note/
+key Enter
+wait /c claim/
+expect-not /cancel the mission|assign|pool/
+capture task-keys-ready
+
+key c
+wait /S01 claimed/
+wait /claimed · by .*[0-9:]+ left/
+wait /n +renew the lease/
+capture task-keys-claimed
+key n
+wait /S01 lease renewed/
+
+key b
+wait /block for a person/
+key Enter
+wait /it needs a note; nothing was run/
+key b
+type Which port should it use?
+wait /Which port should it use/
+capture task-keys-block-note
+key Enter
+wait /S01 blocked/
+wait /held +.needs_input. Which port/
+capture task-keys-blocked
+key u
+type Use 8080
+key Enter
+wait /S01 unblocked/
+
+key r
+type Handing it back
+key Enter
+wait /S01 released/
+wait /c claim/
+key X
+wait /may not cancel the mission; only the general may/
+capture task-keys-forbidden
+key c
+wait /S01 claimed/
+run mission complete sandbox/task-keys S01 --brief "$MISSION_STATE/../result.md" --as trooper-task-keys-1 >/dev/null
+wait /held +.review. C01: Does the note/
+
+key C-a
+wait /aviral.captain-task-keys/
+key Enter
+wait /acting as aviral/
+key g t
+wait /◫ blocked/
+key Enter
+wait /u accept C01/
+expect /R +send C01 back/
+expect /X +cancel the mission/
+expect-not /release the claim|renew the lease/
+capture task-keys-review
+key R
+wait /send C01 back/
+type Say why it matters
+key Enter
+wait /S01 started over/
+wait /task reopened.*released by.*trooper-task-keys-3/ 10
+capture task-keys-sent-back
+run mission claim sandbox/task-keys S01 --agent trooper-task-keys-2 --as trooper-task-keys-2 >/dev/null && mission complete sandbox/task-keys S01 --brief "$MISSION_STATE/../result.md" --as trooper-task-keys-2 >/dev/null
+wait /u accept C01/ 10
+key u
+wait /accept C01 ·/
+type Reads well
+key Enter
+wait /C01 accepted/
+wait /unblocked by aviral/
+key q
+wait /○ ready +S02/
+sleep 0.3
+key Enter
+wait /X +cancel the mission/
+key X
+wait /cancel the mission ·/
+type No longer needed
+capture task-keys-cancel-note
+key Enter
+wait /sandbox.task-keys canceled/
+sleep 0.3
+wait /R reopen the mission/
+capture task-keys-canceled
+key R
+wait /reopen the mission ·/
+key Enter
+wait /sandbox.task-keys reopened/ 10
+capture task-keys-reopened
+run mission stop sandbox/task-keys --note "Pausing" >/dev/null
+wait /u resume the crew/ 10
+capture task-keys-stopped
+key u
+wait /sandbox.task-keys resumed/ 10
+wait /○ ready/
+
+size 50x30
+wait /‹ task/
+key X
+wait /cancel the mission ·/
+type Superseded
+wait /Superseded/
+capture task-keys-phone
+key Escape
+run mission steps sandbox/task-keys
+expect-run /"state": "ready"/
