@@ -46,15 +46,11 @@ const (
 	actGoLink
 	actHistoryBack
 	actClaim
-	actComplete
 	actRelease
 	actRenew
-	actFail
 	actBlock
 	actUnblock
 	actReopen
-	actAssign
-	actPool
 	actCancel
 	actReply
 	actReplyQuote
@@ -163,7 +159,7 @@ var Keymap = []Binding{
 	bind("Messages", actDelete, "D", "delete your message, after y to confirm", "D"),
 	bind("Messages", actLabel, "L", "toggle a label: blocked, done or k=v", "L"),
 	bind("Messages", actOpenAgent, "O", "open its agent in Rex: focus, maximize or revive", "O"),
-	bind("Decisions", actWriteHelp, "a", "answer this thread's decision"),
+	bind("Decisions", actAnswer, "a", "answer this thread's decision", "a"),
 	bind("Decisions", actDecisions, "gd", "decisions from every mission", "g d"),
 	bind("Decisions", actWriteHelp, "1–9 / space", "in decisions: pick or toggle"),
 	bind("Decisions", actWriteHelp, "# / i", "a note after #, or your own words"),
@@ -180,7 +176,7 @@ var Keymap = []Binding{
 	bind("Inbox and follows", actInboxUnread, "U", "toggle unread-only inbox", "U"),
 	bind("Inbox and follows", actWriteHelp, "1–4", "inbox: all / mentions only / thread / channel"),
 	bind("Inbox and follows", actWriteHelp, "5–7", "inbox: decision / failure / checkpoint"),
-	bind("Inbox and follows", actFollow, "f", "watch or unwatch the channel or thread"),
+	bind("Inbox and follows", actFollow, "f", "watch or unwatch the channel or thread", "f"),
 	bind("Views", actGoTasks, "gt", "go to tasks", "g t"),
 	bind("Views", actGoClones, "gl", "go to clones: agent lanes, tokens, cost", "g l"),
 	bind("Clones", actWriteHelp, "[ ]", "step through the selected lane's turns"),
@@ -195,17 +191,13 @@ var Keymap = []Binding{
 	bind("Tasks", actTabPrev, "h", "previous state tab", "h"),
 	bind("Tasks", actTabNext, "l", "next state tab", "l"),
 	bind("Tasks", actTabN, "1–9", "state tab by number, open to all", "1", "2", "3", "4", "5", "6", "7", "8", "9"),
-	bind("Task actions (prototype)", actClaim, "c", "claim", "c"),
-	bind("Task actions (prototype)", actComplete, "C", "complete…", "C"),
-	bind("Task actions (prototype)", actRelease, "r", "release", "r"),
-	bind("Task actions (prototype)", actRenew, "n", "renew the lease", "n"),
-	bind("Task actions (prototype)", actFail, "f", "fail…", "f"),
-	bind("Task actions (prototype)", actBlock, "b", "block for a person…", "b"),
-	bind("Task actions (prototype)", actUnblock, "u", "unblock", "u"),
-	bind("Task actions (prototype)", actReopen, "R", "reopen", "R"),
-	bind("Task actions (prototype)", actAssign, "a", "assign…", "a"),
-	bind("Task actions (prototype)", actPool, "p", "back to the pool", "p"),
-	bind("Task actions (prototype)", actCancel, "X", "cancel the task…", "X"),
+	bind("Task actions", actClaim, "c", "claim", "c"),
+	bind("Task actions", actRelease, "r", "release the claim…", "r"),
+	bind("Task actions", actRenew, "n", "renew the lease", "n"),
+	bind("Task actions", actBlock, "b", "block for a person…", "b"),
+	bind("Task actions", actUnblock, "u", "accept, resume or unblock…", "u"),
+	bind("Task actions", actReopen, "R", "retry the step or reopen the mission…", "R"),
+	bind("Task actions", actCancel, "X", "cancel the mission…", "X"),
 }
 
 // keyGroups lists the help groups in the order the overlay shows them.

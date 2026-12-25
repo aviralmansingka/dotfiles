@@ -444,6 +444,9 @@ type Model struct {
 	agents      Agents
 	clones      clonesState
 	deciding    *deciding
+	taskRunner  TaskRunner
+	acting      *taskMove
+	taskBusy    bool
 
 	gfx    graphics
 	rich   richState
@@ -1177,6 +1180,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				m.threadCur = i
 			}
 		}
+	case taskDoneMsg:
+		return m.applyTaskDone(v)
 	case checkpointDecidedMsg:
 		return m.applyDecided(v)
 	case commandsRanMsg:
@@ -1626,6 +1631,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.mode == ModeLabel && m.snoozing != 0 {
 		return m.snoozeKey(msg)
 	}
+	if m.mode == ModeLabel && m.acting != nil {
+		return m.taskNoteKey(msg)
+	}
 	if m.mode == ModeLabel && m.deciding != nil {
 		return m.decideKey(msg)
 	}
@@ -1677,13 +1685,12 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 			act = actReply
 		case actReopen:
 			act = actReplyQuote
-		case actFail:
-			act = actFollow
 		case actUnblock:
 			act = actMarkUnread
-		case actAssign:
-			act = actAnswer
 		}
+	}
+	if m.view.kind == entryTasks && (act == actFollow || act == actAnswer) {
+		return nil
 	}
 	if m.view.kind == entryScheduled && scheduleBlocks(act) {
 		return nil
@@ -1849,8 +1856,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.removeChip()
 	case actGoLink:
 		return m.goLink()
-	case actClaim, actComplete, actRelease, actRenew, actFail, actBlock, actUnblock, actReopen, actAssign, actPool, actCancel:
-		m.taskAction(act)
+	case actClaim, actRelease, actRenew, actBlock, actUnblock, actReopen, actCancel:
+		return m.taskAction(act)
 	case actDown:
 		return m.moveBy(1)
 	case actUp:
