@@ -23,7 +23,7 @@ type snapshot struct {
 
 type Store struct {
 	path string
-	mu   sync.RWMutex
+	mu   sync.Mutex
 	data snapshot
 }
 
@@ -67,28 +67,9 @@ func Open(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("jsonstore: create directory: %w", err)
 	}
-	store := &Store{path: path, data: snapshot{Version: schemaVersion, Hosts: []domain.Host{}, Ledger: []ports.IdempotencyRecord{}}}
-	raw, err := os.ReadFile(path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return store, nil
-	case err != nil:
-		return nil, fmt.Errorf("jsonstore: read: %w", err)
-	}
-	if len(raw) == 0 {
-		return store, nil
-	}
-	if err := json.Unmarshal(raw, &store.data); err != nil {
-		return nil, fmt.Errorf("jsonstore: decode %s: %w", path, err)
-	}
-	if store.data.Version != schemaVersion {
-		return nil, fmt.Errorf("jsonstore: unsupported schema version %d in %s", store.data.Version, path)
-	}
-	if store.data.Hosts == nil {
-		store.data.Hosts = []domain.Host{}
-	}
-	if store.data.Ledger == nil {
-		store.data.Ledger = []ports.IdempotencyRecord{}
+	store := &Store{path: path}
+	if err := store.loadLocked(); err != nil {
+		return nil, err
 	}
 	return store, nil
 }
@@ -112,8 +93,11 @@ func (s *Store) CreateHost(_ context.Context, host domain.Host) (domain.Host, bo
 }
 
 func (s *Store) GetHost(_ context.Context, id string) (domain.Host, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.loadLocked(); err != nil {
+		return domain.Host{}, err
+	}
 	host, ok := s.host(id)
 	if !ok {
 		return domain.Host{}, domain.ErrNotFound
@@ -122,8 +106,11 @@ func (s *Store) GetHost(_ context.Context, id string) (domain.Host, error) {
 }
 
 func (s *Store) ListHosts(_ context.Context) ([]domain.Host, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.loadLocked(); err != nil {
+		return nil, err
+	}
 	out := make([]domain.Host, 0, len(s.data.Hosts))
 	for _, host := range s.data.Hosts {
 		out = append(out, host.Clone())
@@ -171,8 +158,11 @@ func (s *Store) Reserve(_ context.Context, record ports.IdempotencyRecord) (port
 }
 
 func (s *Store) Lookup(_ context.Context, key string) (ports.IdempotencyRecord, bool, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.loadLocked(); err != nil {
+		return ports.IdempotencyRecord{}, false, err
+	}
 	for _, record := range s.data.Ledger {
 		if record.Key == key {
 			return record, true, nil
