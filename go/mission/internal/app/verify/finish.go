@@ -52,7 +52,7 @@ func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Recor
 			return r, mission.Problem("checks_failed", "required checks did not pass; the claim is kept: %s", mission.VerificationSummary(v))
 		}
 	}
-	return s.Ledger.Update(h, func(r *mission.Record) error {
+	r, e := s.Ledger.Update(h, func(r *mission.Record) error {
 		if e := r.RequireOpen(); e != nil {
 			return e
 		}
@@ -110,6 +110,10 @@ func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Recor
 		}
 		return r.CompleteRun(a, note, s.Claims.Heartbeat(*r, a.ID))
 	})
+	if e == nil && s.Shipper != nil {
+		r = s.Shipper.Shipped(r)
+	}
+	return r, e
 }
 
 func (s *Verifier) Fail(h, stepID, run, note string, brief *ledger.Briefing) (mission.Record, error) {

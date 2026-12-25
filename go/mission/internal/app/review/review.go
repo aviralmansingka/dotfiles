@@ -16,11 +16,16 @@ type Evidence interface {
 	Merge(mission.Record, mission.Attempt) error
 }
 
+type Shipper interface {
+	Shipped(mission.Record) mission.Record
+}
+
 type Review struct {
 	Ledger   *ledger.Ledger
 	Evidence Evidence
 	Files    artifacts.Files
 	Identity git.Identity
+	Shipper  Shipper
 }
 
 type DecisionView struct {
@@ -140,6 +145,9 @@ func (s *Review) Decide(req Request) (Outcome, error) {
 	})
 	if e != nil {
 		return out, e
+	}
+	if s.Shipper != nil {
+		rec = s.Shipper.Shipped(rec)
 	}
 	out.Record = rec
 	return out, nil

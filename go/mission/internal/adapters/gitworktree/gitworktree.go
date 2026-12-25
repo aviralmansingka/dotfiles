@@ -2,11 +2,14 @@ package gitworktree
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 
 	"mission.local/prototype/internal/domain/mission"
 )
@@ -21,6 +24,57 @@ func gitText(cwd string, args ...string) (string, error) {
 		return "", mission.Problem("git_error", "%s: %s", strings.Join(args, " "), strings.TrimSpace(string(b)))
 	}
 	return strings.TrimSpace(string(b)), nil
+}
+
+func (Catalog) Origin(dir string) string {
+	url, e := gitText(dir, "remote", "get-url", "origin")
+	if e != nil {
+		return ""
+	}
+	return url
+}
+
+func (Catalog) FirstCommit(dir, base, branch string) (subject, body string, e error) {
+	out, e := gitText(dir, "log", "--first-parent", "--reverse", "--format=%s%x1f%b%x1e", base+".."+branch, "--")
+	if e != nil {
+		return "", "", e
+	}
+	first, _, _ := strings.Cut(out, "\x1e")
+	subject, body, _ = strings.Cut(first, "\x1f")
+	return subject, body, nil
+}
+
+var pullRequestTemplate = regexp.MustCompile(`(?i)^(\.github/|docs/)?pull_request_template\.md$`)
+
+func (Catalog) PullRequestTemplate(dir, branch string) (string, error) {
+	files, e := gitText(dir, "ls-tree", "-r", "--full-tree", "--name-only", branch)
+	if e != nil {
+		return "", e
+	}
+	for _, path := range strings.Split(files, "\n") {
+		if pullRequestTemplate.MatchString(path) {
+			return gitText(dir, "show", branch+":"+path)
+		}
+	}
+	return "", nil
+}
+
+const pushTimeout = 2 * time.Minute
+
+func (Workspace) Publish(dir, branch string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), pushTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "push", "--set-upstream", "origin", "refs/heads/"+branch+":refs/heads/"+branch)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.WaitDelay = time.Second
+	out, e := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		return mission.Problem("push_failed", "git push origin %s did not finish in %s", branch, pushTimeout)
+	}
+	if e != nil {
+		return mission.Problem("push_failed", "git push origin %s: %s", branch, cmp.Or(strings.TrimSpace(string(out)), e.Error()))
+	}
+	return nil
 }
 
 func gitCommon(p string) (string, error) {
