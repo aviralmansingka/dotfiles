@@ -221,6 +221,16 @@ func (a *Attempt) Exited(code int) {
 
 func (a *Attempt) AdoptProcess(pid int) { a.PID = pid }
 
+func (r Record) PreviousRun(current Attempt) *Attempt {
+	for i := len(r.State.Attempts) - 1; i >= 0; i-- {
+		a := r.State.Attempts[i]
+		if a.ID != current.ID && a.Step == current.Step && a.Sequence < current.Sequence {
+			return &a
+		}
+	}
+	return nil
+}
+
 func (a *Attempt) UseSession(id, file string) { a.SessionID, a.SessionFile = id, file }
 
 func (a *Attempt) Seated(seat *Seat) { a.Seat = seat }

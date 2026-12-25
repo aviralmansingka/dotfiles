@@ -166,22 +166,14 @@ func (s *Runs) prepareRun(h string, hs harness.Harness, req harness.Run) (missio
 }
 
 func configureRun(r mission.Record, a *mission.Attempt, hs harness.Harness, fresh bool) {
-	prev := previousRun(r, *a)
+	prev := r.PreviousRun(*a)
 	switch {
-	case !fresh && prev != nil && prev.Sortie == a.Sortie && prev.Harness == hs.Name && prev.SessionID != "" && hs.CanResume() && sessionWritten(*prev):
+	case !fresh && prev != nil && prev.Sortie == a.Sortie && prev.Harness == hs.Name && prev.SessionID != "" && hs.CanResume() && harness.SessionWritten(*prev):
 		a.UseSession(prev.SessionID, prev.SessionFile)
 	case hs.PresetSession != "":
 		id := hs.NewSession(a.Cwd)
 		a.UseSession(id, hs.TranscriptFile(a.Cwd, id))
 	}
-}
-
-func sessionWritten(a mission.Attempt) bool {
-	if a.SessionFile == "" {
-		return true
-	}
-	_, e := os.Stat(a.SessionFile)
-	return e == nil
 }
 
 func (s *Runs) adoptRun(h, id string) (mission.Claim, error) {
@@ -205,16 +197,6 @@ func (s *Runs) adoptRun(h, id string) (mission.Claim, error) {
 		return e
 	})
 	return out, e
-}
-
-func previousRun(r mission.Record, current mission.Attempt) *mission.Attempt {
-	for i := len(r.State.Attempts) - 1; i >= 0; i-- {
-		a := r.State.Attempts[i]
-		if a.ID != current.ID && a.Step == current.Step && a.Sequence < current.Sequence {
-			return &a
-		}
-	}
-	return nil
 }
 
 func (s *Runs) harnessArgv(c mission.Claim, hs harness.Harness, headless, resume bool) ([]string, error) {
@@ -242,7 +224,7 @@ func (s *Runs) harnessArgv(c mission.Claim, hs harness.Harness, headless, resume
 		if headless {
 			template = hs.ResumeHeadless
 		}
-	} else if prev := previousRun(r, *a); prev != nil && a.SessionID != "" && a.SessionID == prev.SessionID {
+	} else if prev := r.PreviousRun(*a); prev != nil && a.SessionID != "" && a.SessionID == prev.SessionID {
 		vars["message"] = s.resumeMessage(r, *a, *prev)
 		template = hs.Resume
 		if headless {
@@ -388,15 +370,13 @@ func (s *Runs) runProcess(c mission.Claim, argv []string, interactive, completeO
 	signal.Stop(sigs)
 	_ = log.Sync()
 	code := proc.ExitCode(waitErr)
+	if c.Attempt.SessionID == "" {
+		s.recordSession(c, launched)
+	}
 	r, e := s.Ledger.Update(handle, func(r *mission.Record) error {
 		a, e := mission.FindAttempt(&r.State, id)
 		if e != nil {
 			return e
-		}
-		if a.SessionID == "" {
-			if hs, e := harness.Named(a.Harness); e == nil {
-				a.UseSession(hs.DiscoverSession(a.Cwd, launched))
-			}
 		}
 		a.Exited(code)
 		return nil
@@ -452,15 +432,12 @@ func (s *Runs) runProcess(c mission.Claim, argv []string, interactive, completeO
 const sessionLookEvery = time.Second
 
 func (s *Runs) recordSession(c mission.Claim, launched time.Time) bool {
-	hs, e := harness.Named(c.Attempt.Harness)
-	if e != nil || hs.PresetSession != "" {
-		return true
-	}
+	hs, _ := harness.Named(c.Attempt.Harness)
 	id, file := hs.DiscoverSession(c.Attempt.Cwd, launched)
 	if id == "" {
 		return false
 	}
-	_, e = s.Ledger.Update(c.Handle, func(r *mission.Record) error {
+	_, e := s.Ledger.Update(c.Handle, func(r *mission.Record) error {
 		a, e := mission.FindAttempt(&r.State, c.Attempt.ID)
 		if e == nil && a.SessionID == "" {
 			a.UseSession(id, file)

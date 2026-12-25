@@ -78,7 +78,7 @@ func (s *Runs) Retry(h, step, actor, note string) (mission.Claim, error) {
 		} else {
 			anchor = harness.SeatFromEnv()
 		}
-		if old.Transcript == "" && sessionWritten(*old) {
+		if old.Transcript == "" && harness.SessionWritten(*old) {
 			if e = s.Reports.SnapshotTranscript(r, old); e != nil {
 				return e
 			}

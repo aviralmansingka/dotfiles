@@ -193,11 +193,15 @@ and later runs resume it even after pi was killed.
 
 `codex` cannot take a chosen id. It starts with `codex PROMPT` or
 `codex exec PROMPT` and writes `~/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`,
-whose first line is a `session_meta` record with the id and cwd. When the process
-exits, the CLI records the newest rollout written in the run's cwd since launch as
-the run's `session_id` and `session_file`; later runs resume it with
-`codex [exec] resume ID MESSAGE`. A codex run that is killed before it exits
-records no session, and the next run starts fresh. `CODEX_HOME` is not followed.
+whose first line is a `session_meta` record with the id and cwd. While the process
+runs, the CLI looks every second for the newest rollout written in the run's cwd since
+launch, skipping those Codex spawned for a reviewer or subagent, and records it as the
+run's `session_id` and `session_file`; later runs resume it with
+`codex [exec] resume ID MESSAGE`, even after the run was killed. `CODEX_HOME` is not
+followed. Every Codex run sends approval requests to its automatic reviewer
+(`codex --approve-for-me PROMPT`), and a command it approves runs outside the sandbox. Interactive
+Codex asks to trust a repository it has not seen, so trust it once before a trooper
+floats there.
 
 `agy` (Antigravity CLI) is not a harness yet: its documented headless mode is
 `agy -p`, but its session ids, resume flags and transcript location are not

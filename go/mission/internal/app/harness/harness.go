@@ -165,18 +165,34 @@ func (h Harness) DiscoverSession(cwd string, since time.Time) (id, file string) 
 		if info, e := os.Stat(matches[i]); e != nil || info.ModTime().Before(since.Add(-mtimeSlack)) {
 			continue
 		}
-		if meta := rolloutMeta(matches[i]); meta.ID != "" && sameDir(meta.Cwd, cwd) {
+		if meta := rolloutMeta(matches[i]); meta.ID != "" && !meta.spawned() && sameDir(meta.Cwd, cwd) {
 			return meta.ID, matches[i]
 		}
 	}
 	return "", ""
 }
 
+func SessionWritten(a mission.Attempt) bool {
+	if a.SessionFile == "" {
+		return true
+	}
+	_, e := os.Stat(a.SessionFile)
+	return e == nil
+}
+
 const mtimeSlack = time.Second
 
 const quietExit = 30 * time.Minute
 
-type sessionMeta struct{ ID, Cwd string }
+type sessionMeta struct {
+	ID, Cwd      string
+	ThreadSource string `json:"thread_source"`
+	Parent       string `json:"parent_thread_id"`
+}
+
+func (m sessionMeta) spawned() bool {
+	return m.Parent != "" || m.ThreadSource != "" && m.ThreadSource != "user"
+}
 
 func rolloutMeta(path string) sessionMeta {
 	f, e := os.Open(path)
