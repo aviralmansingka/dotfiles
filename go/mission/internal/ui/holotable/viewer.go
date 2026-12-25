@@ -16,9 +16,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
-	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
-	"github.com/alecthomas/chroma/v2/styles"
 	"github.com/charmbracelet/x/ansi"
 
 	"mission.local/prototype/internal/ports/bus"
@@ -328,9 +326,16 @@ func (m *Model) pdfLines(cw int) []string {
 }
 
 func (m *Model) codeLines(data []byte, name string, cw int) []string {
-	src := strings.ReplaceAll(string(data[:min(len(data), viewTextMost)]), "\t", strings.Repeat(" ", tabWidth))
-	src = strings.TrimSuffix(strings.ReplaceAll(src, "\r\n", "\n"), "\n")
-	lines := m.syntax(src, name)
+	src := strings.ReplaceAll(clean(string(data[:min(len(data), viewTextMost)])), "\t", strings.Repeat(" ", tabWidth))
+	src = strings.TrimSuffix(src, "\n")
+	lexer := lexers.Match(name)
+	if lexer == nil {
+		lexer = lexers.Analyse(src)
+	}
+	if lexer == nil {
+		lexer = lexers.Fallback
+	}
+	lines := m.syntax(src, lexer)
 	if len(lines) > viewLinesMost {
 		lines = lines[:viewLinesMost]
 	}
@@ -350,42 +355,6 @@ func (m *Model) codeLines(data []byte, name string, cw int) []string {
 		}
 	}
 	return out
-}
-
-func (m *Model) syntax(src, name string) []string {
-	lexer := lexers.Match(name)
-	if lexer == nil {
-		lexer = lexers.Analyse(src)
-	}
-	if lexer == nil {
-		lexer = lexers.Fallback
-	}
-	style := styles.Get("gruvbox")
-	if !m.dark {
-		style = styles.Get("gruvbox-light")
-	}
-	it, err := chroma.Coalesce(lexer).Tokenise(nil, src)
-	if err != nil {
-		return strings.Split(src, "\n")
-	}
-	lines := []string{""}
-	for tok := it(); tok != chroma.EOF; tok = it() {
-		e := style.Get(tok.Type)
-		st := m.pal.fg(m.pal.text)
-		if e.Colour.IsSet() {
-			st = lg.NewStyle().Foreground(lg.Color(e.Colour.String()))
-		}
-		st = st.Bold(e.Bold == chroma.Yes).Italic(e.Italic == chroma.Yes)
-		for i, part := range strings.Split(tok.Value, "\n") {
-			if i > 0 {
-				lines = append(lines, "")
-			}
-			if part != "" {
-				lines[len(lines)-1] += st.Render(part)
-			}
-		}
-	}
-	return lines
 }
 
 func (m *Model) tableLines(cw int) []string {
