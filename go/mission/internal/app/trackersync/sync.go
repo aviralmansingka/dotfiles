@@ -23,7 +23,7 @@ import (
 
 type Commands interface {
 	Adopt(m mission.Mission, t mission.Ticket, closed []string, event mission.PendingSync) error
-	Redefine(handle string, next mission.Mission) error
+	Redefine(handle string, next mission.Mission, revision int) error
 	Decide(handle, checkpoint string, ruling mission.Ruling, note, actor string) error
 }
 
@@ -192,19 +192,28 @@ func (s *Sync) push(ctx context.Context, handle string) error {
 	if ticket != nil && ticket.Tracker != repo.Tracker {
 		ticket = nil
 	}
-	publish := ticket == nil || slices.ContainsFunc(q, func(o missions.Outbound) bool { return o.Event.Kind == defineKind })
+	defined := hasDefine(q)
+	publish := ticket == nil || defined
 	if publish && ticket != nil {
 		snap, err := specs.Fetch(ctx, *ticket, time.Time{})
 		if err != nil {
 			return err
 		}
-		theirs := specmd.Hash(read(snap, r.Mission))
-		if theirs != ticket.BlockHash && theirs != specmd.Hash(r.Mission) {
+		next, _ := edited(snap, r.Mission)
+		switch judge(*ticket, r.Mission, next, defined) {
+		case takeTracker:
 			publish = false
+		case conflicting:
+			publish = r.State.Status.Finished()
+			if !publish {
+				if err := s.mark(ctx, specs, ticket, r.Mission, next); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if publish {
-		t, err := specs.Publish(ctx, missions.Spec{Handle: handle, Mission: r.Mission}, ticket)
+		t, err := s.publish(ctx, specs, handle, r.Mission, ticket)
 		if err != nil {
 			return err
 		}
@@ -216,6 +225,11 @@ func (s *Sync) push(ctx context.Context, handle string) error {
 	}
 	view := View(r, s.brief(ctx))
 	view.Items = slices.DeleteFunc(view.Items, func(v missions.ItemView) bool { return !v.Closed && closedByHand(now, v.Key) })
+	if ticket.Conflict != nil {
+		missing := func(key string) bool { _, ok := now.Item(key); return !ok }
+		view.Items = slices.DeleteFunc(view.Items, func(v missions.ItemView) bool { return missing(v.Key) })
+		view.Notes = slices.DeleteFunc(view.Notes, func(n missions.Note) bool { return missing(n.Item) })
+	}
 	if err := specs.Project(ctx, *ticket, view); err != nil {
 		return err
 	}
@@ -385,12 +399,13 @@ func (s *Sync) adopt(ctx context.Context, specs missions.Specs, repo mission.Rep
 	}
 	from.ID, from.Created, from.Schema = cmp.Or(from.ID, mission.UID("mission-")), cmp.Or(from.Created, mission.Now()), cmp.Or(from.Schema, 1)
 	m := read(snap, from)
-	ticket.BlockHash = specmd.Hash(m)
+	block := specmd.Hash(m)
 	event := mission.PendingSync{ID: m.ID + "/adopt", Kind: "update"}
 	if assignIDs(&m) {
 		event.Kind = defineKind
 	}
 	mission.NormalizeMission(&m)
+	ticket.BlockHash, ticket.SpecHash = block, specmd.Hash(m)
 	closed := finished(m, snap)
 	if err := s.Commands.Adopt(m, ticket, closed, event); err != nil {
 		var refused *mission.DomainError
@@ -459,34 +474,69 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 	if err != nil {
 		return err
 	}
+	_, readonly := specs.(readOnly)
+	finishedNow := r.State.Status.Finished()
+	q, err := s.Outbox.Outbox(ctx, handle)
+	if err != nil {
+		return err
+	}
 	next, renamed := edited(snap, r.Mission)
-	theirs, ours, shown := specmd.Hash(next), specmd.Hash(r.Mission), ""
-	if theirs == ticket.BlockHash {
-		shown = theirs
-	} else if theirs != ours && !r.State.Status.Finished() {
-		if err := s.Commands.Redefine(handle, next); err != nil {
-			s.report(fmt.Errorf("%s: refused a tracker edit: %w", handle, err))
-			if _, perr := specs.Publish(ctx, missions.Spec{Handle: handle, Mission: r.Mission}, &ticket); perr != nil {
-				return perr
-			}
-			note := missions.Note{Item: "", Key: "refused " + strings.TrimPrefix(theirs, "sha256:")[:12],
-				Body: "This edit was not applied, so the issue shows the mission as it runs: " + err.Error()}
-			if perr := specs.Project(ctx, ticket, missions.View{Notes: []missions.Note{note}}); perr != nil {
-				return perr
-			}
-			restored, perr := specs.Fetch(ctx, ticket, time.Time{})
-			if perr != nil {
-				return perr
-			}
-			back, _ := edited(restored, r.Mission)
-			shown = specmd.Hash(back)
-		} else if renamed {
-			t, err := specs.Publish(ctx, missions.Spec{Handle: handle, Mission: next}, &ticket)
-			if err != nil {
+	theirs, ours := specmd.Hash(next), specmd.Hash(r.Mission)
+	verdict := judge(ticket, r.Mission, next, hasDefine(q))
+	switch {
+	case finishedNow:
+		if err := s.settled(ctx, specs, &ticket, "the mission ended"); err != nil {
+			return err
+		}
+		ticket.BlockHash, ticket.SpecHash = theirs, ours
+	case verdict == conflicting:
+		if err := s.mark(ctx, specs, &ticket, r.Mission, next); err != nil {
+			return err
+		}
+		next = r.Mission
+	case verdict == takeMission:
+		if !readonly && !hasDefine(q) {
+			if ticket, err = s.publish(ctx, specs, handle, r.Mission, &ticket); err != nil {
 				return err
 			}
-			ticket = t
 		}
+	case verdict == inStep:
+		if err := s.settled(ctx, specs, &ticket, "both versions are the same now"); err != nil {
+			return err
+		}
+		ticket.BlockHash, ticket.SpecHash = theirs, ours
+	default:
+		err := s.Commands.Redefine(handle, next, r.State.Revision)
+		if moved(err) {
+			return err
+		}
+		if err == nil {
+			if err := s.settled(ctx, specs, &ticket, "the mission now runs the tracker's version"); err != nil {
+				return err
+			}
+			ticket.BlockHash, ticket.SpecHash = theirs, theirs
+			if renamed {
+				if ticket, err = s.publish(ctx, specs, handle, next, &ticket); err != nil {
+					return err
+				}
+			}
+			break
+		}
+		s.report(fmt.Errorf("%s: refused a tracker edit: %w", handle, err))
+		if _, perr := specs.Publish(ctx, missions.Spec{Handle: handle, Mission: r.Mission}, &ticket); perr != nil {
+			return perr
+		}
+		note := missions.Note{Item: "", Key: "refused " + strings.TrimPrefix(theirs, "sha256:")[:12],
+			Body: "This edit was not applied, so the issue shows the mission as it runs: " + err.Error()}
+		if perr := specs.Project(ctx, ticket, missions.View{Notes: []missions.Note{note}}); perr != nil {
+			return perr
+		}
+		restored, perr := specs.Fetch(ctx, ticket, time.Time{})
+		if perr != nil {
+			return perr
+		}
+		back, _ := edited(restored, r.Mission)
+		ticket.BlockHash, ticket.SpecHash = specmd.Hash(back), ours
 	}
 	if closed := finished(next, snap); len(closed) > 0 {
 		s.report(s.Closer.PassClosed(handle, closed))
@@ -504,6 +554,7 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 			s.report(s.Commands.Decide(handle, it.Key, mission.RulingAccept, "closed in "+ticket.Tracker, s.Owner))
 		}
 	}
+	var keep string
 	for _, c := range snap.Comments {
 		verb, note := command(c.Body)
 		if verb == "" {
@@ -518,6 +569,10 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 			continue
 		}
 		switch {
+		case verb == "/keep" && c.Item == "":
+			if ticket.Conflict != nil && c.At.After(parseTime(ticket.Conflict.At)) {
+				keep = strings.ToLower(strings.TrimSpace(note))
+			}
 		case verb == "/cancel" && c.Item == "":
 			s.report(s.Closer.Cancel(handle, note))
 		case verb == "/accept" && strings.HasPrefix(c.Item, "C"):
@@ -526,9 +581,17 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 			s.report(s.Commands.Decide(handle, c.Item, mission.RulingRevise, note, actor))
 		}
 	}
-	ticket.BlockHash = cmp.Or(shown, specmd.Hash(mustReload(ctx, s, handle, next)))
 	if err := s.Outbox.AckOutbox(ctx, handle, "", &ticket); err != nil {
 		return err
+	}
+	if keep != "" {
+		if err := s.Keep(ctx, handle, keep); err != nil {
+			s.report(fmt.Errorf("%s: %w", handle, err))
+			note := missions.Note{Key: "keep refused", Body: "`/keep " + oneLine(keep) + "` was not applied: " + err.Error()}
+			if err := specs.Project(ctx, ticket, missions.View{Notes: []missions.Note{note}}); err != nil {
+				return err
+			}
+		}
 	}
 	return s.Push(ctx, handle)
 }
@@ -541,21 +604,9 @@ func edited(snap missions.Snapshot, ours mission.Mission) (next mission.Mission,
 	return next, renamed
 }
 
-func mustReload(ctx context.Context, s *Sync, handle string, fallback mission.Mission) mission.Mission {
-	d, err := s.Missions.Mission(ctx, handle)
-	if err != nil {
-		return fallback
-	}
-	r, err := decode(d)
-	if err != nil {
-		return fallback
-	}
-	return r.Mission
-}
-
 var handleRE = regexp.MustCompile("(?m)^\\**Mission handle:\\**[ \t]*`([^`\n]+)`")
 
-var commandRE = regexp.MustCompile(`^\s*(/accept|/revise|/cancel)\b[ \t]*(.*)`)
+var commandRE = regexp.MustCompile(`^\s*(/accept|/revise|/cancel|/keep)\b[ \t]*(.*)`)
 
 func command(body string) (verb, note string) {
 	first, _, _ := strings.Cut(strings.TrimSpace(body), "\n")
