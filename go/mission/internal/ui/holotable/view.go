@@ -340,6 +340,12 @@ func (m *Model) Render() string {
 	if m.archiving != nil {
 		frame = m.overlay(frame, m.archiveBox())
 	}
+	if m.projForm != nil {
+		frame = m.overlay(frame, m.projFormBox())
+	}
+	if m.projImport != nil {
+		frame = m.overlay(frame, m.projImportBox())
+	}
 	if m.help {
 		frame = m.overlay(frame, m.helpBox())
 	}

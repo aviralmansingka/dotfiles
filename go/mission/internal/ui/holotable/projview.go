@@ -92,6 +92,9 @@ func projectScope(p mission.Project) string {
 	if p.Label == "" {
 		return "every mission in " + p.Repo
 	}
+	if p.FromLinear() {
+		return "its Linear project, in " + p.Repo
+	}
 	return "missions labelled " + p.Label + " in " + p.Repo
 }
 
@@ -102,7 +105,7 @@ func (m *Model) projectLines(w int) ([]string, []int, int, int) {
 		return []string{fit(" "+muted.Render("No project source: run holotable from mission to see projects."), w)}, nil, 0, 1
 	}
 	if len(rows) == 0 {
-		return []string{fit(" "+muted.Render("No projects yet. mission project add NAME --repo REPO [--label project:NAME]"), w)}, nil, 0, 1
+		return []string{fit(" "+muted.Render("No projects yet. + makes one, I imports them from Linear."), w)}, nil, 0, 1
 	}
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	var lines []string
@@ -127,7 +130,7 @@ func (m *Model) projectLines(w int) ([]string, []int, int, int) {
 			if r.project != nil {
 				scope = projectScope(*r.project)
 			} else {
-				glyph, scope = "◌ ", "no project · mission project add NAME --repo "+r.repo
+				glyph, scope = "◌ ", "no project · + makes one"
 			}
 			counts := fmt.Sprintf("%d live", r.live)
 			if r.hidden > 0 {
@@ -150,6 +153,9 @@ func (m *Model) projectLines(w int) ([]string, []int, int, int) {
 				line += "  " + m.roundPill(fmt.Sprint(r.ch.Unread))
 			}
 		}
+		if r.path != "" && m.projMarks[r.path] {
+			line = " " + m.pal.fg(m.pal.warn).Render("■") + " " + cut(line, 3, max(3, lg.Width(line)))
+		}
 		if i == m.projCur {
 			line = m.selected(line, w, focused)
 			start, end = len(lines), len(lines)+1
@@ -158,7 +164,12 @@ func (m *Model) projectLines(w int) ([]string, []int, int, int) {
 		}
 		lines = append(lines, line)
 	}
-	lines = append(lines, "", fit(" "+muted.Render("enter open · A archive or restore · . show archived · za fold in the sidebar"), w))
+	lines = append(lines, "", fit(" "+muted.Render("+ new project · I import from Linear · enter open"), w))
+	if n := len(m.markedPaths()); n > 0 {
+		lines = append(lines, fit(" "+m.pal.fg(m.pal.warn).Render(fmt.Sprintf("■ %d marked", n))+muted.Render(" · A archive or restore · esc clear"), w))
+	} else {
+		lines = append(lines, fit(" "+muted.Render("space mark · X mark finished · A archive or restore · . show archived"), w))
+	}
 	return lines, starts, start, end
 }
 
@@ -170,6 +181,9 @@ func (m *Model) projectsSub() string {
 		}
 	}
 	sub := plural(len(m.book.Projects), "project", "projects") + " · " + plural(live, "live channel", "live channels")
+	if n := len(m.markedPaths()); n > 0 {
+		sub += fmt.Sprintf(" · %d marked", n)
+	}
 	if m.showArchived {
 		sub += fmt.Sprintf(" · %d archived, shown", hidden)
 	}
