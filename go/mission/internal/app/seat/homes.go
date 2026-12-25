@@ -115,11 +115,12 @@ func (s *Homes) ClosePane(session, block string) error {
 }
 
 func (s *Homes) adopt(session, anchor string, floats []string) {
-	for _, block := range floats {
+	for i, block := range floats {
+		offset := floatBase + floatStep*float64(i%floatSteps)
 		if _, e := s.Rex.Call("session.move_block", map[string]any{"session_id": session, "block_id": block, "anchor_block_id": anchor, "direction": "horizontal", "side": "after"}); e != nil {
 			continue
 		}
-		v, e := s.Rex.Call("session.float_block", map[string]any{"session_id": session, "block_id": block, "bounds": map[string]any{"x": floatBase, "y": floatBase, "w": floatSize, "h": floatSize}})
+		v, e := s.Rex.Call("session.float_block", map[string]any{"session_id": session, "block_id": block, "bounds": map[string]any{"x": offset, "y": offset, "w": floatSize, "h": floatSize}})
 		if e == nil {
 			_, _ = s.Rex.Call("session.set_layer_state", map[string]any{"session_id": session, "layer_id": text(v["layer_id"]), "state": "minimized"})
 		}
