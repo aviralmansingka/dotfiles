@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -56,12 +57,15 @@ type Change struct {
 type Step struct {
 	ID         string
 	Title      string
+	Needs      []string
 	Status     string
 	Harness    string
 	Model      string
 	Running    string
 	Live       bool
 	Frozen     string
+	Judge      string
+	Judged     string
 	Agent      string
 	Budget     int
 	Acceptance string
@@ -144,19 +148,39 @@ func (s *Source) SetModel(handle, step, harness, model string) error {
 	if err != nil {
 		return err
 	}
-	next := r.Mission.Steps[i]
-	next.Labels = maps.Clone(next.Labels)
-	if next.Labels == nil {
-		next.Labels = mission.Labels{}
-	}
+	next := labelled(r.Mission.Steps[i], "model", model)
 	next.Labels["harness"] = harness
-	if model == "" {
-		delete(next.Labels, "model")
-	} else {
-		next.Labels["model"] = model
-	}
 	_, err = s.Definer.EditStep(handle, step, next, r.State.Revision, false)
 	return err
+}
+
+func (s *Source) SetJudgeModel(handle, step, model string) error {
+	r, err := s.Views.Ledger.Load(handle)
+	if err != nil {
+		return err
+	}
+	i, err := r.Mission.StepIndex(step)
+	if err != nil {
+		return err
+	}
+	if why := judgedAlready(r, step); why != "" {
+		return mission.Problem("step_merged", "%s keeps its judge: %s", step, why)
+	}
+	_, err = s.Definer.EditStep(handle, step, labelled(r.Mission.Steps[i], mission.JudgeModelLabel, model), r.State.Revision, false)
+	return err
+}
+
+func labelled(st mission.Step, key, value string) mission.Step {
+	st.Labels = maps.Clone(st.Labels)
+	if st.Labels == nil {
+		st.Labels = mission.Labels{}
+	}
+	if value == "" {
+		delete(st.Labels, key)
+	} else {
+		st.Labels[key] = value
+	}
+	return st
 }
 
 func (s *Source) Wait(ctx context.Context, after int64) (int64, error) {
@@ -227,14 +251,31 @@ func CardOf(r mission.Record) Card {
 	if n := len(r.State.Sorties); n > 0 {
 		c.Captain = r.State.Sorties[n-1].Captain
 	}
-	for _, st := range r.Mission.Steps {
-		c.Steps = append(c.Steps, stepOf(r, st))
+	for i, st := range r.Mission.Steps {
+		s := stepOf(r, st)
+		if r.Mission.Branching() {
+			s.Needs = r.Mission.StepNeeds(i)
+		}
+		c.Steps = append(c.Steps, s)
 	}
+	c.Steps = needsFirst(c.Steps)
 	for _, cp := range r.Mission.Checkpoints {
 		c.Gates = append(c.Gates, Gate{ID: cp.ID, After: cp.After, Question: cp.Question,
 			Status: string(cmp.Or(r.State.Checkpoints[cp.ID].Status, mission.CheckpointNotReached))})
 	}
 	return c
+}
+
+func needsFirst(steps []Step) []Step {
+	rest, out, placed := slices.Clone(steps), make([]Step, 0, len(steps)), map[string]bool{}
+	for len(rest) > 0 {
+		i := max(0, slices.IndexFunc(rest, func(s Step) bool {
+			return !slices.ContainsFunc(s.Needs, func(n string) bool { return !placed[n] })
+		}))
+		placed[rest[i].ID] = true
+		out, rest = append(out, rest[i]), slices.Delete(rest, i, i+1)
+	}
+	return out
 }
 
 func ticketName(t mission.Ticket) string {
@@ -270,6 +311,7 @@ func stepOf(r mission.Record, st mission.Step) Step {
 	s := Step{
 		ID: st.ID, Title: st.Title, Status: string(cmp.Or(ss.Status, mission.StepPending)),
 		Harness: cmp.Or(st.Labels["harness"], DefaultHarness), Model: st.Labels["model"],
+		Judge: st.Labels[mission.JudgeModelLabel], Judged: judgedAlready(r, st.ID),
 		Budget: r.Mission.AttemptBudget(st.ID), Acceptance: st.Acceptance,
 	}
 	var last *mission.Attempt
@@ -291,12 +333,21 @@ func stepOf(r mission.Record, st mission.Step) Step {
 	return s
 }
 
-func frozenBy(r mission.Record, step string) string {
+func judgedAlready(r mission.Record, step string) string {
 	switch {
 	case r.State.Status.Finished():
 		return "the mission is " + string(r.State.Status)
 	case mission.Merged(r.Mission, r.State, step):
 		return "it is merged and frozen"
+	}
+	return ""
+}
+
+func frozenBy(r mission.Record, step string) string {
+	if why := judgedAlready(r, step); why != "" {
+		return why
+	}
+	switch {
 	case r.State.Steps[step].Status == mission.StepPassed:
 		return "it passed; a new model would rerun it, so reopen it first"
 	}

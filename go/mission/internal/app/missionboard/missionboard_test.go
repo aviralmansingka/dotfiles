@@ -2,6 +2,8 @@ package missionboard
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -192,6 +194,24 @@ func TestSetModelWritesTheStepLabels(t *testing.T) {
 	}
 }
 
+func TestSetJudgeModelLeavesTheRunningAttemptAlone(t *testing.T) {
+	l := newLab(t)
+	l.seed(t)
+	before := cards(t, l)["sandbox/running"].Steps[1]
+	must(t, l.src.SetJudgeModel("sandbox/running", "S02", "claude-haiku-5-5"))
+	after := cards(t, l)["sandbox/running"].Steps[1]
+	if after.Judge != "claude-haiku-5-5" || after.Model != before.Model || after.Harness != before.Harness || !after.Live {
+		t.Fatalf("step %+v", after)
+	}
+	must(t, l.src.SetJudgeModel("sandbox/running", "S02", ""))
+	if s := cards(t, l)["sandbox/running"].Steps[1]; s.Judge != "" {
+		t.Fatalf("an empty model keeps %q", s.Judge)
+	}
+	if err := l.src.SetJudgeModel("sandbox/running", "S01", "x"); err == nil {
+		t.Fatal("a merged step took a judge model")
+	}
+}
+
 func TestWaitWakesOnAChange(t *testing.T) {
 	l := newLab(t)
 	h := l.mission(t, "watch", nil, nil)
@@ -217,5 +237,24 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestStepsShowNeedsAndComeAfterThem(t *testing.T) {
+	m := mission.Mission{Steps: []mission.Step{{ID: "S01", Needs: mission.Needs{"S03"}}, {ID: "S02", Needs: mission.Needs{}}, {ID: "S03", Needs: mission.Needs{"S02"}}}}
+	var got []string
+	for _, s := range CardOf(mission.Record{Mission: m}).Steps {
+		got = append(got, s.ID+":"+strings.Join(s.Needs, ","))
+	}
+	if want := []string{"S02:", "S03:S02", "S01:S03"}; !slices.Equal(got, want) {
+		t.Fatalf("steps %q, want %q", got, want)
+	}
+	for i := range m.Steps {
+		m.Steps[i].Needs = nil
+	}
+	for _, s := range CardOf(mission.Record{Mission: m}).Steps {
+		if s.Needs != nil {
+			t.Fatalf("%s of a straight mission shows needs %q", s.ID, s.Needs)
+		}
 	}
 }

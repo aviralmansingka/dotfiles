@@ -121,6 +121,13 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 - `mission start REPO/SLUG` creates the captain's briefing and starts sortie 1.
   It seats one captain tab in the mission's project session in Rex, and creates the
   session if it is closed. Without a Rex server it starts headless. The captain dispatches troopers through the CLI.
+- `mission dispatch` also watches the captains its machine seated in Rex. A captain
+  sends a heartbeat every 30 seconds while its Pi answers. After 2 minutes without one it is
+  seated again, once, in the same sortie with the same Pi session; live troopers are
+  left alone. If it is lost again within 10 minutes, or can't be seated, one post in
+  `m/REPO/SLUG` tags `@commander` and lands in the general's inbox; an agent's post does not wake Cody. Each machine watches only its own captains: when a
+  crew spans machines, or a machine is down, no other machine takes over. Captains
+  running without Rex are not watched.
 - `mission stop REPO/SLUG [--note TEXT]` stops the crew without releasing claims.
   `mission resume REPO/SLUG` resumes the same sortie, using the recorded sessions.
 - `mission run STEP [--harness H] [--model M] [--headless] [--fresh]` claims
@@ -143,7 +150,8 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   recorded base, in the same worktree. `mission cancel REPO/SLUG --note TEXT`
   cancels a mission without deleting its history.
 - `mission accept REPO/SLUG [C02] --note TEXT` accepts a checkpoint and
-  squash-merges its checked step. Omit the id only when one waits. It never reruns checks.
+  squash-merges its checked step. Omit the id only when one waits. It reruns
+  checks only when a parallel step has merged since they ran.
 - `mission open STEP [RUN]` focuses the run's live rex block, opens a window with
   its resume command (`--go` runs it), opens its transcript, or prints the
   command for another machine.
@@ -551,6 +559,10 @@ Live test plan (a scratch repo and Linear team):
 
 `mission dispatch` answers a tag of any agent that has no live session.
 
+A tag of `@judge-N` in a step's thread needs no earlier run: it starts a judge on Pi with the
+step's `judge_model` label (else the dispatch config's model), told the step's acceptance,
+checks and result.
+
 A tagged captain, trooper, scout or judge whose session is Pi's resumes live, on a machine
 with `rex`: the captain in its mission's tab, the others in a minimized float over that tab.
 The pane picks up the tag, answers from the session itself, takes later tags, and closes
@@ -571,7 +583,7 @@ queue through `mission serve`, and a user's token dispatches only that user's ag
 says which of them takes a tag:
 
 1. A captain, trooper, scout or judge that has run answers on the machine it ran on.
-2. In `m/REPO/SLUG`, and for a captain that has not started, a `machine:NAME` label on the
+2. In `m/REPO/SLUG`, and for a captain or judge that has not started, a `machine:NAME` label on the
    mission decides, and else the repo's machine: `mission repo machine REPO NAME` (`any` unsets it).
 3. Everything else goes to the dispatcher whose config has no `homed_only: true`. Leave that line
    out on exactly one machine.
@@ -771,7 +783,8 @@ Missions, decisions and agents:
 - **Missions** (`g m`) is a board of the current repo's missions in four lanes: your call,
   running, ready and done. `a` shows every repo. `enter` opens a mission: its steps beside an
   inspector with the focused step's model, verdicts, acceptance and attempts. `m` picks a
-  step's harness and model, which the next attempt uses; merged steps are frozen.
+  step's harness and model, which the next attempt uses; `tab` there picks its judge's model.
+  A passed step still takes a judge's model until it merges; merged steps are frozen.
   `MISSION_MODELS="claude=a,b;codex=c"` adds models to the picker.
 - **Decisions** (`g d`, or `a` on a message or thread that waits for one) opens a float with
   every mission's waiting decisions. `1`–`9` or `space` pick options, `#` adds a note, `i`

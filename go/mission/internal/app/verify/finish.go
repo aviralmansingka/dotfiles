@@ -13,7 +13,18 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
+const mergeTries = 5
+
 func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Record, error) {
+	for try := 1; ; try++ {
+		r, e := s.finish(h, id, failed, note)
+		if de, ok := e.(*mission.DomainError); !ok || de.Code != "mission_tip_changed" || !r.Mission.Branching() || try == mergeTries {
+			return r, e
+		}
+	}
+}
+
+func (s *Verifier) finish(h, id string, failed bool, note string) (mission.Record, error) {
 	if !failed {
 		r, e := s.Ledger.Load(h)
 		if e != nil {
@@ -35,7 +46,11 @@ func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Recor
 		if a, e = r.State.HeldRun(id); e != nil {
 			return r, e
 		}
-		if !a.Briefing && !s.Verified(r, *a) {
+		moved, e := s.Worktree.Sync(r, *a)
+		if e != nil {
+			return r, e
+		}
+		if moved || !a.Briefing && !s.Verified(r, *a) {
 			if r, e = s.preparing().Verify(h, id); e != nil {
 				return r, e
 			}
@@ -52,7 +67,7 @@ func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Recor
 			return r, mission.Problem("checks_failed", "required checks did not pass; the claim is kept: %s", mission.VerificationSummary(v))
 		}
 	}
-	squashed := false
+	var retire func() error
 	r, e := s.Ledger.Update(h, func(r *mission.Record) error {
 		if e := r.RequireOpen(); e != nil {
 			return e
@@ -69,7 +84,7 @@ func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Recor
 		}
 		_ = s.Reports.SnapshotTranscript(r, a)
 		if !failed {
-			if !squashed && claims.ManagedStep(*r, *a) {
+			if retire == nil && claims.ManagedStep(*r, *a) {
 				if _, e := s.Worktree.Tip(*r, *a); e != nil {
 					return e
 				}
@@ -77,7 +92,7 @@ func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Recor
 					return e
 				}
 			}
-			if !squashed && !s.Verified(*r, *a) {
+			if retire == nil && !s.Verified(*r, *a) {
 				return mission.Problem("evidence_changed", "checked input changed; run checks again before completing")
 			}
 			if r.DefinitionHash != a.SpecHash {
@@ -95,11 +110,12 @@ func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Recor
 				return mission.Problem("too_large", "artifact exceeds 16 MiB")
 			}
 			a.ArtifactWritten(mission.Digest(b))
-			if !squashed && !slices.ContainsFunc(r.Mission.Checkpoints, func(cp mission.Checkpoint) bool { return cp.After == a.Step }) {
-				if e := s.Merge(*r, *a); e != nil {
+			if retire == nil && !slices.ContainsFunc(r.Mission.Checkpoints, func(cp mission.Checkpoint) bool { return cp.After == a.Step }) {
+				merged, e := s.Merge(*r, *a)
+				if e != nil {
 					return e
 				}
-				squashed = claims.ManagedStep(*r, *a)
+				retire = merged
 			}
 		} else if a.Briefing {
 			snap := s.Subject(*r, *a, r.AttemptDefinition(*a))
@@ -112,6 +128,11 @@ func (s *Verifier) Finish(h, id string, failed bool, note string) (mission.Recor
 		}
 		return r.CompleteRun(a, note, s.Claims.Heartbeat(*r, a.ID))
 	})
+	if e == nil && retire != nil {
+		if e = retire(); e != nil {
+			return r, e
+		}
+	}
 	if e == nil && s.Shipper != nil {
 		r = s.Shipper.Shipped(r)
 	}

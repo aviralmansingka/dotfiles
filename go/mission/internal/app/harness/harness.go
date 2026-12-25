@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -122,10 +123,12 @@ func Expand(template []string, vars map[string]string) []string {
 	return out
 }
 
+var notAlphanumeric = regexp.MustCompile(`[^a-zA-Z0-9]`)
+
 func fillPath(template, cwd, session string) string {
 	home, _ := os.UserHomeDir()
 	p := strings.NewReplacer(
-		"{cwd_slug}", strings.NewReplacer("/", "-", ".", "-").Replace(cwd),
+		"{cwd_slug}", notAlphanumeric.ReplaceAllString(cwd, "-"),
 		"{cwd_dashed}", strings.NewReplacer("/", "-", "\\", "-", ":", "-").Replace(strings.TrimPrefix(cwd, "/")),
 		"{session}", session,
 		"{uuid}", newUUID(),

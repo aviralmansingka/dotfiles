@@ -1,5 +1,5 @@
 # The Missions page under holotable --demo: the card board for the tab's
-# repo, a mission's steps and inspector, and changing a step's model.
+# repo, a mission's steps, step graph and inspector, and changing a model.
 # From the repo root:
 #   scripts/holo-drive go/mission/tapes/drive/missions.drive
 size 160x45
@@ -46,3 +46,21 @@ capture missions-phone-board
 key Enter
 wait /RUNS ON/
 capture missions-phone-page
+key Escape
+
+size 160x45
+sleep 0.5
+wait /Worktree tabs share/
+key j
+key Enter
+wait /├─╮/
+expect /S03 Name tabs after their branch/
+key G
+wait /S06 · Drive tape/
+expect /NEEDS/
+expect /S04 Close tabs with their worktree +pending/
+capture missions-graph
+size 50x40
+sleep 0.5
+wait /├─╮/
+capture missions-graph-phone

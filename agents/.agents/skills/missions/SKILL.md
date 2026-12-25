@@ -56,7 +56,7 @@ reopens, cancels, or accepts, and never scouts a failure.
 | `mission stop REPO/SLUG --note TEXT` | Stop the crew; keep claims and sessions. The note is optional. |
 | `mission resume REPO/SLUG` | Resume the captain and stopped runs in the same sortie. For a remote owner, use the reported command on its host. |
 | `mission reopen REPO/SLUG [--from scratch]` | Start a fresh sortie of a failed or canceled mission. Scratch cuts a new branch from the recorded base. |
-| `mission accept REPO/SLUG [CHECKPOINT] --note TEXT` | Accept checked evidence without rerunning checks. Omit the id only when one waits. |
+| `mission accept REPO/SLUG [CHECKPOINT] --note TEXT` | Accept checked evidence. Checks rerun only when a parallel step has merged since. Omit the id only when one waits. |
 | `mission cancel REPO/SLUG --note TEXT` | Cancel and keep history. A succeeded mission is unchanged. |
 
 Register the checkout once with `mission repo add REPO --checkout DIR --tracker …`. Groom
@@ -126,7 +126,8 @@ Each project has one Rex session, named after the project in `mission project
 list`, or after the repository when no project covers the mission. The captain
 uses one `captain <slug>` tab in it, and the CLI recreates a closed session.
 `mission run STEP` opens a minimized float in that tab, also from outside Rex.
-Tagging a finished Pi trooper, scout or judge reopens its session in a minimized
+Tagging `@judge-<n>` in a step's thread starts a judge of that step on its `judge_model`,
+with the acceptance, checks and result in its prompt. Tagging a finished Pi trooper, scout or judge reopens its session in a minimized
 float there, and tagging an ended captain resumes it in the tab. Both close
 after 30 idle minutes, and so does a captain whose mission has succeeded. The
 session's first tab, `commander`, is Cody's conversation for the project; a
@@ -147,7 +148,11 @@ ownership.
 
 ## Branches and recovery
 
-Implementation work belongs to `mission/<slug>-SNN` in the mission worktree.
+Implementation work belongs to `mission/<slug>-SNN` in the mission worktree. When any
+step declares `needs`, each step has its own worktree beside it, `mission-<slug>-SNN`.
+There, `complete` first merges the mission branch into the step branch and runs the
+checks on the result. A conflict keeps the claim and names the files: merge
+`mission/<slug>` in the step's worktree, resolve, commit, and complete again.
 Commit before completing. A passing step squash-merges into `mission/<slug>`;
 if a checkpoint follows, the merge waits for the general. A reached checkpoint
 posts once at the top of `m/<repo>/<slug>`, tagging the general, with the
@@ -156,7 +161,7 @@ accepts it, or asks for changes with `mission retry REPO/SLUG SNN --note TEXT`
 on the step it follows; in Holotable, `A` and `V` do the same. Either clears the
 checkpoint's inbox entries. Otherwise the permitted rank can change an eligible
 definition or retry a failed step. Retry resets the unmerged step branch to its
-recorded base and adds the note to the new briefing. Do not weaken checks to
+recorded base, or to the mission branch when steps run in parallel, and adds the note to the new briefing. Do not weaken checks to
 get a pass. On success the CLI pushes the mission branch and opens the pull
 request itself; no agent opens one. `mission list` shows its link, or the retry
 command if the push or GitHub failed. The repository queue squash-merges it.
@@ -195,6 +200,7 @@ starts a new session. A live Pi run from the wrapper already knows its attempt.
 | --- | --- |
 | `harness` | Step: `pi` by default, or `claude` for a trooper. |
 | `model` | Step: harness model override. |
+| `judge_model` | Step: Pi model for its judges; `m` then `tab` on the Missions page sets it. |
 | `attempts` | Step override or mission default, 3 if unset. |
 | `sorties` | Mission: 3 by default. |
 | `update_every` | Mission: target progress interval, 5m by default. |

@@ -309,7 +309,7 @@ func (s *Claims) StartAttempt(r *mission.Record, st mission.Step, draft mission.
 	if _, e := s.Files.Path(r.Mission.Repo, r.Mission.Slug, a.Artifact); e != nil {
 		return nil, e
 	}
-	if a.Branch, e = s.Worktree.CutStep(r, a, st.ID); e != nil {
+	if e = s.Worktree.CutStep(r, &a); e != nil {
 		return nil, e
 	}
 	return r.StartAttempt(st, a, s.Version()), nil

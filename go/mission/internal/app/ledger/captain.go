@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -12,6 +13,10 @@ const captainPrefix = "captain-"
 var LiveWindow = 2 * time.Minute
 
 func CaptainName(r mission.Record) string { return captainPrefix + r.Mission.Slug }
+
+func CaptainBeat(r mission.Record) string {
+	return fmt.Sprintf("captain/%s/%d", r.Handle, r.State.Sortie)
+}
 
 func Relieved(r mission.Record, n int) bool {
 	switch r.State.Status {

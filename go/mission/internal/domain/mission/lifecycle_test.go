@@ -115,6 +115,9 @@ func TestMissionStates(t *testing.T) {
 	apart := branching(map[string]mission.Needs{"S02": {}}, 2, "S01", "S02")
 	setups := map[string]func() (mission.Record, mission.Move){
 		"waiting claim running": func() (mission.Record, mission.Move) { return reviewing(apart), mv("claim", "S02") },
+		"running accept running": func() (mission.Record, mission.Move) {
+			return apply(t, reviewing(apart), mv("claim", "S02")), mv("accept")
+		},
 		"running fail waiting": func() (mission.Record, mission.Move) {
 			return apply(t, reviewing(apart), mv("claim", "S02")), mv("fail", "S02")
 		},

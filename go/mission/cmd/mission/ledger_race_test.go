@@ -25,11 +25,11 @@ func (m racingMissions) SaveMission(ctx context.Context, d missions.Doc, base in
 	return m.calmMissions.SaveMission(ctx, d, base, writer, out)
 }
 
-func raceOnceBranchIs(t *testing.T, s *app, h, cwd, branch string, act func()) {
+func raceOnce(t *testing.T, s *app, h, when string, moved func() bool, act func()) {
 	t.Helper()
 	calm, raced := s.Store.Runtime, false
 	s.Store.Runtime = racingMissions{calmMissions: calm, raced: &raced,
-		moved: func() bool { return gitFixture(t, cwd, "branch", "--show-current") == branch },
+		moved: moved,
 		write: func() {
 			other := *s.Store
 			other.Runtime = calm
@@ -39,21 +39,26 @@ func raceOnceBranchIs(t *testing.T, s *app, h, cwd, branch string, act func()) {
 	defer func() { s.Store.Runtime = calm }()
 	act()
 	if !raced {
-		t.Fatalf("no save happened with %s checked out", branch)
+		t.Fatalf("no save happened once %s", when)
 	}
 }
 
 func TestAnotherWriterDoesNotUndoGitWork(t *testing.T) {
 	_, s, h := stepFixture(t, 2, true)
 	b := load(t, s, h).State.Runtime
-	raceOnceBranchIs(t, s, h, b.Cwd, b.Branch+"-S01", func() { stepClaim(t, s, h, "S01") })
+	cut := func() bool { return gitFixture(t, b.Cwd, "branch", "--show-current") == b.Branch+"-S01" }
+	landed := func() func() bool {
+		tip := gitFixture(t, b.Cwd, "rev-parse", b.Branch)
+		return func() bool { return gitFixture(t, b.Cwd, "rev-parse", b.Branch) != tip }
+	}
+	raceOnce(t, s, h, "the step branch is cut", cut, func() { stepClaim(t, s, h, "S01") })
 	base := gitFixture(t, b.Cwd, "rev-parse", b.Branch)
 	stepCommit(t, b.Cwd, "one.txt", "one\n")
 	stepCLI(t, s, stepActor, "complete", h, "S01", "--brief", testBrief(t, successBrief))
-	raceOnceBranchIs(t, s, h, b.Cwd, b.Branch, func() { general(t, s, "accept", h, "C01", "--note", "reviewed") })
+	raceOnce(t, s, h, "the step is merged", landed(), func() { general(t, s, "accept", h, "C01", "--note", "reviewed") })
 	stepClaim(t, s, h, "S02")
 	stepCommit(t, b.Cwd, "two.txt", "two\n")
-	raceOnceBranchIs(t, s, h, b.Cwd, b.Branch, func() {
+	raceOnce(t, s, h, "the step is merged", landed(), func() {
 		stepCLI(t, s, stepActor, "complete", h, "S02", "--brief", testBrief(t, successBrief))
 	})
 	if r := load(t, s, h); r.State.Status != mission.StatusSucceeded {

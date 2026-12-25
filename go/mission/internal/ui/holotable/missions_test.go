@@ -17,6 +17,11 @@ func (r *recordingMissions) SetModel(ctx context.Context, handle, step, harness,
 	return r.DemoMissions.SetModel(ctx, handle, step, harness, model)
 }
 
+func (r *recordingMissions) SetJudgeModel(ctx context.Context, handle, step, model string) error {
+	r.set = append(r.set, strings.Join([]string{handle, step, "judge", model}, " "))
+	return r.DemoMissions.SetJudgeModel(ctx, handle, step, model)
+}
+
 func missionsModel(t *testing.T, w, h int, src MissionSource) *Model {
 	t.Helper()
 	m := seeded(t, w, h, WithMissions(src), WithMissionRepo("dotfiles"), WithMissionModels(map[string][]string{"claude": {"claude-haiku-5-5"}}))
@@ -156,6 +161,44 @@ func TestARunningStepTakesAModelForItsNextAttempt(t *testing.T) {
 	}
 	if !strings.Contains(screenText(m), "claude-sonnet-5-5 now") {
 		t.Fatalf("the running model changed on screen:\n%s", screenText(m))
+	}
+}
+
+func TestTabPicksTheJudgesModel(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {50, 50}} {
+		src := &recordingMissions{DemoMissions: NewDemoMissions(time.Now())}
+		m := missionsModel(t, size[0], size[1], src)
+		m.msn.open, m.msn.step = "dotfiles/tracker-sync", 2
+		press(m, "m", "tab")
+		assertFrame(t, m, size[0], size[1])
+		if screen := screenText(m); !strings.Contains(screen, "▸ judge") || strings.Contains(screen, " claude   codex ") {
+			t.Fatalf("the judge picker:\n%s", screen)
+		}
+		press(m, "j", "enter")
+		if len(src.set) != 1 || src.set[0] != "dotfiles/tracker-sync S03 judge claude-haiku-5-5" {
+			t.Fatalf("set %q", src.set)
+		}
+		if screen := screenText(m); !strings.Contains(screen, "judge    pi · claude-haiku-5-5") {
+			t.Fatalf("the page does not show the judge's model:\n%s", screen)
+		}
+	}
+}
+
+func TestAStepUnderReviewStillTakesAJudge(t *testing.T) {
+	src := &recordingMissions{DemoMissions: NewDemoMissions(time.Now())}
+	m := missionsModel(t, 160, 45, src)
+	m.msn.open, m.msn.step = "dotfiles/judge-panel", 1
+	press(m, "m")
+	if m.msn.pick == nil || !m.msn.pick.judge {
+		t.Fatalf("m on a passed step does not pick its judge:\n%s", screenText(m))
+	}
+	press(m, "tab")
+	if !m.msn.pick.judge {
+		t.Fatal("tab offered the trooper's model on a passed step")
+	}
+	press(m, "j", "enter")
+	if len(src.set) != 1 || !strings.HasPrefix(src.set[0], "dotfiles/judge-panel S02 judge ") {
+		t.Fatalf("set %q", src.set)
 	}
 }
 

@@ -48,6 +48,7 @@ type Sortie struct {
 	Machine string        `yaml:"machine,omitempty" json:"machine,omitempty"`
 	Session string        `yaml:"session_file,omitempty" json:"session_file,omitempty"`
 	Seat    *Seat         `yaml:"seat,omitempty" json:"seat,omitempty"`
+	Revived string        `yaml:"revived_at,omitempty" json:"revived_at,omitempty"`
 }
 
 type Move struct {
@@ -81,6 +82,7 @@ var Transitions = []Row{
 	{StatusRunning, "question", StatusWaiting, "the crew asks the general"},
 	{StatusWaiting, "answer", StatusRunning, "the general answers the question"},
 	{StatusWaiting, "accept", StatusRunning, "the general accepts the checkpoint and steps remain"},
+	{StatusRunning, "accept", StatusRunning, "another step is running beside the pending checkpoint"},
 	{StatusWaiting, "accept", StatusWaiting, "another checkpoint is still pending"},
 	{StatusWaiting, "accept", StatusSucceeded, "the general accepts the checkpoint after the last step"},
 	{StatusWaiting, "retry", StatusRunning, "the pending checkpoint's step has attempts left"},
@@ -388,7 +390,13 @@ func failStep(m Mission, s *State, mv Move, ss StepState) MissionStatus {
 }
 
 func settle(m Mission, s *State, mv Move) MissionStatus {
-	if s.nextPending(); s.Pending != "" {
+	s.nextPending()
+	for _, ss := range s.Steps {
+		if ss.Status == StepRunning {
+			return StatusRunning
+		}
+	}
+	if s.Pending != "" {
 		return StatusWaiting
 	}
 	if _, e := nextUnmerged(m, *s); e == nil {

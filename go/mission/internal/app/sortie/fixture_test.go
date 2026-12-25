@@ -169,7 +169,7 @@ func (s *testApp) wire() {
 	s.Reports = &claims.Reports{Ledger: s.Ledger, Files: s.Files}
 	s.Seats = &seat.Seats{Homes: seat.Homes{Rex: s.Rex}, Procs: s.Procs, Files: s.Files, Exe: s.Exe}
 	s.Watcher = &watch.Watcher{Ledger: s.Ledger, Beats: s.Beats, Host: s.Host, Bus: s.Bus}
-	s.Captains = &Captains{Ledger: s.Ledger, Worktree: s.Worktree, Seats: s.Seats, Files: s.Files, Repos: s.Repos, Host: s.Host, Procs: s.Procs, Watcher: s.Watcher, Exe: s.Exe, BeatEvery: s.BeatEvery}
+	s.Captains = &Captains{Ledger: s.Ledger, Worktree: s.Worktree, Seats: s.Seats, Files: s.Files, Repos: s.Repos, Host: s.Host, Procs: s.Procs, Watcher: s.Watcher, Beats: s.Beats, Bus: s.Bus, Exe: s.Exe, BeatEvery: s.BeatEvery}
 	s.Sorties = &Sorties{Ledger: s.Ledger, Captains: s.Captains, Claims: s.Claims, Worktree: s.Worktree, Seats: s.Seats, Files: s.Files, Host: s.Host}
 	s.Verifier = &verify.Verifier{Ledger: s.Ledger, Claims: s.Claims, Reports: s.Reports, Worktree: s.Worktree, Checks: s.Checks, Checkouts: s.Checkouts, Refs: s.Refs, Files: s.Files, Repos: s.Repos, Identity: s.Identity, Sorties: s.Sorties}
 	s.Review = &review.Review{Ledger: s.Ledger, Evidence: s.Verifier, Files: s.Files, Identity: s.Identity}

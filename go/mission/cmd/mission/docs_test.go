@@ -162,7 +162,7 @@ func TestLifecycleDocsMatchCLI(t *testing.T) {
 		labels = append(labels, row[1])
 	}
 	slices.Sort(labels)
-	wantLabels := []string{"agent", "attempts", "captain_harness", "captain_model", "harness", "model", "output", "sorties", "update_every"}
+	wantLabels := []string{"agent", "attempts", "captain_harness", "captain_model", "harness", "judge_model", "model", "output", "sorties", "update_every"}
 	if !slices.Equal(labels, wantLabels) {
 		t.Errorf("skill labels %v, want %v", labels, wantLabels)
 	}

@@ -390,6 +390,15 @@ func TestRedefine(t *testing.T) {
 		t.Fatalf("a change beyond the models re-stamped the running attempt: %q", a.SpecHash)
 	}
 
+	judged := reviewed(t, shape(2, nil, "S01"))
+	pinned := judged.State.Attempts[0].SpecHash
+	rejudged := shape(2, nil, "S01")
+	rejudged.Steps[0].Labels = mission.Labels{"judge_model": "claude-haiku-5-5"}
+	must(t, judged.Redefine(rejudged, "sha256:judge"))
+	if judged.State.Steps["S01"].Status != mission.StepPassed || judged.State.Pending != "C01" || judged.State.Attempts[0].SpecHash != "sha256:judge" || pinned == "sha256:judge" {
+		t.Fatalf("a judge model disturbed the step under review: %+v", judged.State)
+	}
+
 	closed := fresh(shape(2, nil))
 	closed.State.Status = mission.StatusCanceled
 	wantCode(t, closed.Redefine(edited, "sha256:edit"), "closed")

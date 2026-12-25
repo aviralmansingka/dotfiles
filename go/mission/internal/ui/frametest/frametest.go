@@ -11,6 +11,7 @@ const (
 	up    = "│┤├╯╰┼┴"
 	down  = "│┤├╮╭┼┬"
 	joint = "┤├╯╰╮╭┼┴┬"
+	nodes = "✓✗◉↺◌"
 )
 
 type grid []map[int]rune
@@ -49,7 +50,7 @@ func cells(screen string) grid {
 	return g
 }
 
-func meets(r rune, set string) bool { return r == '─' || strings.ContainsRune(set, r) }
+func meets(r rune, set string) bool { return r == '─' || strings.ContainsRune(set+nodes, r) }
 
 func (g grid) framed(row, col int) bool {
 	if g[row][col] != '│' {

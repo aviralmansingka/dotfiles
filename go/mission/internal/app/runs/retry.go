@@ -84,12 +84,14 @@ func (s *Runs) Retry(h, step, actor, note string) (mission.Claim, error) {
 		if r.Mission.Kind == "implementation" && !claims.ManagedStep(*r, *old) {
 			return mission.Problem("step_base_missing", "%s has no recorded step branch and base to reset", step)
 		}
+		base := ""
 		if claims.ManagedStep(*r, *old) {
-			if e = s.Worktree.ResetStep(*r, *old); e != nil {
+			if base, e = s.Worktree.ResetStep(*r, *old); e != nil {
 				return e
 			}
 		}
 		r.State = next
+		r.State.CutStepBranch(step, base)
 		if r.State.Holds(*old) {
 			r.State.EndRun(old, mission.AttemptTakenOver, "Retried by "+actor+": "+note, s.Claims.Heartbeat(*r, old.ID))
 		}

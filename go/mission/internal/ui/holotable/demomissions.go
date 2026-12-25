@@ -49,6 +49,14 @@ func (d *DemoMissions) Wait(ctx context.Context, after int64) (int64, error) {
 }
 
 func (d *DemoMissions) SetModel(_ context.Context, handle, step, harness, model string) error {
+	return d.edit(handle, step, func(s *MissionStep) { s.Harness, s.Model = harness, model })
+}
+
+func (d *DemoMissions) SetJudgeModel(_ context.Context, handle, step, model string) error {
+	return d.edit(handle, step, func(s *MissionStep) { s.Judge = model })
+}
+
+func (d *DemoMissions) edit(handle, step string, change func(*MissionStep)) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for ci := range d.cards {
@@ -59,7 +67,7 @@ func (d *DemoMissions) SetModel(_ context.Context, handle, step, harness, model 
 		c.Steps = slices.Clone(c.Steps)
 		for si := range c.Steps {
 			if c.Steps[si].ID == step {
-				c.Steps[si].Harness, c.Steps[si].Model = harness, model
+				change(&c.Steps[si])
 				c.Revision++
 				d.version++
 				close(d.changed)
@@ -74,7 +82,7 @@ func (d *DemoMissions) SetModel(_ context.Context, handle, step, harness, model 
 func demoMissionCards(now time.Time) []MissionCard {
 	at := func(d time.Duration) time.Time { return now.Add(-d) }
 	passed := func(id, title, harness, model string, checks ...string) MissionStep {
-		s := MissionStep{ID: id, Title: title, Status: "passed", Harness: harness, Model: model, Budget: 3, Frozen: "it is merged and frozen",
+		s := MissionStep{ID: id, Title: title, Status: "passed", Harness: harness, Model: model, Budget: 3, Frozen: "it is merged and frozen", Judged: "it is merged and frozen",
 			Attempts: []MissionAttempt{{ID: "run-1", Model: model, Status: "succeeded", Started: at(3 * time.Hour)}}}
 		s.Checks = []MissionCheck{{Name: "nonempty-artifact", Verdict: "passed"}}
 		for _, c := range checks {
@@ -87,6 +95,14 @@ func demoMissionCards(now time.Time) []MissionCard {
 		for _, c := range checks {
 			s.Checks = append(s.Checks, MissionCheck{Name: c})
 		}
+		return s
+	}
+	awaiting := func(s MissionStep) MissionStep {
+		s.Frozen, s.Judged = "it passed; a new model would rerun it, so reopen it first", ""
+		return s
+	}
+	after := func(s MissionStep, needs ...string) MissionStep {
+		s.Needs = append([]string{}, needs...)
 		return s
 	}
 	return []MissionCard{
@@ -117,7 +133,7 @@ func demoMissionCards(now time.Time) []MissionCard {
 			Ticket: "#898", Captain: "captain-judge-panel", Revision: 6, Created: at(26 * time.Hour),
 			Steps: []MissionStep{
 				passed("S01", "Judge seat and prompt", "pi", "claude-opus-5-5", "cmd: go test ./internal/app/verify/..."),
-				passed("S02", "Vote and tie-break", "codex", "gpt-5-codex", "cmd: go test ./internal/app/verify/..."),
+				awaiting(passed("S02", "Vote and tie-break", "codex", "gpt-5-codex", "cmd: go test ./internal/app/verify/...")),
 				waiting("S03", "Show votes on the checkpoint post", "codex", "gpt-5-codex", "cmd: go test ./internal/ui/holotable/..."),
 			},
 			Gates: []MissionGate{{ID: "C01", After: "S02", Question: "Is a 1–1 split the right point to ask you?", Status: "pending"}},
@@ -127,10 +143,15 @@ func demoMissionCards(now time.Time) []MissionCard {
 			Goal: "Every worktree opens as a tab in the repo's Rex session.", Ticket: "#934", Captain: "captain-rex-tabs", Revision: 3, Created: at(3 * time.Hour),
 			Steps: []MissionStep{
 				passed("S01", "Tab registry", "codex", "gpt-5-codex"),
-				{ID: "S02", Title: "Reuse an open tab", Status: "running", Live: true, Harness: "claude", Model: "claude-opus-5-5", Running: "claude-opus-5-5",
+				{ID: "S02", Title: "Reuse an open tab", Needs: []string{"S01"}, Status: "running", Live: true, Harness: "claude", Model: "claude-opus-5-5", Running: "claude-opus-5-5",
 					Agent: "trooper-rex-tabs-1", Budget: 3, Checks: []MissionCheck{{Name: "cmd: go test ./internal/adapters/rex/..."}},
 					Attempts: []MissionAttempt{{ID: "run-2", Model: "claude-opus-5-5", Agent: "trooper-rex-tabs-1", Status: "running", Started: at(20 * time.Minute), Active: true}}},
-				waiting("S03", "Tape", "pi", "claude-haiku-5-5"),
+				{ID: "S03", Title: "Name tabs after their branch", Needs: []string{"S01"}, Status: "running", Live: true, Harness: "codex", Model: "gpt-5-codex", Running: "gpt-5-codex",
+					Agent: "trooper-rex-tabs-2", Budget: 3, Checks: []MissionCheck{{Name: "cmd: go test ./internal/app/rextabs/..."}},
+					Attempts: []MissionAttempt{{ID: "run-3", Model: "gpt-5-codex", Agent: "trooper-rex-tabs-2", Status: "running", Started: at(18 * time.Minute), Active: true}}},
+				after(waiting("S04", "Close tabs with their worktree", "codex", "gpt-5-codex"), "S02"),
+				after(waiting("S05", "Update the runbook", "pi", "claude-haiku-5-5")),
+				after(waiting("S06", "Drive tape", "pi", "claude-haiku-5-5"), "S03", "S04"),
 			},
 		},
 		{

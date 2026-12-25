@@ -147,11 +147,15 @@ func (m *Model) cardLines(c MissionCard, in int) []string {
 			}
 		}
 	case LaneRunning:
-		if ok {
-			l = append(l, m.stepIcon(cur)+" "+muted.Render(cur.ID+" ")+m.runsOn(cur)+muted.Render(fmt.Sprintf(" %d/%d", len(cur.Attempts), cur.Budget)))
-			if len(cur.Checks) > 0 {
+		live := slices.DeleteFunc(slices.Clone(c.Steps), func(s MissionStep) bool { return !s.Live })
+		if len(live) == 0 && ok {
+			live = append(live, cur)
+		}
+		for _, s := range live {
+			l = append(l, m.stepIcon(s)+" "+muted.Render(s.ID+" ")+m.runsOn(s)+muted.Render(fmt.Sprintf(" %d/%d", len(s.Attempts), s.Budget)))
+			if len(s.Checks) > 0 {
 				var dots string
-				for _, ch := range cur.Checks {
+				for _, ch := range s.Checks {
 					dots += m.verdictMark(ch.Verdict)
 				}
 				l = append(l, dots+muted.Render(" verifiers"))
@@ -353,7 +357,7 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 	lines := append(head, body...)
 	foot := m.keyHints("j/k", "step", "m", "model", "esc", "board")
 	if m.msn.pick != nil {
-		foot = m.keyHints("h/l", "harness", "j/k", "model", "↵", "save", "esc", "cancel")
+		foot = m.keyHints("tab", "trooper/judge", "h/l", "harness", "j/k", "model", "↵", "save", "esc", "cancel")
 	}
 	if n := m.notice(); n != "" && m.msn.pick == nil {
 		foot = n
@@ -364,14 +368,19 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 
 func (m *Model) stepList(c MissionCard, w int) []string {
 	muted := m.pal.fg(m.pal.muted)
+	rail, rw := stepRail(c.Steps)
 	var out []string
 	for i, s := range c.Steps {
+		if rail[i].join != "" {
+			out = append(out, fit(muted.Render(rail[i].join), w))
+		}
+		lanes := m.railCells(rail[i], rw, "")
 		var dots string
 		for _, ch := range s.Checks {
 			dots += m.verdictMark(ch.Verdict)
 		}
-		r1 := right(m.stepIcon(s)+" "+muted.Render(s.ID)+" "+m.pal.fg(m.pal.bright).Render(s.Title), dots, w)
-		r2 := "     " + muted.Render(s.Harness+" · ") + m.runsOn(s)
+		r1 := right(m.railCells(rail[i], rw, m.stepIcon(s))+" "+muted.Render(s.ID)+" "+m.pal.fg(m.pal.bright).Render(s.Title), dots, w)
+		r2 := lanes + "    " + muted.Render(s.Harness+" · ") + m.runsOn(s)
 		if i == m.msn.step {
 			r1, r2 = paint(r1, w, m.pal.selBg), paint(r2, w, m.pal.selBg)
 		}
@@ -382,7 +391,7 @@ func (m *Model) stepList(c MissionCard, w int) []string {
 		}
 		for _, g := range c.Gates {
 			if g.After == s.ID {
-				out = append(out, fit("  "+m.gateIcon(g)+" "+m.pal.fg(m.pal.stateBlocked).Render(g.ID)+" "+m.gateWord(g), w))
+				out = append(out, fit(lanes+" "+m.gateIcon(g)+" "+m.pal.fg(m.pal.stateBlocked).Render(g.ID)+" "+m.gateWord(g), w))
 			}
 		}
 	}
@@ -412,10 +421,22 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 	s := c.Steps[m.msn.step]
 	muted, text, bright := m.pal.fg(m.pal.muted), m.pal.fg(m.pal.text), m.pal.fg(m.pal.bright)
 	out := []string{m.titleStyle(true).Render(s.ID+" · "+s.Title) + "  " + muted.Render(s.Status), ""}
+	out = append(out, m.needsLines(c, s, w)...)
 	if p := m.msn.pick; p != nil {
-		out = append(out, inspectorHead(m, "runs on")+muted.Render("   writes the step's harness and model labels"), "")
+		out = append(out, inspectorHead(m, "runs on")+muted.Render("   writes the step's "+map[bool]string{false: "harness and model labels", true: "judge_model label"}[p.judge]), "")
+		for _, r := range []struct {
+			judge     bool
+			name, run string
+		}{{false, "trooper  ", s.Harness + " · " + cmp.Or(s.Model, "default")}, {true, "judge    ", judgeHarnesses[0] + " · " + cmp.Or(s.Judge, "default")}} {
+			row := "  " + muted.Render(r.name) + text.Render(r.run)
+			if r.judge == p.judge {
+				row = paint(m.pal.fg(m.pal.insert).Render("▸ ")+bright.Render(r.name)+text.Render(r.run), min(w, 44), m.pal.selBg)
+			}
+			out = append(out, row)
+		}
+		out = append(out, "")
 		hs := ""
-		for i, h := range trooperHarnesses {
+		for i, h := range p.harnesses() {
 			if i == p.harness {
 				hs += m.tag(m.pal.selBg, m.pal.bright, true, " "+h+" ") + " "
 			} else {
@@ -423,10 +444,13 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 			}
 		}
 		out = append(out, muted.Render("harness ")+hs, "")
-		cur := trooperHarnesses[p.harness]
+		cur, on := p.harnesses()[p.harness], s.Model
+		if p.judge {
+			on = s.Judge
+		}
 		for i, o := range m.modelOptions(cur) {
 			dot := "  "
-			if cur == s.Harness && o == s.Model {
+			if (p.judge || cur == s.Harness) && o == on {
 				dot = m.pal.fg(m.pal.accent).Render("● ")
 			}
 			name := cmp.Or(o, "default")
@@ -439,6 +463,9 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 			}
 			out = append(out, row)
 		}
+		if p.judge {
+			return append(out, "", muted.Render("  the next judge turn on "+s.ID+" uses it"))
+		}
 		if s.Live {
 			out = append(out, "", m.pal.fg(m.pal.stateClaimed).Render("◉ ")+muted.Render(fmt.Sprintf("attempt #%d keeps %s", len(s.Attempts), cmp.Or(s.Running, "its model"))))
 		}
@@ -446,8 +473,10 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 		return out
 	}
 	out = append(out, inspectorHead(m, "runs on")+muted.Render("   m to change"))
-	if s.Frozen != "" {
+	if s.Judged != "" {
 		out[len(out)-1] = inspectorHead(m, "runs on")
+	}
+	if s.Frozen != "" {
 		for _, l := range wrapWords("frozen: "+s.Frozen, w-2) {
 			out = append(out, muted.Render(l))
 		}
@@ -463,7 +492,7 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 	default:
 		tr += text.Render(cmp.Or(s.Model, "default"))
 	}
-	out = append(out, tr)
+	out = append(out, tr, bright.Render("judge    ")+muted.Render(judgeHarnesses[0]+" · ")+text.Render(cmp.Or(s.Judge, "default")))
 	if len(s.Checks) > 0 {
 		out = append(out, "", inspectorHead(m, "verifiers"))
 		for _, ch := range s.Checks {

@@ -52,12 +52,17 @@ const dispatchHelp = `Cold wake (the same bus store):
       give all but one that line.
       On start it seats again, with their sessions, the captains and running
       steps of this machine's open missions that a restart cut off in Rex.
+      After that it watches the captains this machine seated in Rex. One with no
+      heartbeat for 2 minutes is seated again with its session, once; if it is
+      lost again within 10 minutes, one post in the mission's channel tags
+      @commander and lands in your inbox. A machine never revives another machine's captain.
       Each turn's token usage is read from the harness transcript and
       recorded, as are those of crew and commander tabs on this machine, every
       minute: see mission usage.
       A crew member (captain-, trooper-, scout- or judge-) is claimed only on
       the machine its latest ledger attempt ran on, and resumes that harness
-      session with its harness and model. Where rex is installed, a pi session
+      session with its harness and model. A judge that has not run starts
+      fresh on its step's judge_model label. Where rex is installed, a pi session
       resumes live in its project's Rex session: the captain in its mission's
       tab, a trooper, scout or judge in a minimized float over that tab. It
       answers from there, takes later tags, and closes after 30 idle minutes.
@@ -121,7 +126,10 @@ func cmdDispatch(a Args, parseErr error) int {
 		}
 		if !a.Has("once") {
 			if d.Panes != nil {
-				go recoverMissions(ctx, s)
+				go func() {
+					recoverMissions(ctx, s)
+					watchCaptains(ctx, s)
+				}()
 			}
 			go followUsage(ctx, s, store, func(err error) { fmt.Fprintln(os.Stderr, "mission dispatch:", err) })
 		}
@@ -152,6 +160,26 @@ func recoverMissions(ctx context.Context, s *app) {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
+		}
+	}
+}
+
+func watchCaptains(ctx context.Context, s *app) {
+	lookout := s.lookout()
+	tick := time.NewTicker(s.BeatEvery)
+	defer tick.Stop()
+	for {
+		back, err := lookout.Look(time.Now(), osproc.BootedAt())
+		for _, v := range back {
+			fmt.Fprintf(os.Stderr, "mission dispatch: %s went silent; %s is back, %d lost runs restarted\n", v.Handle, v.Captain, len(v.Runs))
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "mission dispatch: captains:", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
 		}
 	}
 }

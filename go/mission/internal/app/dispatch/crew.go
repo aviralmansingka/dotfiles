@@ -22,18 +22,20 @@ type Wake struct {
 	Session     string
 	Machine     string
 	Unavailable string
+	Judging     bool
 }
 
 type Room struct {
 	Cwd     string
 	Session string
 	Note    string
+	Model   string
 	Leave   func()
 }
 
 type Crew interface {
 	Latest(actor string) (Wake, bool, error)
-	Enter(actor, session string, w Wake) (Room, error)
+	Enter(actor, session, step string, w Wake) (Room, error)
 	Machine() string
 	Home(channel string) (string, error)
 }
@@ -93,7 +95,13 @@ func (c *LedgerCrew) Latest(actor string) (Wake, bool, error) {
 	}
 	owner, latest := latestAttempt(records, profile)
 	if latest == nil {
-		return Wake{}, false, nil
+		r, ok := judged(records, profile)
+		if !ok {
+			return Wake{}, false, nil
+		}
+		w := c.captain(r)
+		w.Model, w.Session, w.Judging = "", "", true
+		return w, true, nil
 	}
 	w := Wake{Harness: cmp.Or(latest.Harness, "pi"), Model: latest.RunModel(), Cwd: latest.Cwd, Session: latest.SessionID, Machine: latest.Machine}
 	w.Unavailable = gone(owner, w.Cwd)
@@ -112,7 +120,7 @@ func latestAttempt(records []mission.Record, profile string) (owner mission.Reco
 	return owner, latest
 }
 
-func (c *LedgerCrew) Enter(actor, session string, w Wake) (Room, error) {
+func (c *LedgerCrew) Enter(actor, session, step string, w Wake) (Room, error) {
 	room := Room{Cwd: w.Cwd, Session: session, Leave: func() {}}
 	records, err := c.Worktree.Ledger.Records.List()
 	if err != nil {
@@ -121,6 +129,9 @@ func (c *LedgerCrew) Enter(actor, session string, w Wake) (Room, error) {
 	_, profile, _ := strings.Cut(actor, "/")
 	r, a := latestAttempt(records, profile)
 	if a == nil {
+		if r, ok := judged(records, profile); ok {
+			return c.bench(r, step, room)
+		}
 		return room, nil
 	}
 	c.mu.Lock()
@@ -149,6 +160,63 @@ func (c *LedgerCrew) Enter(actor, session string, w Wake) (Room, error) {
 			}
 		}
 	}
+	return room, nil
+}
+
+func judged(records []mission.Record, profile string) (mission.Record, bool) {
+	var found mission.Record
+	if role, err := mission.RoleOf(profile); err != nil || role != mission.RoleJudge {
+		return found, false
+	}
+	slug := profile[len("judge-"):strings.LastIndex(profile, "-")]
+	for _, r := range records {
+		if r.Mission.Slug == slug && (found.Handle == "" || found.State.Status.Finished() && !r.State.Status.Finished()) {
+			found = r
+		}
+	}
+	return found, found.Handle != ""
+}
+
+func (c *LedgerCrew) bench(r mission.Record, step string, room Room) (Room, error) {
+	if _, err := r.Mission.StepIndex(step); err != nil {
+		step = ""
+	}
+	var last *mission.Attempt
+	for i := range r.State.Attempts {
+		if a := &r.State.Attempts[i]; step == "" || a.Step == step {
+			last = a
+		}
+	}
+	if last != nil {
+		step = last.Step
+	}
+	step = cmp.Or(step, r.State.Current)
+	i, err := r.Mission.StepIndex(step)
+	if err != nil {
+		return room, err
+	}
+	st := r.Mission.Steps[i]
+	room.Model = st.Labels[mission.JudgeModelLabel]
+	var b strings.Builder
+	fmt.Fprintf(&b, "You judge %s (%s) of %s, independently of whoever did the work. Edit no file and commit nothing.\n", st.ID, st.Title, r.Handle)
+	if st.Acceptance != "" {
+		fmt.Fprintf(&b, "Acceptance: %s\n", st.Acceptance)
+	}
+	fmt.Fprintf(&b, "Checks: %s\n", strings.Join(mission.StepChecks(st), ", "))
+	if last == nil {
+		room.Note = b.String() + "The step has no attempt yet."
+		return room, nil
+	}
+	if gone(r, last.Cwd) == "" && cmp.Or(last.Machine, c.Machine()) == c.Machine() {
+		room.Cwd = last.Cwd
+	}
+	artifact, err := c.Worktree.Files.Path(r.Mission.Repo, r.Mission.Slug, last.Artifact)
+	if err != nil {
+		return room, err
+	}
+	fmt.Fprintf(&b, "Attempt %s is %s; its result is %s.\n", last.ID, last.Status, artifact)
+	b.WriteString("When you are asked for a verdict, start with `Verdict: pass` or `Verdict: fail`, then the reasons and what you checked.")
+	room.Note = b.String()
 	return room, nil
 }
 
