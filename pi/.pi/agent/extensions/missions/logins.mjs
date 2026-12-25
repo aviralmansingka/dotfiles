@@ -10,7 +10,7 @@ const TRIES = 5;
 
 function ask(socketPath, body) {
   return new Promise((resolve, reject) => {
-    const req = request({ socketPath, method: "POST", path: "/", timeout: MINUTE, headers: { "content-type": "application/json" } }, res => {
+    const req = request({ socketPath, agent: false, method: "POST", path: "/", timeout: MINUTE, headers: { "content-type": "application/json" } }, res => {
       let text = "";
       res.setEncoding("utf8");
       res.on("data", chunk => { text += chunk; });
@@ -43,7 +43,7 @@ export class Logins {
     for (let left = TRIES; ; left--) {
       try { return await ask(this.socket, { actor: this.actor, channel }); }
       catch (e) {
-        if (left <= 1 || !["ECONNREFUSED", "ECONNRESET"].includes(e.code)) throw e;
+        if (left <= 1 || !["ECONNREFUSED", "ECONNRESET", "EPIPE"].includes(e.code)) throw e;
         await sleep(this.pause);
       }
     }
