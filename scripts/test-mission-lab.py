@@ -147,6 +147,8 @@ class LabUnits(unittest.TestCase):
         for name in ("mission-serve", "mission-slack", "mission-dispatch-commander"):
             want = self.local["services"][name]["Service"]["ExecStart"]
             self.assertEqual(r2[name]["Service"]["ExecStart"], f"{BAO} shared/mission-cloud -- {want}")
+            self.assertIn("MISSION_BUS=%h/.local/state/mission/bus.db", r2[name]["Service"]["Environment"])
+            self.assertFalse(any(e.startswith("MISSION_BUS=") for e in self.local["services"][name]["Service"]["Environment"]))
         self.assertTrue(r2["mission-backup-files"]["Service"]["ExecStart"].endswith("/bin/mission-backup evict"))
         self.assertEqual(r2["mission-backup"], self.local["services"]["mission-backup"])
         self.assertEqual(self.local["filesOption"]["default"], "local")

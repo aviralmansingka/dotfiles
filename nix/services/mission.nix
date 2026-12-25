@@ -11,6 +11,7 @@ let
   postgres = cfg.bus == "postgres";
   filesInR2 = (cfg.files or "local") == "r2";
   storeEntries = lib.optional (postgres || filesInR2) "shared/mission-cloud";
+  directBus = lib.optional filesInR2 "MISSION_BUS=%h/.local/state/mission/bus.db";
   githubRepos = cfg.githubRepos or [ ];
   github = githubRepos != [ ];
   dispatchEntries = storeEntries ++ lib.optional github "shared/mission-github-app" ++ lib.optional (cfg.linear or false) "shared/mission-linear";
@@ -72,6 +73,7 @@ let
       path ? null,
       outerPaths ? [ ],
       conditions ? [ ],
+      environment ? [ ],
     }:
     let
       shape =
@@ -98,7 +100,7 @@ let
       Service = shape.Service // {
         Type = "simple";
         WorkingDirectory = "%h/dotfiles";
-        Environment = [ "PATH=${unitPath}" ] ++ shape.Service.Environment;
+        Environment = [ "PATH=${unitPath}" ] ++ environment ++ shape.Service.Environment;
         StandardOutput = "journal";
         StandardError = "journal";
       };
@@ -181,6 +183,7 @@ in
       path = if dispatchEntries == [ ] then null else lib.last dispatchEntries;
       outerPaths = lib.init dispatchEntries;
       command = "${mission} dispatch --config ${dispatchConfig}";
+      environment = directBus;
     };
 
     mission-slack = daemon {
@@ -188,6 +191,7 @@ in
       path = "host/homelab/mission-slack";
       outerPaths = storeEntries;
       command = "${mission} slack run";
+      environment = directBus;
       conditions = [ "%h/.config/mission/slack.yaml" ];
     };
 
@@ -196,6 +200,7 @@ in
       path = "host/homelab/mission-serve";
       outerPaths = storeEntries ++ [ "host/homelab/mission-tracker" ];
       command = "${mission} serve --listen ${serveListen}";
+      environment = directBus;
     };
 
     mission-serve-tailnet = {
