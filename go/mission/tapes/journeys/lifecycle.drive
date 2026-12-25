@@ -1,0 +1,92 @@
+# J9, run a mission's whole life from the Missions page: define it in $EDITOR, where a
+# brief that fails keeps its draft, then start, stop, resume, cancel and reopen it, and
+# retry a step.
+size 160x45
+run bash "$JOURNEY_SEED"
+run printf '#!/bin/sh\ncp "$JOURNEY_ROOT/next.md" "$1"\n' >"$JOURNEY_ROOT/fakebin/draft-editor" && chmod +x "$JOURNEY_ROOT/fakebin/draft-editor"
+env VISUAL=draft-editor
+start holotable
+wait /◆ Missions/
+key g m
+wait /Tracker edits flow back/
+
+run printf -- '---\ntitle:\nkind: research\nsteps:\n- title: Count the tapes\n---\n' >"$JOURNEY_ROOT/next.md"
+key n
+wait /new mission · dotfiles\//
+type tape-count
+key Enter
+wait /draft kept: open dotfiles\/tape-count again/ 10
+capture lifecycle-draft-kept
+run printf -- '---\ntitle: Count the drive tapes\ngoal: The README says how many tapes there are.\nkind: research\nsteps:\n- title: Count the tapes\n- title: Write the number down\n---\n' >"$JOURNEY_ROOT/next.md"
+key n
+type tape-count
+key Enter
+wait /dotfiles\/tape-count defined/ 10
+wait /Count the drive tapes/ 10
+key Enter
+wait /READY +Count the drive tapes/
+expect /s start +X cancel +D brief/
+expect-not /S stop/
+capture lifecycle-defined
+
+run sed -i 's/how many tapes there are/the number of tapes/' "$JOURNEY_ROOT/next.md"
+key D
+wait /The README says the number of tapes/ 10
+
+key s
+wait /dotfiles\/tape-count started/ 15
+wait /RUNNING +Count the drive tapes/ 10
+wait /S stop/
+capture lifecycle-started
+key S
+wait /stop tape-count ·/
+type Wrong repo
+key Enter
+wait /dotfiles\/tape-count stopped/ 10
+wait /u resume/ 10
+expect /STOPPED +Count the drive tapes/
+expect-not /S stop/
+capture lifecycle-stopped
+run MISSION_ACTOR= mission steps dotfiles/tape-count --record
+expect-run /"status": "stopped"/
+key u
+wait /dotfiles\/tape-count resumed/ 15
+wait /S stop/ 10
+key X
+wait /cancel tape-count ·/
+key Enter
+wait /it needs a note; nothing was sent/
+key X
+type Not worth it
+key Enter
+wait /dotfiles\/tape-count canceled/ 10
+wait /R reopen/ 10
+expect /CANCELED +Count the drive tapes/
+capture lifecycle-canceled
+key R
+wait /reopen tape-count ·/
+key Enter
+wait /dotfiles\/tape-count reopened/ 15
+wait /S stop/ 10
+key Escape
+wait /YOUR CALL/
+
+key h
+key h
+key h
+key Enter
+wait /Judges vote on step output/
+key k
+wait /S01 · Judge seat and prompt/
+wait /R retry S01/
+key R
+wait /retry S01 judge-panel ·/
+type Score both answers
+key Enter
+wait /S01 started over/ 10
+run MISSION_ACTOR= mission steps dotfiles/judge-panel --record
+expect-run /Score both answers/
+capture lifecycle-retried
+size 50x44
+sleep 0.5
+capture lifecycle-phone

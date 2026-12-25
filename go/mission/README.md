@@ -784,6 +784,10 @@ Missions, decisions and agents:
   `E` opens the mission's edit thread, and there asks Cody for a change to its spec. His
   proposal shows as a diff: `A` accepts it, which edits the mission, and `R` sends it back
   with your feedback for a new version. A proposal written for an older spec is outdated.
+  On the board or a mission's page, `s` starts a mission, `S` stops it, `u` resumes it, `R`
+  reopens a failed or canceled one and `X` cancels it. On its page `R` retries the focused
+  step. The last row lists the keys that work now. `n` on the board defines a new mission in
+  `$EDITOR` and `D` edits a mission's brief there; a brief that is refused keeps its draft.
 - **Decisions** (`g d`, or `a` on a message or thread that waits for one) opens a float with
   every mission's waiting decisions. `1`–`9` or `space` pick options, `#` adds a note, `i`
   takes your own words, and `enter` sends. `[` and `]` switch between the question, its

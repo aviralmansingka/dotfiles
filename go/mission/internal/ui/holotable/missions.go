@@ -4,13 +4,14 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"os"
 	"slices"
-	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
 	"mission.local/prototype/internal/app/proposals"
+	"mission.local/prototype/internal/domain/mission"
 )
 
 type MissionLane string
@@ -43,6 +44,7 @@ type MissionCard struct {
 	Waiting   int
 	SyncError string
 	Edits     []proposals.Note
+	Allows    []mission.Action
 }
 
 type MissionChange struct {
@@ -68,6 +70,7 @@ type MissionStep struct {
 	Acceptance string
 	Checks     []MissionCheck
 	Attempts   []MissionAttempt
+	Retry      bool
 }
 
 type MissionCheck struct {
@@ -100,6 +103,8 @@ type MissionSource interface {
 	AskEdit(ctx context.Context, handle, text, actor string) error
 	AcceptEdit(ctx context.Context, handle string, id int64, actor string) error
 	SendBackEdit(ctx context.Context, handle string, id int64, feedback, actor string) error
+	Brief(ctx context.Context, handle string) ([]byte, error)
+	Define(ctx context.Context, handle string, base, brief []byte) error
 }
 
 func WithMissions(src MissionSource) Option { return func(m *Model) { m.msn.src = src } }
@@ -141,6 +146,7 @@ type missionsState struct {
 	scroll  int
 	note    *missionNote
 	busy    bool
+	drafts  map[string]string
 }
 
 type modelPick struct {
@@ -217,14 +223,26 @@ func (m *Model) updateMissions(msg tea.Msg) (tea.Cmd, bool) {
 		return tea.Batch(m.loadMissions(), m.watchMissions()), true
 	case missionsRetryMsg:
 		return m.watchMissions(), true
-	case editDecidedMsg:
+	case briefReadyMsg:
+		return m.editBrief(v), true
+	case briefEditedMsg:
+		return m.applyBrief(v), true
+	case missionDoneMsg:
 		m.msn.busy, m.flash = false, v.done
 		if v.err != nil {
-			m.flash = strings.Join(strings.Fields(v.err.Error()), " ")
+			m.flash = oneLineOf(v.err)
+			if v.draft != "" {
+				m.flash += " · draft kept: open " + v.draft + " again to fix it"
+			}
 		} else {
+			if path := m.msn.drafts[v.draft]; path != "" {
+				os.Remove(path)
+				delete(m.msn.drafts, v.draft)
+				m.msn.sel = v.draft
+			}
 			m.msn.edit, m.msn.scroll = 0, 0
 		}
-		return tea.Batch(m.loadMissions(), m.loadSidebar()), true
+		return tea.Batch(m.loadMissions(), m.loadTasks(), m.loadSidebar()), true
 	case modelSetMsg:
 		m.errs[srcMissionEdit] = v.err
 		if v.err == nil {
@@ -465,6 +483,9 @@ func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 	}
 	if c, ok := m.openMission(); ok && m.msn.edits {
 		return m.editsKey(c, k)
+	}
+	if cmd, ok := m.lifecycleKey(k); ok {
+		return cmd, true
 	}
 	if c, ok := m.openMission(); ok {
 		switch k {

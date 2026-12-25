@@ -268,18 +268,8 @@ func allows(r mission.Record, t Task) []mission.Action {
 		out = append(out, "claim")
 	}
 	for _, event := range []string{"accept", "retry", "resume", "reopen", "cancel"} {
-		if _, e := mission.Transition(r, mission.Move{Event: event, Step: t.Step}, ""); e != nil {
+		if !mission.Allows(r, event, t.Step) || event == "accept" && (t.Checkpoint == "" || t.Checkpoint != r.State.Pending) {
 			continue
-		}
-		switch event {
-		case "accept":
-			if t.Checkpoint == "" || t.Checkpoint != r.State.Pending {
-				continue
-			}
-		case "retry":
-			if _, e := r.RetryTarget(t.Step); e != nil {
-				continue
-			}
 		}
 		out = append(out, mission.Action(event))
 	}
