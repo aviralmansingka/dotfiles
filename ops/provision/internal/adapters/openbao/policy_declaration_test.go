@@ -31,6 +31,7 @@ func TestDeclaredServicePolicyGrantsAdapterEndpoints(t *testing.T) {
 		{"secret/data/fleet/*", []string{"read"}, "tailscale-oauth reference"},
 		{"secret/metadata/fleet/*", []string{"read", "list"}, "role claim metadata"},
 		{domain.RoleClaimPathPrefix + "*", []string{"create", "read", "update", "delete"}, "AppRole ownership claim"},
+		{strings.Replace(domain.RoleClaimPathPrefix, "secret/data/", "secret/metadata/", 1) + "*", []string{"delete"}, "DeleteAppRole (identity.go)"},
 		{domain.HostKVPathPrefix + "*", []string{"create", "read", "update", "delete", "list"}, "host canaries"},
 		{domain.HostMetadataPathPrefix + "*", []string{"read", "list", "delete"}, "host canary metadata"},
 	}

@@ -232,6 +232,7 @@ path "auth/approle/role/fleet-host-*" {
 path "secret/data/fleet/*"           { capabilities = ["read"] }
 path "secret/metadata/fleet/*"       { capabilities = ["read", "list"] }
 path "secret/data/fleet/identity/roles/*" { capabilities = ["create", "read", "update", "delete"] }
+path "secret/metadata/fleet/identity/roles/*" { capabilities = ["read", "list", "delete"] }
 path "secret/data/hosts/*"           { capabilities = ["create", "read", "update", "delete", "list"] }
 path "secret/metadata/hosts/*"       { capabilities = ["read", "list", "delete"] }
 ```
