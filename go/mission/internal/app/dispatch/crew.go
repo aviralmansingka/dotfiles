@@ -77,7 +77,7 @@ func (c *LedgerCrew) Latest(actor string) (Wake, bool, error) {
 	if latest == nil {
 		return Wake{}, false, nil
 	}
-	w := Wake{Harness: cmp.Or(latest.Harness, "pi"), Model: latest.Model, Cwd: latest.Cwd, Session: latest.SessionID, Machine: latest.Machine}
+	w := Wake{Harness: cmp.Or(latest.Harness, "pi"), Model: latest.RunModel(), Cwd: latest.Cwd, Session: latest.SessionID, Machine: latest.Machine}
 	w.Unavailable = gone(owner, w.Cwd)
 	return w, true, nil
 }

@@ -279,7 +279,7 @@ func stepOf(r mission.Record, st mission.Step) Step {
 			continue
 		}
 		last = a
-		at := Attempt{ID: a.ID, Model: modelOf(*a), Agent: a.Agent, Status: string(a.Status), Note: a.RetryNote,
+		at := Attempt{ID: a.ID, Model: a.RunModel(), Agent: a.Agent, Status: string(a.Status), Note: a.RetryNote,
 			Started: parse(a.Started), Active: mission.Active(*a)}
 		s.Attempts = append(s.Attempts, at)
 		if at.Active {
@@ -289,13 +289,6 @@ func stepOf(r mission.Record, st mission.Step) Step {
 	s.Checks = checksOf(st, last)
 	s.Frozen = frozenBy(r, st.ID)
 	return s
-}
-
-func modelOf(a mission.Attempt) string {
-	if a.Model != "" || a.Definition == nil {
-		return a.Model
-	}
-	return a.Definition.Labels["model"]
 }
 
 func frozenBy(r mission.Record, step string) string {

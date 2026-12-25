@@ -221,6 +221,13 @@ func (a *Attempt) Exited(code int) {
 
 func (a *Attempt) AdoptProcess(pid int) { a.PID = pid }
 
+func (a Attempt) RunModel() string {
+	if a.Model != "" || a.Definition == nil {
+		return a.Model
+	}
+	return a.Definition.Labels["model"]
+}
+
 func (a *Attempt) UseSession(id, file string) { a.SessionID, a.SessionFile = id, file }
 
 func (a *Attempt) Seated(seat *Seat) { a.Seat = seat }

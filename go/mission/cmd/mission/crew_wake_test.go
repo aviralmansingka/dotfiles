@@ -108,6 +108,23 @@ func TestWokenTroopersEditsWaitForItsNextTurn(t *testing.T) {
 	}
 }
 
+func TestWokenTrooperKeepsItsStepsModel(t *testing.T) {
+	d, crew := newWakeDesk(t)
+	for _, c := range []struct{ ran, want string }{{"", "haiku"}, {"opus", "opus"}} {
+		d.ledger(t, func(r *mission.Record) {
+			a := &r.State.Attempts[0]
+			a.Model, a.Definition = c.ran, &mission.Step{ID: "S01", Labels: mission.Labels{"model": "haiku"}}
+		})
+		w, _, e := crew.Latest(wokenActor)
+		must(t, e)
+		woken, e := d.s.agents().Revival(openTrooper, d.worktree)
+		must(t, e)
+		if w.Model != c.want || !strings.HasPrefix(strings.Join(woken.Argv, " "), "claude --model "+c.want+" ") {
+			t.Fatalf("a run on %q wakes on %q and revives as %q, want %s", c.ran, w.Model, woken.Argv, c.want)
+		}
+	}
+}
+
 func TestPiSessionMovesIntoTheCopy(t *testing.T) {
 	d, crew := newWakeDesk(t)
 	pi, e := harness.Named("pi")

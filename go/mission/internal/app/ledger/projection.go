@@ -153,6 +153,11 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 			}
 			continue
 		}
+		if p.event == "claimed" {
+			if e := registerCrew(context.Background(), b, *r, p.attempt); e != nil {
+				s.Log(*r, p.attempt, e)
+			}
+		}
 		root := int64(0)
 		var e error
 		if p.step != "" {
@@ -191,6 +196,21 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 			s.Log(*r, p.attempt, e)
 		}
 	}
+}
+
+func registerCrew(ctx context.Context, b bus.Store, r mission.Record, attempt string) error {
+	a, e := mission.FindAttempt(&r.State, attempt)
+	if e != nil {
+		return e
+	}
+	if _, e := mission.RoleOf(a.Agent); e != nil {
+		return nil
+	}
+	id, e := Actor(a.Agent)
+	if e != nil {
+		return e
+	}
+	return b.RegisterActor(ctx, id, "")
 }
 
 func (s *Ledger) StepThread(r *mission.Record, b bus.Store, author, step string) (int64, error) {
