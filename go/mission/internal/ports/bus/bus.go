@@ -152,6 +152,7 @@ type PostInput struct {
 	Mentions       []string
 	IdempotencyKey string
 	Reserved       bool
+	Unfollowed     bool
 	Attachments    []AttachmentInput
 }
 

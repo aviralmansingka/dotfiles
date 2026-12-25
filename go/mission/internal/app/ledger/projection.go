@@ -162,8 +162,13 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 		var e error
 		if p.step != "" {
 			root, e = s.StepThread(r, b, author, p.step)
+			if e == nil && p.event == "claimed" {
+				if e := followStep(context.Background(), b, *r, p, root); e != nil {
+					s.Log(*r, p.attempt, e)
+				}
+			}
 		}
-		in := bus.PostInput{Channel: "m/" + r.Handle, Re: root, Author: author, Reserved: true,
+		in := bus.PostInput{Channel: "m/" + r.Handle, Re: root, Author: author, Reserved: true, Unfollowed: Held(*r, p.step),
 			Text: p.event + ": " + p.text, IdempotencyKey: p.key,
 			Labels: map[string]string{"kind": "event", "step": p.step, "mission.event": p.event}}
 		if p.event == pullRequestEvent || p.event == pullRequestFailedEvent {
@@ -218,6 +223,41 @@ func registerCrew(ctx context.Context, b bus.Store, r mission.Record, attempt st
 	return nil
 }
 
+func Held(r mission.Record, step string) bool {
+	a, e := mission.FindAttempt(&r.State, r.State.Steps[step].Attempt)
+	return e == nil && crewed(a.Agent)
+}
+
+func crewed(agent string) bool {
+	role, e := mission.RoleOf(agent)
+	return e == nil && role != mission.RoleGeneral
+}
+
+func followStep(ctx context.Context, b bus.Store, r mission.Record, p ledgerPost, thread int64) error {
+	holder, e := mission.FindAttempt(&r.State, p.attempt)
+	if e != nil || !crewed(holder.Agent) {
+		return e
+	}
+	target := bus.FollowTarget{Thread: thread}
+	for _, a := range r.State.Attempts {
+		if a.Step != p.step || a.Agent == holder.Agent || !crewed(a.Agent) {
+			continue
+		}
+		id, e := Actor(a.Agent)
+		if e == nil {
+			e = b.Unfollow(ctx, id, target)
+		}
+		if e != nil {
+			return e
+		}
+	}
+	id, e := Actor(holder.Agent)
+	if e != nil {
+		return e
+	}
+	return b.Follow(ctx, id, target)
+}
+
 func (s *Ledger) StepThread(r *mission.Record, b bus.Store, author, step string) (int64, error) {
 	if id := r.State.Steps[step].ThreadID; id != 0 {
 		return id, nil
@@ -227,7 +267,7 @@ func (s *Ledger) StepThread(r *mission.Record, b bus.Store, author, step string)
 		title += " " + r.Mission.Steps[i].Title
 	}
 	id, e := PostOnce(context.Background(), b, bus.PostInput{Channel: "m/" + r.Handle, Author: author, Text: r.Handle + " " + title,
-		IdempotencyKey: "thread/" + r.Handle + "/" + step, Labels: map[string]string{"kind": "thread", "step": step}})
+		IdempotencyKey: "thread/" + r.Handle + "/" + step, Labels: map[string]string{"kind": "thread", "step": step}, Unfollowed: Held(*r, step)})
 	if e != nil {
 		return 0, e
 	}
