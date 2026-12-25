@@ -35,7 +35,7 @@ const (
 
 const (
 	LoginSecretIDTTL            = 12 * time.Hour
-	LoginSecretIDUses           = 8
+	LoginSecretIDUses           = 0
 	LoginSecretRotationInterval = 6 * time.Hour
 	LoginSecretRotationGrace    = 30 * time.Minute
 )
@@ -200,8 +200,8 @@ func (p LoginCredentialPolicy) Validate() error {
 	if p.SecretIDTTL <= 0 {
 		return Invalid("login_secret_id_ttl", "must be greater than zero so the credential survives a reboot")
 	}
-	if p.SecretIDUses < 2 {
-		return Invalid("login_secret_id_uses", "must allow at least two logins so a reboot is not the last use")
+	if p.SecretIDUses != 0 {
+		return Invalid("login_secret_id_uses", "must be zero (unlimited): every command run through bao-exec is a login")
 	}
 	if p.RotationEvery <= 0 {
 		return Invalid("login_secret_id_rotation", "must be greater than zero")

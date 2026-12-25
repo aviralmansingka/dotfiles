@@ -80,7 +80,7 @@ func TestAuthorizeHostCreatesOneRolePerHostAndWritesNoPolicy(t *testing.T) {
 	if !role.Renewable {
 		t.Fatal("the role must issue renewable tokens")
 	}
-	if role.SecretIDTTL <= 0 || role.SecretIDUses < 2 {
+	if role.SecretIDTTL <= 0 || role.SecretIDUses != 0 {
 		t.Fatalf("login credential = ttl %s uses %d, want a reboot-safe credential", role.SecretIDTTL, role.SecretIDUses)
 	}
 }
