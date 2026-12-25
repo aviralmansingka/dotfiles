@@ -31,5 +31,8 @@ func StateEnv(state string) []string {
 		}
 		env = append(env, "MISSION_BUS="+bus)
 	}
+	if user := os.Getenv("MISSION_USER"); user != "" {
+		env = append(env, "MISSION_USER="+user)
+	}
 	return env
 }
