@@ -367,6 +367,14 @@ func (s *State) SeatCaptain(n int, captain, session, machine string) {
 	so.Captain, so.Session, so.Machine, so.Seat = captain, session, machine, nil
 }
 
+func (s *State) ReviveCaptain(n int, last, at string) bool {
+	if s.Status != StatusRunning && s.Status != StatusWaiting || s.Sortie != n || s.Sorties[n-1].Revived != last {
+		return false
+	}
+	s.Sorties[n-1].Revived = at
+	return true
+}
+
 func (s *State) SeatTab(n int, seat Seat) { s.Sorties[n-1].Seat = &seat }
 
 func (s State) PendingReviews() []string {

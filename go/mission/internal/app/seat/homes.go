@@ -106,3 +106,10 @@ func (s *Homes) holding(block string) (string, error) {
 	t, _ := r["target"].(map[string]any)
 	return text(t["session_id"]), nil
 }
+
+func (s *Homes) ClosePane(session, block string) error {
+	if _, e := s.Rex.Call("block.close", map[string]any{"session_id": session, "block_id": block}); e != nil {
+		return rexProblem("block.close", e)
+	}
+	return nil
+}

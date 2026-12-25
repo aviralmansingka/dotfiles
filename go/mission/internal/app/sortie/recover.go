@@ -38,13 +38,18 @@ func (s Recovery) Recover(booted time.Time) ([]CaptainView, error) {
 	return out, errors.Join(errs...)
 }
 
-func (s Recovery) orphaned(r mission.Record) (bool, error) {
+func (s Recovery) commanded(r mission.Record) (mission.Sortie, bool) {
 	n := r.State.Sortie
 	if r.State.Status != mission.StatusRunning && r.State.Status != mission.StatusWaiting || n < 1 || n > len(r.State.Sorties) {
-		return false, nil
+		return mission.Sortie{}, false
 	}
 	so := r.State.Sorties[n-1]
-	if so.Machine != s.Host.Machine() || so.Session == "" || so.Seat == nil || so.Seat.Mux != "rex" {
+	return so, so.Machine == s.Host.Machine() && so.Session != "" && so.Seat != nil && so.Seat.Mux == "rex"
+}
+
+func (s Recovery) orphaned(r mission.Record) (bool, error) {
+	so, ok := s.commanded(r)
+	if !ok {
 		return false, nil
 	}
 	home, e := s.Seats.Home(r, so.Seat)

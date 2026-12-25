@@ -121,6 +121,13 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 - `mission start REPO/SLUG` creates the captain's briefing and starts sortie 1.
   It seats one captain tab in the mission's project session in Rex, and creates the
   session if it is closed. Without a Rex server it starts headless. The captain dispatches troopers through the CLI.
+- `mission dispatch` also watches the captains its machine seated in Rex. A captain
+  sends a heartbeat every 30 seconds while its Pi answers. After 2 minutes without one it is
+  seated again, once, in the same sortie with the same Pi session; live troopers are
+  left alone. If it is lost again within 10 minutes, or can't be seated, one post in
+  `m/REPO/SLUG` tags `@commander`. Each machine watches only its own captains: when a
+  crew spans machines, or a machine is down, no other machine takes over. Captains
+  running without Rex are not watched.
 - `mission stop REPO/SLUG [--note TEXT]` stops the crew without releasing claims.
   `mission resume REPO/SLUG` resumes the same sortie, using the recorded sessions.
 - `mission run STEP [--harness H] [--model M] [--headless] [--fresh]` claims
