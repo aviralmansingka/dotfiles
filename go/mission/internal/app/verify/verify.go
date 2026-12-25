@@ -117,6 +117,8 @@ func checkRunner() string {
 	return "mission/checks@" + host
 }
 
+const maxCheckLogName = 200
+
 func checkLogName(name string) string {
 	var b strings.Builder
 	for _, r := range name {
@@ -127,10 +129,14 @@ func checkLogName(name string) string {
 			b.WriteByte('-')
 		}
 	}
-	if safe := b.String(); safe != name {
+	safe := b.String()
+	if len(safe) > maxCheckLogName {
+		safe = safe[:maxCheckLogName]
+	}
+	if safe != name {
 		return safe + "-" + strings.TrimPrefix(mission.Digest([]byte(name)), "sha256:")[:8] + ".log"
 	}
-	return b.String() + ".log"
+	return safe + ".log"
 }
 
 func checkoutPresent(h string, a mission.Attempt, st mission.Step) error {
