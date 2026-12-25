@@ -34,6 +34,13 @@ func (l LedgerMissions) SetModel(ctx context.Context, handle, step, harness, mod
 	return l.Source.SetModel(handle, step, harness, model)
 }
 
+func (l LedgerMissions) SetJudgeModel(ctx context.Context, handle, step, model string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return l.Source.SetJudgeModel(handle, step, model)
+}
+
 func fromBoard(c missionboard.Card) MissionCard {
 	v := MissionCard{
 		Handle: c.Handle, Repo: c.Repo, Title: c.Title, Goal: c.Goal, Status: c.Status, Lane: MissionLane(c.Lane),
@@ -45,7 +52,7 @@ func fromBoard(c missionboard.Card) MissionCard {
 	}
 	for _, s := range c.Steps {
 		st := MissionStep{ID: s.ID, Title: s.Title, Needs: s.Needs, Status: s.Status, Harness: s.Harness, Model: s.Model, Running: s.Running,
-			Live: s.Live, Frozen: s.Frozen, Agent: s.Agent, Budget: s.Budget, Acceptance: s.Acceptance}
+			Live: s.Live, Frozen: s.Frozen, Judge: s.Judge, Judged: s.Judged, Agent: s.Agent, Budget: s.Budget, Acceptance: s.Acceptance}
 		for _, ch := range s.Checks {
 			st.Checks = append(st.Checks, MissionCheck{Name: ch.Name, Verdict: ch.Verdict})
 		}

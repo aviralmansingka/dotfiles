@@ -487,7 +487,9 @@ func (r *Record) Rebaseline() bool {
 	return true
 }
 
-var runsOnLabels = []string{"harness", "model"}
+const JudgeModelLabel = "judge_model"
+
+var runsOnLabels = []string{"harness", "model", JudgeModelLabel}
 
 func withRunsOn(old, next Step) Step {
 	moved := old
@@ -643,7 +645,7 @@ func (r *Record) Redefine(next Mission, hash string) error {
 	r.State.Edits = append(r.State.Edits, edits...)
 	if onlyRunsOnChanged(previous, next) {
 		for i := range r.State.Attempts {
-			if a := &r.State.Attempts[i]; Active(*a) && a.SpecHash == r.State.SpecHash {
+			if a := &r.State.Attempts[i]; a.SpecHash == r.State.SpecHash {
 				a.SpecHash = hash
 			}
 		}

@@ -531,7 +531,10 @@ test("a judge subagent runs the checks itself and records its verdict in existin
   assert.ok(j.artifact.endsWith("artifacts/001/step-01.md"));assert.equal(j.evidence,undefined);
   assert.deepEqual(j.checks,["nonempty-artifact"]);assert.equal(typeof j.acceptance,"string");
   assert.match(j.task,/Acceptance criteria: /);assert.match(j.task,/Check list: nonempty-artifact/);
-  assert.equal(j.capability,undefined);assert.equal(j.name,"judge-S01");
+  assert.equal(j.capability,undefined);assert.equal(j.name,"judge-S01");assert.equal(j.model,undefined);
+  const {title,goal,kind,steps,checkpoints}=(await b.call(["steps",f.handle,"--record"])).mission;
+  await exec(bin,["--state-dir",f.state,"--as","commander","define",f.handle,"--file",b.briefFile({title,goal,kind,checkpoints,steps:steps.map(s=>({...s,labels:{...s.labels,judge_model:"claude-haiku-5-5"}}))},"")],{cwd:f.cwd,env:f.env});
+  assert.equal((await b.action(f.ctx,{action:"judge",handle:f.handle})).model,"claude-haiku-5-5");
   const cli=async(...args)=>(await exec(bin,["--json","--state-dir",f.state,"--as","judge-session-progress-1",...args],{cwd:f.cwd,encoding:"utf8",env:f.env})).stdout;
   const verify=JSON.parse(await cli("verify",f.handle,"--attempt",j.attempt));
   assert.equal(verify.data.passed,true);

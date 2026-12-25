@@ -64,6 +64,8 @@ type Step struct {
 	Running    string
 	Live       bool
 	Frozen     string
+	Judge      string
+	Judged     string
 	Agent      string
 	Budget     int
 	Acceptance string
@@ -146,19 +148,39 @@ func (s *Source) SetModel(handle, step, harness, model string) error {
 	if err != nil {
 		return err
 	}
-	next := r.Mission.Steps[i]
-	next.Labels = maps.Clone(next.Labels)
-	if next.Labels == nil {
-		next.Labels = mission.Labels{}
-	}
+	next := labelled(r.Mission.Steps[i], "model", model)
 	next.Labels["harness"] = harness
-	if model == "" {
-		delete(next.Labels, "model")
-	} else {
-		next.Labels["model"] = model
-	}
 	_, err = s.Definer.EditStep(handle, step, next, r.State.Revision, false)
 	return err
+}
+
+func (s *Source) SetJudgeModel(handle, step, model string) error {
+	r, err := s.Views.Ledger.Load(handle)
+	if err != nil {
+		return err
+	}
+	i, err := r.Mission.StepIndex(step)
+	if err != nil {
+		return err
+	}
+	if why := judgedAlready(r, step); why != "" {
+		return mission.Problem("step_merged", "%s keeps its judge: %s", step, why)
+	}
+	_, err = s.Definer.EditStep(handle, step, labelled(r.Mission.Steps[i], mission.JudgeModelLabel, model), r.State.Revision, false)
+	return err
+}
+
+func labelled(st mission.Step, key, value string) mission.Step {
+	st.Labels = maps.Clone(st.Labels)
+	if st.Labels == nil {
+		st.Labels = mission.Labels{}
+	}
+	if value == "" {
+		delete(st.Labels, key)
+	} else {
+		st.Labels[key] = value
+	}
+	return st
 }
 
 func (s *Source) Wait(ctx context.Context, after int64) (int64, error) {
@@ -289,6 +311,7 @@ func stepOf(r mission.Record, st mission.Step) Step {
 	s := Step{
 		ID: st.ID, Title: st.Title, Status: string(cmp.Or(ss.Status, mission.StepPending)),
 		Harness: cmp.Or(st.Labels["harness"], DefaultHarness), Model: st.Labels["model"],
+		Judge: st.Labels[mission.JudgeModelLabel], Judged: judgedAlready(r, st.ID),
 		Budget: r.Mission.AttemptBudget(st.ID), Acceptance: st.Acceptance,
 	}
 	var last *mission.Attempt
@@ -310,12 +333,21 @@ func stepOf(r mission.Record, st mission.Step) Step {
 	return s
 }
 
-func frozenBy(r mission.Record, step string) string {
+func judgedAlready(r mission.Record, step string) string {
 	switch {
 	case r.State.Status.Finished():
 		return "the mission is " + string(r.State.Status)
 	case mission.Merged(r.Mission, r.State, step):
 		return "it is merged and frozen"
+	}
+	return ""
+}
+
+func frozenBy(r mission.Record, step string) string {
+	if why := judgedAlready(r, step); why != "" {
+		return why
+	}
+	switch {
 	case r.State.Steps[step].Status == mission.StepPassed:
 		return "it passed; a new model would rerun it, so reopen it first"
 	}

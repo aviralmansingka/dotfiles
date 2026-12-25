@@ -206,11 +206,16 @@ func registerCrew(ctx context.Context, b bus.Store, r mission.Record, attempt st
 	if _, e := mission.RoleOf(a.Agent); e != nil {
 		return nil
 	}
-	id, e := Actor(a.Agent)
-	if e != nil {
-		return e
+	for _, profile := range []string{a.Agent, "judge-" + r.Mission.Slug + "-1"} {
+		id, e := Actor(profile)
+		if e != nil {
+			return e
+		}
+		if e := b.RegisterActor(ctx, id, ""); e != nil {
+			return e
+		}
 	}
-	return b.RegisterActor(ctx, id, "")
+	return nil
 }
 
 func (s *Ledger) StepThread(r *mission.Record, b bus.Store, author, step string) (int64, error) {

@@ -61,7 +61,8 @@ const dispatchHelp = `Cold wake (the same bus store):
       minute: see mission usage.
       A crew member (captain-, trooper-, scout- or judge-) is claimed only on
       the machine its latest ledger attempt ran on, and resumes that harness
-      session with its harness and model. Where rex is installed, a pi session
+      session with its harness and model. A judge that has not run starts
+      fresh on its step's judge_model label. Where rex is installed, a pi session
       resumes live in its project's Rex session: the captain in its mission's
       tab, a trooper, scout or judge in a minimized float over that tab. It
       answers from there, takes later tags, and closes after 30 idle minutes.

@@ -3,6 +3,7 @@ package mission
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"unicode/utf8"
 )
 
@@ -59,6 +60,10 @@ func jsonValid(snap Snapshot) (Verdict, string) {
 }
 
 func DefinitionHash(st Step) string {
+	if _, ok := st.Labels[JudgeModelLabel]; ok {
+		st.Labels = maps.Clone(st.Labels)
+		delete(st.Labels, JudgeModelLabel)
+	}
 	b, _ := json.Marshal(st)
 	return Digest(b)
 }

@@ -12,6 +12,8 @@ import (
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/artifacts"
+	"mission.local/prototype/internal/ports/bus"
 )
 
 type fakeCrew struct {
@@ -30,9 +32,12 @@ func (c fakeCrew) Latest(actor string) (Wake, bool, error) {
 	return w, ok, nil
 }
 
-func (c fakeCrew) Enter(actor, session string, w Wake) (Room, error) {
+func (c fakeCrew) Enter(actor, session, step string, w Wake) (Room, error) {
 	if c.enter != nil {
 		return c.enter(session, w)
+	}
+	if w.Judging {
+		return Room{Cwd: w.Cwd, Session: session, Model: "judge-of-" + step, Note: "You judge " + step + ".", Leave: func() {}}, nil
 	}
 	return Room{Cwd: w.Cwd, Session: session, Leave: func() {}}, nil
 }
@@ -134,6 +139,76 @@ func TestDispatchLeavesAnotherMachinesTrooperQueued(t *testing.T) {
 	if len(f.runs()) != 0 || len(f.replies(m.ID)) != 0 {
 		t.Fatal("dispatch answered for another machine's trooper")
 	}
+}
+
+func TestDispatchStartsAJudgeOnTheModelOfTheThreadsStep(t *testing.T) {
+	f := newDispatchFixture(t, "judge-smoke-1")
+	worktree := realDir(t)
+	f.crew = fakeCrew{here: "lab", wakes: map[string]Wake{"aviral/judge-smoke-1": {Harness: "pi", Cwd: worktree, Machine: "lab", Judging: true}}}
+	root, err := f.store.Post(context.Background(), bus.PostInput{Channel: "m/sandbox/smoke", Author: "aviral", Text: "S02 Vote", Labels: map[string]string{"kind": "thread", "step": "S02"}})
+	must(t, err)
+	f.say(strconv.FormatInt(root.Message.ID, 10), "@judge-smoke-1 does it meet the acceptance?")
+	if jobs := f.once(); len(jobs) != 1 || jobs[0].State != "done" {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	f.say(strconv.FormatInt(root.Message.ID, 10), "@judge-smoke-1 and now?")
+	f.once()
+	runs := f.runs()
+	if len(runs) != 2 {
+		t.Fatalf("runs = %+v", runs)
+	}
+	for _, r := range runs {
+		if r.bin != "pi" || r.flag("--model") != "judge-of-S02" || r.cwd != worktree || r.flag("--session") != runs[0].flag("--session") {
+			t.Fatalf("the judge ran %v in %s", r.argv, r.cwd)
+		}
+	}
+}
+
+func TestLedgerCrewBenchesAJudgeWithItsStep(t *testing.T) {
+	worktree, checkout := realDir(t), realDir(t)
+	r := mission.Record{Handle: "sandbox/smoke", Mission: mission.Mission{Repo: "sandbox", Slug: "smoke", Steps: []mission.Step{
+		{ID: "S01", Title: "Build", Acceptance: "It builds.", Checks: []string{"cmd:go build ./..."}, Labels: mission.Labels{"judge_model": "haiku"}},
+		{ID: "S02", Title: "Ship", Labels: mission.Labels{"model": "opus"}},
+	}}}
+	r.State.Status, r.State.Current = mission.StatusRunning, "S02"
+	r.State.Attempts = []mission.Attempt{{ID: "run-1", Step: "S01", Agent: "trooper-smoke-1", Status: mission.AttemptSucceeded, Cwd: worktree, Machine: "lab", Artifact: "artifacts/001/step-01.md"}}
+	older := mission.Record{Handle: "other/smoke", Mission: mission.Mission{Repo: "other", Slug: "smoke"}}
+	older.State.Status = mission.StatusSucceeded
+	crew := &LedgerCrew{Worktree: &claims.Worktree{
+		Ledger: &ledger.Ledger{Records: fakeRecords{[]mission.Record{older, r}}},
+		Repos:  fakeRepos{mission.Repo{Slug: "sandbox", Bindings: map[string]string{"lab": checkout}}},
+		Host:   fakeHost("lab"), Files: fakeFiles{},
+	}}
+	w, found, err := crew.Latest("ana/judge-smoke-1")
+	must(t, err)
+	if want := (Wake{Harness: "pi", Cwd: checkout, Judging: true}); !found || w != want {
+		t.Fatalf("judge = %+v %v, want %+v", w, found, want)
+	}
+	room, err := crew.Enter("ana/judge-smoke-1", "", "S01", w)
+	must(t, err)
+	if room.Model != "haiku" || room.Cwd != worktree || room.Leave == nil {
+		t.Fatalf("room = %+v", room)
+	}
+	for _, want := range []string{"You judge S01 (Build) of sandbox/smoke", "It builds.", "cmd:go build ./...", "/files/sandbox/smoke/artifacts/001/step-01.md", "Verdict: pass"} {
+		if !strings.Contains(room.Note, want) {
+			t.Errorf("the note lacks %q:\n%s", want, room.Note)
+		}
+	}
+	if room, err = crew.Enter("ana/judge-smoke-1", "", "S02", w); err != nil || room.Model != "" || room.Cwd != checkout || !strings.Contains(room.Note, "no attempt yet") {
+		t.Fatalf("S02 room = %+v, %v", room, err)
+	}
+	if room, _ = crew.Enter("ana/judge-smoke-1", "", "", w); room.Model != "haiku" {
+		t.Fatalf("outside a step's thread the judge takes the latest attempt's step, got %+v", room)
+	}
+	if _, found, _ := crew.Latest("ana/judge-elsewhere-1"); found {
+		t.Fatal("found a judge of no mission")
+	}
+}
+
+type fakeFiles struct{ artifacts.Files }
+
+func (fakeFiles) Path(parts ...string) (string, error) {
+	return filepath.Join(append([]string{"/files"}, parts...)...), nil
 }
 
 func TestDispatchLeavesAnUnknownCrewMemberQueued(t *testing.T) {
