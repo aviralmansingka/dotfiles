@@ -55,10 +55,18 @@ func (r Record) RequireOpen() error {
 	return Problem("closed", "mission %s is closed; start a new mission with:\n  mission define %s/NAME --file BRIEF", r.Handle, r.Mission.Repo)
 }
 
+func (r Record) RequireResumed() error {
+	if r.State.Status != StatusStopped {
+		return nil
+	}
+	return Problem("mission_stopped", "%s is stopped; the general resumes it with mission resume %s", r.Handle, r.Handle)
+}
+
 func (r Record) Claimable() error {
+	if e := r.RequireResumed(); e != nil {
+		return e
+	}
 	switch r.State.Status {
-	case StatusStopped:
-		return Problem("mission_stopped", "%s is stopped; the general resumes it with mission resume %s", r.Handle, r.Handle)
 	case StatusRetrying, StatusFailed:
 		return Problem("invalid_move", "%s is %s; no step can be claimed", r.Handle, r.State.Status)
 	}
@@ -296,7 +304,15 @@ func (r *Record) CompleteRun(a *Attempt, note, heartbeat string) error {
 	if cp := checkpointAfter(r.Mission, a.Step); cp != "" {
 		r.State.Checkpoints[cp] = CheckState{Status: CheckpointPending, Attempt: a.ID, Evidence: a.Artifact, Hash: a.ArtifactHash}
 	}
-	return r.advance(false)
+	if r.State.Status != StatusStopped {
+		return r.advance(false)
+	}
+	r.State.Status, r.State.Stopped = cmp.Or(r.State.Stopped, StatusRunning), ""
+	if e := r.advance(false); e != nil || r.State.Status.Finished() {
+		return e
+	}
+	r.State.Status, r.State.Stopped = StatusStopped, r.State.Status
+	return nil
 }
 
 func (r *Record) FailRun(a *Attempt, note, heartbeat string) error {

@@ -46,6 +46,9 @@ func (s *Verifier) finish(h, id string, failed bool, note string) (mission.Recor
 		if a, e = r.State.HeldRun(id); e != nil {
 			return r, e
 		}
+		if e = r.RequireResumed(); e != nil {
+			return r, e
+		}
 		moved, e := s.Worktree.Sync(r, *a)
 		if e != nil {
 			return r, e
@@ -81,6 +84,11 @@ func (s *Verifier) finish(h, id string, failed bool, note string) (mission.Recor
 		}
 		if a, e = r.State.HeldRun(id); e != nil {
 			return e
+		}
+		if retire == nil {
+			if e := r.RequireResumed(); e != nil {
+				return e
+			}
 		}
 		_ = s.Reports.SnapshotTranscript(r, a)
 		if !failed {
@@ -154,6 +162,9 @@ func (s *Verifier) Fail(h, stepID, run, note string, brief *ledger.Briefing) (mi
 		}
 		a, e := r.ClaimedRun(stepID, run)
 		if e != nil {
+			return e
+		}
+		if e := r.RequireResumed(); e != nil {
 			return e
 		}
 		id = a.ID
