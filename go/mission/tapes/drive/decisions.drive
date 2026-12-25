@@ -62,7 +62,6 @@ capture decisions-thread
 
 size 50x30
 key g d
-key A
-wait /◆ Decisions · 0 waiting/
+wait /◆ Decisions · 0 waiting.*answered at/
 capture decisions-phone
 run rm -rf "${TMPDIR:-/tmp}/mission-cli-locks"
