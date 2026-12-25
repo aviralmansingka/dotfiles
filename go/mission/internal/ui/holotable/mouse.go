@@ -73,6 +73,9 @@ const (
 	zoneBar
 	zoneSend
 	zoneSearch
+	zoneMission
+	zoneMissionBack
+	zoneMissionRepos
 )
 
 // hit is a mouse cell's zone and the row under it: an index into side,
@@ -103,6 +106,9 @@ func (m *Model) hitAt(x, y int) hit {
 			return hit{zone: zoneScrim, row: -1}
 		}
 		return m.drawerHit(x+m.sidePaneW()-dw, y)
+	}
+	if m.onMissions() && x >= sideW {
+		return m.missionHit(x-sideW, y, m.width-sideW, m.height)
 	}
 	if x0 := m.mainDrawn(); m.sheet() && threadW > 0 && (x >= x0 || m.threadOpen) {
 		return m.sheetHit(x-x0, y)
@@ -258,6 +264,8 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			return nil
 		}
 		switch h.zone {
+		case zoneMission:
+			return m.wheelMissions(delta)
 		case zoneSide:
 			m.focus = PaneSidebar
 		case zoneMain, zoneMainDock:
@@ -371,6 +379,15 @@ func (m *Model) click(h hit) tea.Cmd {
 		return m.barTap(h.row)
 	case zoneSend:
 		return m.tapSend(h.row == 1)
+	case zoneMission:
+		return m.tapMission(h.row)
+	case zoneMissionRepos:
+		if m.focus = PaneMain; m.msn.pick == nil && m.msn.note == nil {
+			m.toggleRepos()
+		}
+	case zoneMissionBack:
+		m.focus = PaneMain
+		m.closeCard()
 	}
 	return nil
 }

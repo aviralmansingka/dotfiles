@@ -787,7 +787,7 @@ Getting around (S05):
 Missions, decisions and agents:
 
 - **Missions** (`g m`) is a board of the current repo's missions in four lanes: your call,
-  running, ready and done. `a` shows every repo. `enter` opens a mission: its steps beside an
+  running, ready and done. `a`, or a tap on the page's first line, shows every repo. `enter` opens a mission: its steps beside an
   inspector with the focused step's model, verdicts, acceptance and attempts. `m` picks a
   step's harness and model, which the next attempt uses; `tab` there picks its judge's model.
   A passed step still takes a judge's model until it merges; merged steps are frozen.
@@ -795,7 +795,7 @@ Missions, decisions and agents:
   `E` opens the mission's edit thread, and there asks Cody for a change to its spec. His
   proposal shows as a diff: `A` accepts it, which edits the mission, and `R` sends it back
   with your feedback for a new version. A proposal written for an older spec is outdated.
-  On the board or a mission's page, `s` starts a mission, `S` stops it, `u` resumes it, `R`
+  On the board or a mission's page, `s` starts a mission once `enter` confirms it, `S` stops it, `u` resumes it, `R`
   reopens a failed or canceled one and `X` cancels it. On its page `R` retries the focused
   step. The last row lists the keys that work now. `n` on the board defines a new mission in
   `$EDITOR` and `D` edits a mission's brief there; a brief that is refused keeps its draft.
@@ -850,7 +850,8 @@ open attachment, edit and delete on your own, mark read); a tap outside or `esc`
 emoji and toggles your reaction. Double-tap a long message to pin it open
 or shut. A swipe right from the left edge opens the drawer and a swipe left closes it;
 a swipe right closes an open thread. Dragging scrolls the list under the finger, and a
-flick keeps it gliding. Above the composer, `Reply · React · Thread · More` act on the
+flick keeps it gliding. On the Missions page a tap opens a card or
+selects a step, and a tap on `‹` or a swipe right goes back to the board. Above the composer, `Reply · React · Thread · More` act on the
 selected message. Tap `➤` to send, or hold it for Send later: in 30 min, in 1 h or
 tomorrow at 9:00. The draft grows to four rows, and the newest message
 stays above the composer while writing or when the keyboard shrinks the terminal.

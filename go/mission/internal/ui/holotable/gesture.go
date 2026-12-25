@@ -310,6 +310,8 @@ func (m *Model) swipe(g gesture) tea.Cmd {
 		return m.toggleThread()
 	case right && m.drawer() && g.x <= edgeCols:
 		m.focus = PaneSidebar
+	case right && from == zoneMission && m.msn.pick == nil && m.msn.note == nil:
+		m.closeCard()
 	}
 	return nil
 }
@@ -325,6 +327,10 @@ func (m *Model) dragPane(x, y int) (Pane, bool) {
 }
 
 func (m *Model) drag(g gesture) {
+	if m.onMissions() {
+		m.dragMissions(g)
+		return
+	}
 	p, ok := m.dragPane(g.x, g.y)
 	if !ok {
 		return
