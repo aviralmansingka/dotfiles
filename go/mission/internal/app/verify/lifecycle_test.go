@@ -209,3 +209,32 @@ func TestChangedBriefCannotCompleteSuccessfully(t *testing.T) {
 	_, e := s.Finish(h, c.Attempt.ID, false, "")
 	wantCode(t, e, "brief_changed")
 }
+
+func TestAStoppedStepFinishesOnlyAfterResume(t *testing.T) {
+	s, h := fixture(t)
+	c := claimTest(t, s, h)
+	result(t, s, c, "Finished during the stop\n")
+	_, e := s.Sorties.Stop(h, "pause", "general")
+	must(t, e)
+	id := c.Attempt.ID
+	_, e = s.Complete(h, "S01", CompleteReq{Run: id})
+	wantCode(t, e, "mission_stopped")
+	_, e = s.Finish(h, id, false, "")
+	wantCode(t, e, "mission_stopped")
+	_, e = s.Fail(h, "S01", id, "gave up", nil)
+	wantCode(t, e, "mission_stopped")
+	r, e := s.mutate(h, func(r *mission.Record) error {
+		if r.State.Status != mission.StatusStopped || r.State.Claim("S01") == nil {
+			t.Fatalf("the mission moved: %s", r.State.Status)
+		}
+		r.State.Status, r.State.Stopped = r.State.Stopped, ""
+		r.State.ResumeRun(id)
+		return nil
+	})
+	must(t, e)
+	r, e = s.Finish(h, id, false, "")
+	must(t, e)
+	if !r.State.Passed("S01") {
+		t.Fatalf("the resumed step completes: %+v", r.State.Steps["S01"])
+	}
+}
