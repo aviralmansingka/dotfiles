@@ -35,7 +35,7 @@ echo pong
 
 const fakeUsageClaude = `#!/bin/sh
 while [ $# -gt 0 ]; do [ "$1" = "--session-id" ] && s="$2"; shift; done
-slug=$(printf '%s' "$PWD" | tr '/.' '--')
+slug=$(printf '%s' "$PWD" | tr -c 'a-zA-Z0-9' '-')
 mkdir -p "$HOME/.claude/projects/$slug"
 cat > "$HOME/.claude/projects/$slug/$s.jsonl" <<JSONL
 {"type":"user","sessionId":"$s","timestamp":"2026-12-21T09:00:00Z","message":{"role":"user","content":"triage"}}
@@ -125,6 +125,9 @@ func TestJourneyDispatchRecordsEachTurnOfALocalSession(t *testing.T) {
 func TestJourneyAClaudeTurnCountsARepeatedMessageOnce(t *testing.T) {
 	e := newUsageEnv(t, map[string]string{"claude": fakeUsageClaude})
 	t.Setenv("MISSION_DISPATCH_HARNESS", "claude")
+	cwd := filepath.Join(t.TempDir(), "my_repo.x", "fix login+2")
+	must(t, os.MkdirAll(cwd, 0o755))
+	t.Setenv("MISSION_DISPATCH_CWD", cwd)
 	e.tagAndDispatch("cody")
 	code, r, out := e.report("--since", "all")
 	if code != 0 || len(r.Turns) != 1 {
