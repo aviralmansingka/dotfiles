@@ -9,6 +9,7 @@ import (
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/app/runs"
+	"mission.local/prototype/internal/app/ship"
 	"mission.local/prototype/internal/app/sortie"
 	"mission.local/prototype/internal/app/verify"
 	"mission.local/prototype/internal/app/views"
@@ -41,7 +42,12 @@ func humanLines(v any, e error) []string {
 		if x.Checks != "" {
 			line += " · " + x.Checks
 		}
-		return []string{withNext(line, x.NextCommand)}
+		return []string{withNext(line+pullRequestSuffix(x.PullRequest), x.NextCommand)}
+	case ship.View:
+		if x.Already {
+			return []string{x.Handle + " already has " + x.URL}
+		}
+		return []string{x.Handle + " opened " + x.URL}
 	case mission.Claim:
 		return []string{fmt.Sprintf("%s %s claimed by %s (run %s); brief %s; finish with: mission complete %s %s", x.Handle, x.Step.ID, x.Attempt.Agent, x.Attempt.ID, x.Environment["MISSION_BRIEF"], x.Handle, x.Step.ID)}
 	case runs.OpenView:
@@ -127,6 +133,7 @@ func recordLine(v ledger.RecordView) string {
 	if v.State.Current != "" {
 		line += " at " + v.State.Current
 	}
+	line += pullRequestSuffix(v.State.PullRequest)
 	return withNext(line+" — "+v.Mission.Title, v.NextCommand)
 }
 
@@ -135,6 +142,17 @@ func withNext(line string, next *string) string {
 		return line
 	}
 	return line + " → " + *next
+}
+
+func pullRequestSuffix(pr *mission.PullRequest) string {
+	switch {
+	case pr == nil:
+		return ""
+	case pr.URL != "":
+		return " · " + pr.URL
+	}
+	reason, _, _ := strings.Cut(pr.Error, "\n")
+	return " · no pull request: " + reason
 }
 
 func platformSuffix(note string) string {
@@ -174,8 +192,13 @@ func missionLine(r ledger.RecordView) string {
 		}
 	} else if r.State.Status == mission.StatusFailed {
 		needs = []string{"failed"}
+	} else if r.State.PullRequestFailed() {
+		needs = []string{"pull request: " + mission.PullRequestCommand(r.Handle)}
 	}
 	line := fmt.Sprintf("%s %s · sortie %d/%d · captain %s · %s attempt %d/%d", r.Handle, r.State.Status, r.State.Sortie, r.Mission.SortieBudget(), captain, step, attempts, budget)
+	if url := r.State.PullRequestURL(); url != "" {
+		line += " · " + url
+	}
 	if len(needs) > 0 {
 		line += " · needs " + strings.Join(needs, ", ")
 	}

@@ -24,6 +24,7 @@ General:
       Next sortie of a failed or canceled mission with fresh attempts; scratch cuts a new branch
   mission cancel REPO/SLUG --note TEXT     Release claims and cancel; succeeded is unchanged
   mission retry STEP --note TEXT          Start a fresh attempt from the recorded step base
+  mission pr REPO/SLUG                    Open or find the pull request again after a push or GitHub failure
 
 Crew:
   mission steps [REPO[/SLUG]] [--state S]   Step board and ticket URL; --record returns the ledger
@@ -239,6 +240,8 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return s.views().Missions()
 	case "define":
 		return cmdDefine(a, s)
+	case "pr":
+		return cmdPullRequest(a, s)
 	case "accept":
 		return cmdAccept(a, s)
 	case "repo":
