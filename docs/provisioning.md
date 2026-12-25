@@ -329,12 +329,12 @@ a reboot. The AppRole therefore carries a second, rotating SecretID policy:
 | Setting | Value |
 |---|---|
 | `secret_id_ttl` | 12 h |
-| `secret_id_num_uses` | 8 |
+| `secret_id_num_uses` | 0 (unlimited) |
 
-Eight uses means a host that reboots several times still logs in; one use per boot
-consumes the credential slowly. If the SecretID runs out or expires before rotation,
-the host logs in with the material it last saved (see §6) or an operator re-runs the
-authorization step, which delivers a fresh wrapping token.
+Uses are unlimited because every command run through `bao-exec`, so every `pi` start,
+is a login. If the SecretID expires before rotation, the host logs in with the
+material it last saved (see §6) or an operator re-runs the authorization step, which
+delivers a fresh wrapping token.
 
 A host keeps its rotating SecretID in a mode-0600 file on the host (outside the Nix
 store), not in the repository, not in a job record, and never on a command line:
@@ -342,7 +342,7 @@ store), not in the repository, not in a job record, and never on a command line:
 1. on first boot, unwrap the bootstrap token once and log in;
 2. rotate immediately: mint a new wrapped SecretID, unwrap it, save it 0600, and
    retire the bootstrap file;
-3. on later boots, log in with the saved SecretID (this consumes one use);
+3. on later boots, log in with the saved SecretID;
 4. renew the token when the session is still running (`RenewSelf`).
 
 Reboot survival means the host identity (AppRole + rotating SecretID) is
@@ -366,7 +366,7 @@ not shorter than the lifetime.
 Recovery, in order of least privilege:
 
 1. **Expired token, live host**: renew, or log in again with the saved SecretID.
-2. **Exhausted or expired SecretID**: mint a wrapped SecretID as the operator
+2. **Expired SecretID**: mint a wrapped SecretID as the operator
    (`provision`'s adapter, or `bao write -wrap-ttl=10m
    auth/approle/role/<role>/secret-id`), copy the wrapping token to the host by
    hand, unwrap once, and rotate.

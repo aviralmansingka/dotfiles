@@ -1,7 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 export const OPENGATEWAY_BASE_URL = "https://apis.opengateway.ai/v1";
-export const OPENGATEWAY_API_KEY_SPEC = "$OPENGATEWAY_API_KEY";
+
+export function openGatewayKeySpec(): string {
+	const withheld = (globalThis as Record<symbol, unknown>)[Symbol.for("OPENGATEWAY_API_KEY")];
+	return typeof withheld === "string" ? withheld.replace(/\$/g, "$$$$").replace(/^!/, "$!") : "$OPENGATEWAY_API_KEY";
+}
 
 export const MODELS = [
 	{
@@ -32,7 +36,7 @@ export default function opengatewayProvider(pi: ExtensionAPI): void {
 		name: "OpenGateway",
 		baseUrl: OPENGATEWAY_BASE_URL,
 		api: "openai-completions",
-		apiKey: OPENGATEWAY_API_KEY_SPEC,
+		apiKey: openGatewayKeySpec(),
 		authHeader: true,
 		models: MODELS,
 	});
