@@ -34,7 +34,7 @@ func research(t *testing.T, s *app, h string) string {
 	t.Helper()
 	m := load(t, s, h).Mission
 	m.Kind = "research"
-	must(t, commands{s}.Redefine(h, m))
+	must(t, commands{s}.Redefine(h, m, 0))
 	return h
 }
 
@@ -205,7 +205,7 @@ func TestAdoptingATicketLeavesItsWorkflowStateAlone(t *testing.T) {
 	must(t, lin.Move(tk, "S01", want["S01"]))
 	m := load(t, s, h).Mission
 	m.Goal = "No old cloud by spring."
-	must(t, commands{s}.Redefine(h, m))
+	must(t, commands{s}.Redefine(h, m, 0))
 	must(t, s.push(h))
 	unmoved()
 	must(t, lin.Move(tk, "", "st-todo"))
@@ -357,7 +357,7 @@ func TestAStepClosedByHandStaysClosedAndPasses(t *testing.T) {
 		must(t, tr.Close(tk, "S03", missions.Completed))
 		m := load(t, s, h).Mission
 		m.Goal = "Ship it sooner"
-		must(t, commands{s}.Redefine(h, m))
+		must(t, commands{s}.Redefine(h, m, 0))
 		must(t, s.push(h))
 		if !closed(tk, "S01") || !closed(tk, "S03") {
 			t.Fatal("posting progress reopened a step that was closed by hand")

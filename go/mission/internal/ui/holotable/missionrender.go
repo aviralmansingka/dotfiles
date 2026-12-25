@@ -4,9 +4,12 @@ import (
 	"cmp"
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 
 	lg "charm.land/lipgloss/v2"
+
+	"mission.local/prototype/internal/app/trackersync"
 )
 
 var laneNames = map[MissionLane]string{LaneCall: "YOUR CALL", LaneRunning: "RUNNING", LaneReady: "READY", LaneDone: "DONE"}
@@ -133,6 +136,9 @@ func (m *Model) cardLines(c MissionCard, in int) []string {
 	cur, ok := m.currentStep(c)
 	switch c.Lane {
 	case LaneCall:
+		if len(c.Conflict) > 0 {
+			l = append(l, m.pal.fg(m.pal.stateBlocked).Render("≠ spec conflict"))
+		}
 		for _, g := range c.Gates {
 			if g.Status == "pending" {
 				for _, q := range wrapWords(g.ID+" "+g.Question, in-2) {
@@ -176,12 +182,88 @@ func (m *Model) missionHeader(w int) []string {
 		scope = m.pal.fg(m.pal.bright).Render("all repos")
 	}
 	title := " " + m.titleStyle(true).Render("missions") + "  " + scope
+	behind := m.behindLines(m.shownMissions())
 	var counts []string
 	for _, l := range missionLanes {
 		counts = append(counts, m.laneMark(l)+" "+m.pal.fg(m.pal.text).Render(strings.ToLower(laneNames[l]))+" "+m.pal.fg(m.pal.faint).Render(fmt.Sprint(len(m.laneCards(l)))))
 	}
-	lines := []string{m.edge(w, "╭", "╮", false), row(title), m.edge(w, "├", "┤", false), row(" " + strings.Join(counts, m.pal.fg(m.pal.faint).Render(" │ ")))}
+	lines := []string{m.edge(w, "╭", "╮", false), row(title)}
+	for _, l := range behind {
+		lines = append(lines, row(" "+l))
+	}
+	lines = append(lines, m.edge(w, "├", "┤", false), row(" "+strings.Join(counts, m.pal.fg(m.pal.faint).Render(" │ "))))
 	return append(lines, m.bottomEdgeAt(w, w, m.notice(), false))
+}
+
+func (m *Model) behindLines(cards []MissionCard) []string {
+	var targets []string
+	writes, cause := map[string]int{}, map[string]string{}
+	for _, c := range cards {
+		if c.Waiting == 0 {
+			continue
+		}
+		if !slices.Contains(targets, c.Target) {
+			targets = append(targets, c.Target)
+		}
+		writes[c.Target] += c.Waiting
+		cause[c.Target] = cmp.Or(cause[c.Target], c.SyncError)
+	}
+	var out []string
+	for _, t := range targets {
+		line := m.pal.fg(m.pal.alert).Render("⇡ " + t + " is behind by " + trackersync.Writes(writes[t]))
+		if cause[t] != "" {
+			line += m.pal.fg(m.pal.muted).Render(" · " + strings.Join(strings.Fields(cause[t]), " "))
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+func (m *Model) conflictLines(c MissionCard, w int) []string {
+	if len(c.Conflict) == 0 {
+		return nil
+	}
+	muted, text, blocked := m.pal.fg(m.pal.muted), m.pal.fg(m.pal.text), m.pal.fg(m.pal.stateBlocked)
+	out := []string{blocked.Bold(true).Render("≠ SPEC CONFLICT") + muted.Render("  the ticket and the mission both changed")}
+	version := func(name, body, other string) {
+		var lines []string
+		for _, l := range onlyIn(body, other) {
+			lines = append(lines, wrapWords(l, w-11)...)
+		}
+		if len(lines) > 6 {
+			lines = append(lines[:6], "…")
+		}
+		for i, l := range lines {
+			lead := ""
+			if i == 0 {
+				lead = name
+			}
+			out = append(out, muted.Render(fit(lead, 9))+text.Render(l))
+		}
+	}
+	for _, ch := range c.Conflict {
+		out = append(out, inspectorHead(m, ch.Part))
+		version("mission", ch.Mission, ch.Tracker)
+		version("ticket", ch.Tracker, ch.Mission)
+	}
+	for _, l := range wrapWords("Comment /keep mission or /keep tracker on the ticket, or run mission tracker keep "+c.Handle+" mission|tracker", w-2) {
+		out = append(out, muted.Render(l))
+	}
+	return append(out, "")
+}
+
+func onlyIn(body, other string) []string {
+	shared := strings.Split(other, "\n")
+	var out []string
+	for _, l := range strings.Split(body, "\n") {
+		if strings.TrimSpace(l) != "" && !slices.Contains(shared, l) {
+			out = append(out, l)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"nothing here"}
+	}
+	return out
 }
 
 func (m *Model) missionBoard(w, h int) []string {
@@ -247,15 +329,19 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 		}
 		head = append(head, lead+text.Render(l))
 	}
+	for _, l := range m.behindLines([]MissionCard{c}) {
+		head = append(head, fit(l, in))
+	}
 	head = append(head, m.pal.fg(m.pal.line).Render(strings.Repeat("─", in)))
 	room := h - 2 - len(head)
 	var body []string
 	if m.phone() {
-		body = append(m.stepList(c, in), "")
+		body = append(m.conflictLines(c, in), m.stepList(c, in)...)
+		body = append(body, "")
 		body = append(body, m.inspector(c, in)...)
 	} else {
 		lw := min(60, in/2)
-		left, right := pad(m.stepList(c, lw-2), lw, room), m.inspector(c, in-lw)
+		left, right := pad(m.stepList(c, lw-2), lw, room), append(m.conflictLines(c, in-lw), m.inspector(c, in-lw)...)
 		for i := range left {
 			r := ""
 			if i < len(right) {

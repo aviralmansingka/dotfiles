@@ -11,6 +11,7 @@ import (
 
 	"mission.local/prototype/internal/adapters/github"
 	"mission.local/prototype/internal/adapters/linear"
+	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/app/trackersync"
 	"mission.local/prototype/internal/domain/mission"
@@ -80,8 +81,8 @@ func (c commands) Complete(h, note string) error {
 	return err
 }
 
-func (c commands) Redefine(h string, next mission.Mission) error {
-	_, err := c.s.definer().EditMission(h, next, 0, false)
+func (c commands) Redefine(h string, next mission.Mission, revision int) error {
+	_, err := c.s.definer().EditMission(h, next, revision, false)
 	return err
 }
 
@@ -131,11 +132,21 @@ const (
 )
 
 func cmdTracker(a Args, s *app) (any, error) {
-	if a.At(1) != "sync" {
-		return nil, mission.Problem("usage", "use mission tracker sync")
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
+	if a.At(1) == "keep" && len(a.Pos) == 4 {
+		if err := s.tracker().Keep(ctx, a.At(2), a.At(3)); err != nil {
+			return nil, err
+		}
+		r, err := s.ledger().Load(a.At(2))
+		if err != nil {
+			return nil, err
+		}
+		return ledger.View(r), nil
+	}
+	if a.At(1) != "sync" {
+		return nil, mission.Problem("usage", "use mission tracker sync, or mission tracker keep REPO/SLUG mission|tracker")
+	}
 	b, err := openBus(ctx)
 	if err != nil {
 		return nil, err
