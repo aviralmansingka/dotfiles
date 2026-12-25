@@ -150,6 +150,7 @@ func cmdHolotableRail(a Args, specPath string) int {
 	if _, err := tea.NewProgram(m).Run(); err != nil {
 		return emit(nil, err)
 	}
+	os.RemoveAll(exits)
 	if m.CloseOwn {
 		if block := os.Getenv("REX_BLOCK"); block != "" {
 			shells.Close(runrail.Layer{Block: block})

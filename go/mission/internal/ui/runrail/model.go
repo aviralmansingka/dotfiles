@@ -56,6 +56,7 @@ type Model struct {
 	hover    int
 	shown    int
 	opened   bool
+	away     bool
 	ticks    int
 	note     string
 	w, h     int
@@ -260,6 +261,9 @@ func (m *Model) show(i int) tea.Cmd {
 		prev = m.shown
 	}
 	m.shown = i
+	if m.away {
+		return nil
+	}
 	terms := m.terms
 	next := m.rows[i].shell
 	var old Layer
@@ -306,6 +310,7 @@ func (m *Model) keepShown(floats []Layer) tea.Cmd {
 	if rail == nil || shown == nil || rail.State == "minimized" || shown.State != "minimized" {
 		return nil
 	}
+	m.away = false
 	terms, l := m.terms, m.rows[m.shown].shell
 	return func() tea.Msg {
 		terms.SetState(l, "normal", false)
@@ -323,7 +328,7 @@ func (m *Model) busy() bool {
 }
 
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
-	m.note = ""
+	m.note, m.away = "", false
 	switch msg.String() {
 	case "ctrl+c":
 		return tea.Quit
@@ -431,16 +436,17 @@ func (m *Model) close() tea.Cmd {
 	}
 	if m.busy() {
 		label := railLabel(m.spec.Label)
+		m.away = true
 		return func() tea.Msg {
-			for _, l := range layers {
-				terms.SetState(l, "minimized", false)
-			}
 			if floats, err := terms.Floats(); err == nil {
 				for _, f := range floats {
 					if f.Label == label {
 						terms.SetState(f, "minimized", false)
 					}
 				}
+			}
+			for _, l := range layers {
+				terms.SetState(l, "minimized", false)
 			}
 			return doneMsg{note: "minimized while it runs: e on the message brings it back"}
 		}

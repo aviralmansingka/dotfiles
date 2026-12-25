@@ -435,9 +435,18 @@ func TestRailQMinimizesWhileRunningAndClosesWhenDone(t *testing.T) {
 	if r.CloseOwn {
 		t.Fatal("q while running must not close the rail")
 	}
+	r.ticks(9)
+	if got := r.states(); got[0] != succeeded || got[1] == queued {
+		t.Fatalf("the run stopped once minimized: %v", got)
+	}
+	for _, b := range f.order {
+		if s := f.shells[b]; s.state != "minimized" {
+			t.Fatalf("the next command brought back %s while the rail is minimized", s.label)
+		}
+	}
 	f.shells[f.order[0]].state = "normal"
 	r.ticks(5)
-	if s := f.shells[f.order[1]]; s.state != "normal" {
+	if s := f.shells[f.order[2]]; s.state != "normal" {
 		t.Fatalf("restoring the rail did not bring back its shown shell: %s", s.state)
 	}
 	r.ticks(10)
