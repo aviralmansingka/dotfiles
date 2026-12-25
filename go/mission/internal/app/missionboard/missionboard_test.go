@@ -258,3 +258,41 @@ func TestStepsShowNeedsAndComeAfterThem(t *testing.T) {
 		}
 	}
 }
+
+func TestCardsSayWhatTheirMissionAllows(t *testing.T) {
+	l := newLab(t)
+	l.seed(t)
+	paused := l.mission(t, "held", nil, func(r *mission.Record) {
+		r.State.Status, r.State.Stopped, r.State.Sortie = mission.StatusStopped, mission.StatusRunning, 1
+	})
+	cards, err := l.src.List()
+	must(t, err)
+	for handle, want := range map[string][]mission.Action{"sandbox/fresh": {"start", "cancel"}, paused: {"resume", "cancel"}, "sandbox/running": {"stop", "cancel"}} {
+		i := slices.IndexFunc(cards, func(c Card) bool { return c.Handle == handle })
+		if i < 0 || !slices.Equal(cards[i].Allows, want) {
+			t.Errorf("%s allows %v, want %v", handle, cards[max(0, i)].Allows, want)
+		}
+	}
+}
+
+func TestABriefDefinesAMissionUnlessItChanged(t *testing.T) {
+	l := newLab(t)
+	base, err := l.src.Brief("sandbox/new")
+	must(t, err)
+	if err := l.src.Define("sandbox/new", base, base); err == nil {
+		t.Fatal("the empty template was defined")
+	}
+	filled := strings.Replace(strings.Replace(strings.Replace(string(base), "title:", "title: New", 1), "goal:", "goal: Try it", 1), "- title:", "- title: Draft", 1)
+	must(t, l.src.Define("sandbox/new", base, []byte(filled)))
+	now, err := l.src.Brief("sandbox/new")
+	must(t, err)
+	must(t, l.src.Define("sandbox/new", now, []byte(strings.Replace(string(now), "Try it", "Try it twice", 1))))
+	r, err := l.src.Views.Ledger.Load("sandbox/new")
+	must(t, err)
+	if r.Mission.Goal != "Try it twice" {
+		t.Fatalf("goal %q", r.Mission.Goal)
+	}
+	if err := l.src.Define("sandbox/new", now, []byte(filled)); err == nil || !strings.Contains(err.Error(), "changed while you edited it") {
+		t.Fatalf("a brief written over an older spec: %v", err)
+	}
+}

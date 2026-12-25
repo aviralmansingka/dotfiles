@@ -197,6 +197,17 @@ func Allow(actor string, a Action) error {
 	return nil
 }
 
+func Allows(r Record, event, step string) bool {
+	if _, e := Transition(r, Move{Event: event, Step: step}, ""); e != nil {
+		return false
+	}
+	if event == "retry" {
+		_, e := r.RetryTarget(step)
+		return e == nil
+	}
+	return true
+}
+
 func Transition(r Record, mv Move, actor string) (State, error) {
 	if _, e := RoleOf(actor); e != nil {
 		return State{}, e

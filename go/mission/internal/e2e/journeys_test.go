@@ -49,6 +49,7 @@ func TestMissionJourneys(t *testing.T) {
 		{tape: "triage-no-repo", cwd: "."},
 		{tape: "inspect", cwd: "src/dotfiles"},
 		{tape: "set-model", cwd: "src/dotfiles", tracker: "github"},
+		{tape: "lifecycle", cwd: "src/dotfiles", tracker: "github"},
 		{tape: "edit-thread", cwd: "src/dotfiles", tracker: "github"},
 		{tape: "tracker-edit", cwd: "src/dotfiles", tracker: "github"},
 		{tape: "spec-conflict", cwd: "src/dotfiles", tracker: "github"},

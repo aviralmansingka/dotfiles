@@ -1,10 +1,12 @@
 package missionboard
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"sync"
@@ -48,6 +50,7 @@ type Card struct {
 	Waiting   int
 	SyncError string
 	Edits     []proposals.Note
+	Allows    []mission.Action
 }
 
 type Change struct {
@@ -73,6 +76,7 @@ type Step struct {
 	Acceptance string
 	Checks     []Check
 	Attempts   []Attempt
+	Retry      bool
 }
 
 type Check struct {
@@ -167,6 +171,48 @@ func (s *Source) edits(ctx context.Context) (map[string][]proposals.Note, error)
 	s.threads, s.rev = threads, rev
 	s.mu.Unlock()
 	return threads, nil
+}
+
+const newBrief = `---
+title:
+goal:
+kind: implementation
+steps:
+- title:
+  instructions:
+  acceptance:
+  checks: ["cmd: true"]
+checkpoints: []
+---
+
+`
+
+func (s *Source) Brief(handle string) ([]byte, error) {
+	if _, _, err := mission.SplitHandle(handle); err != nil {
+		return nil, err
+	}
+	b, err := s.Definer.Brief(handle)
+	var problem *mission.DomainError
+	if errors.As(err, &problem) && problem.Code == "not_found" {
+		return []byte(newBrief), nil
+	}
+	return b, err
+}
+
+func (s *Source) Define(handle string, base, brief []byte) error {
+	now, err := s.Brief(handle)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(now, base) {
+		return mission.Problem("brief_changed", "%s changed while you edited it", handle)
+	}
+	m, err := s.Definer.Read(handle, brief)
+	if err != nil {
+		return err
+	}
+	_, err = s.Definer.Define(handle, m, "")
+	return err
 }
 
 func (s *Source) SetModel(handle, step, harness, model string) error {
@@ -273,6 +319,11 @@ func CardOf(r mission.Record) Card {
 		Handle: r.Handle, Repo: r.Mission.Repo, Title: r.Mission.Title, Goal: r.Mission.Goal,
 		Status: string(r.State.Status), Lane: laneOf(r), Revision: r.State.Revision, Created: parse(r.Mission.Created),
 	}
+	for _, event := range []string{"start", "stop", "resume", "reopen", "cancel"} {
+		if mission.Allows(r, event, "") {
+			c.Allows = append(c.Allows, mission.Action(event))
+		}
+	}
 	if t := r.State.Ticket; t != nil {
 		c.Tracker, c.TicketURL, c.Ticket = t.Tracker, t.URL, ticketName(*t)
 		if t.Conflict != nil && !r.State.Status.Finished() {
@@ -362,7 +413,7 @@ func stepOf(r mission.Record, st mission.Step) Step {
 		}
 	}
 	s.Checks = checksOf(st, last)
-	s.Frozen = frozenBy(r, st.ID)
+	s.Frozen, s.Retry = frozenBy(r, st.ID), mission.Allows(r, "retry", st.ID)
 	return s
 }
 

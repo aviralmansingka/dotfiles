@@ -10,6 +10,7 @@ import (
 	lg "charm.land/lipgloss/v2"
 
 	"mission.local/prototype/internal/app/trackersync"
+	"mission.local/prototype/internal/domain/mission"
 )
 
 var laneNames = map[MissionLane]string{LaneCall: "YOUR CALL", LaneRunning: "RUNNING", LaneReady: "READY", LaneDone: "DONE"}
@@ -162,7 +163,9 @@ func (m *Model) cardLines(c MissionCard, in int) []string {
 			}
 		}
 	case LaneReady:
-		if ok {
+		if mission.MissionStatus(c.Status) == mission.StatusStopped {
+			l = append(l, m.pal.fg(m.pal.stateBlocked).Render("■ stopped"))
+		} else if ok {
 			l = append(l, m.pal.fg(m.pal.stateReady).Render("○ ")+muted.Render(cur.ID+" ")+m.pal.fg(m.pal.text).Render(cur.Harness+" · "+cmp.Or(cur.Model, "default")))
 		}
 	case LaneDone:
@@ -302,7 +305,12 @@ func (m *Model) missionBoard(w, h int) []string {
 		}
 		out = append(out, fit(row, w))
 	}
-	out = append(out, fit(" "+m.keyHints("h/j/k/l", "move", "↵", "open", "a", "all repos"), w))
+	sel, _, _ := m.selectedCard()
+	foot := m.keyHints(append([]string{"h/j/k/l", "move", "↵", "open", "a", "all repos", "n", "new"}, m.lifecycleHints(sel)...)...)
+	if m.msn.note != nil {
+		foot = m.filter.View()
+	}
+	out = append(out, fit(" "+foot, w))
 	return pad(out, w, h)
 }
 
@@ -315,7 +323,12 @@ func (m *Model) keyHints(pairs ...string) string {
 }
 
 func (m *Model) lanePill(c MissionCard) string {
-	return m.pill(m.missionLaneColor(c.Lane), m.pal.pillText, true, laneNames[c.Lane])
+	name := laneNames[c.Lane]
+	switch mission.MissionStatus(c.Status) {
+	case mission.StatusStopped, mission.StatusFailed, mission.StatusCanceled:
+		name = strings.ToUpper(c.Status)
+	}
+	return m.pill(m.missionLaneColor(c.Lane), m.pal.pillText, true, name)
 }
 
 func (m *Model) missionPage(c MissionCard, w, h int) []string {
@@ -360,7 +373,11 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 		}
 	}
 	lines := append(head, body...)
-	foot := m.keyHints("j/k", "step", "m", "model", "E", "edits", "esc", "board")
+	keys, life := []string{"j/k", "step", "m", "model", "E", "edits", "esc", "board"}, m.lifecycleHints(c)
+	if m.phone() {
+		keys, life = life, keys
+	}
+	foot := m.keyHints(append(keys, life...)...)
 	if m.msn.edits {
 		foot = m.editHints(c)
 	}
@@ -368,7 +385,7 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 		foot = m.keyHints("tab", "trooper/judge", "h/l", "harness", "j/k", "model", "↵", "save", "esc", "cancel")
 	}
 	if n := m.notice(); n != "" && m.msn.pick == nil {
-		foot = n
+		foot = n + "  " + foot
 	}
 	if m.msn.note != nil {
 		foot = m.filter.View()

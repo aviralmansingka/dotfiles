@@ -16,9 +16,10 @@ type missionNote struct {
 	run   func(text string) tea.Cmd
 }
 
-type editDecidedMsg struct {
-	done string
-	err  error
+type missionDoneMsg struct {
+	done  string
+	draft string
+	err   error
 }
 
 func editsOf(c MissionCard) []proposals.Note {
@@ -69,7 +70,7 @@ func (m *Model) editsKey(c MissionCard, k string) (tea.Cmd, bool) {
 	case "E":
 		ctx, src, handle, actor := m.ctx, m.msn.src, c.Handle, m.actor
 		return m.askMission("ask cody · ", "what to change in this mission", false, func(text string) tea.Cmd {
-			return m.decideEdit("asked Cody", func() error { return src.AskEdit(ctx, handle, text, actor) })
+			return m.runMission("asked Cody", func() error { return src.AskEdit(ctx, handle, text, actor) })
 		}), true
 	case "A", "R":
 		return m.answerEdit(c, sel, k == "A"), true
@@ -104,16 +105,16 @@ func (m *Model) answerEdit(c MissionCard, n proposals.Note, accept bool) tea.Cmd
 	}
 	ctx, src, handle, actor := m.ctx, m.msn.src, c.Handle, m.actor
 	if accept {
-		return m.decideEdit(name+" accepted", func() error { return src.AcceptEdit(ctx, handle, n.ID, actor) })
+		return m.runMission(name+" accepted", func() error { return src.AcceptEdit(ctx, handle, n.ID, actor) })
 	}
 	return m.askMission("send back "+name+" · ", "what Cody should change", false, func(text string) tea.Cmd {
-		return m.decideEdit(name+" sent back to Cody", func() error { return src.SendBackEdit(ctx, handle, n.ID, text, actor) })
+		return m.runMission(name+" sent back to Cody", func() error { return src.SendBackEdit(ctx, handle, n.ID, text, actor) })
 	})
 }
 
-func (m *Model) decideEdit(done string, do func() error) tea.Cmd {
+func (m *Model) runMission(done string, do func() error) tea.Cmd {
 	m.msn.busy, m.flash = true, "…"
-	return func() tea.Msg { return editDecidedMsg{done: done, err: do()} }
+	return func() tea.Msg { return missionDoneMsg{done: done, err: do()} }
 }
 
 func (m *Model) askMission(prompt, placeholder string, blank bool, run func(string) tea.Cmd) tea.Cmd {

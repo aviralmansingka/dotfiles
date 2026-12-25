@@ -2,6 +2,7 @@ package holotable
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"time"
@@ -94,6 +95,14 @@ func (d *DemoMissions) decide(handle string, id int64, state proposals.State, te
 	})
 }
 
+func (d *DemoMissions) Brief(context.Context, string) ([]byte, error) {
+	return nil, errDemoMission
+}
+
+func (d *DemoMissions) Define(context.Context, string, []byte, []byte) error { return errDemoMission }
+
+var errDemoMission = errors.New("demo missions take no mission commands")
+
 func nextNote(c *MissionCard) int64 { return int64(len(c.Edits) + 1) }
 
 func (d *DemoMissions) thread(handle string, change func(*MissionCard) error) error {
@@ -178,7 +187,7 @@ func demoMissionCards(now time.Time) []MissionCard {
 		s.Needs = append([]string{}, needs...)
 		return s
 	}
-	return []MissionCard{
+	return movable([]MissionCard{
 		{
 			Handle: "dotfiles/tracker-sync", Repo: demoRepo, Title: "Tracker edits flow back to the bus", Lane: LaneRunning, Status: "running",
 			Goal:   "A person edits a mission's issue or sub-issues in GitHub, and the bus picks up the new spec within a minute. An edit the domain refuses is reverted on the issue with a comment saying why.",
@@ -250,5 +259,20 @@ func demoMissionCards(now time.Time) []MissionCard {
 					Attempts: []MissionAttempt{{ID: "run-2", Model: "claude-opus-5-5", Status: "running", Active: true, Started: at(30 * time.Minute)}}},
 			},
 		},
+	})
+}
+
+func movable(cards []MissionCard) []MissionCard {
+	for i, c := range cards {
+		switch c.Status {
+		case "ready":
+			cards[i].Allows = []mission.Action{"start", "cancel"}
+		case "running", "waiting":
+			cards[i].Allows = []mission.Action{"stop", "cancel"}
+		}
+		for j, s := range c.Steps {
+			c.Steps[j].Retry = s.Live
+		}
 	}
+	return cards
 }
