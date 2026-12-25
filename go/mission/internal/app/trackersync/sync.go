@@ -227,6 +227,7 @@ func (s *Sync) push(ctx context.Context, handle string) error {
 	if err != nil {
 		return err
 	}
+	ticket.Project = now.Project
 	view := View(r, s.brief(ctx))
 	view.Items = slices.DeleteFunc(view.Items, func(v missions.ItemView) bool { return !v.Closed && closedByHand(now, v.Key) })
 	if ticket.Conflict != nil {
@@ -378,7 +379,7 @@ func (s *Sync) adopt(ctx context.Context, specs missions.Specs, repo mission.Rep
 		return err
 	}
 	top, _ := snap.Item("")
-	ticket.URL = top.URL
+	ticket.URL, ticket.Project = top.URL, snap.Project
 	from := snap.Spec.Mission
 	if named := handleRE.FindStringSubmatch(from.Goal + "\n" + from.Body); from.Slug == "" && named != nil {
 		if from.Repo, from.Slug, err = mission.SplitHandle(named[1]); err != nil {
@@ -585,6 +586,7 @@ func (s *Sync) reconcile(ctx context.Context, specs missions.Specs, handle strin
 			s.report(s.Commands.Decide(handle, c.Item, mission.RulingRevise, note, actor))
 		}
 	}
+	ticket.Project = snap.Project
 	if err := s.Outbox.AckOutbox(ctx, handle, "", &ticket); err != nil {
 		return err
 	}
@@ -664,7 +666,8 @@ func sameStep(a, b mission.Step) bool {
 	return a.ID == b.ID && strings.TrimSpace(a.Title) == strings.TrimSpace(b.Title) &&
 		strings.TrimSpace(a.Instructions) == strings.TrimSpace(b.Instructions) &&
 		strings.TrimSpace(a.Acceptance) == strings.TrimSpace(b.Acceptance) &&
-		slices.Equal(mission.StepChecks(a), mission.StepChecks(b)) && maps.Equal(a.Labels, b.Labels)
+		slices.Equal(mission.StepChecks(a), mission.StepChecks(b)) &&
+		(a.Needs == nil) == (b.Needs == nil) && slices.Equal(a.Needs, b.Needs) && maps.Equal(a.Labels, b.Labels)
 }
 
 func keepUnchanged(next *mission.Mission, ours mission.Mission) {

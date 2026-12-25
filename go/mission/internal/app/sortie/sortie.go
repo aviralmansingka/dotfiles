@@ -106,7 +106,8 @@ func (s *Sorties) NextSortie(h string) error {
 
 func (s *Sorties) Stop(h, note, actor string) (ledger.RecordView, error) {
 	r, e := s.move(h, actor, mission.Move{Event: "stop", Note: note}, func(r *mission.Record) error {
-		return r.State.StopRun(cmp.Or(ledger.TrimNote(note), "the general stopped the mission"))
+		r.State.StopRuns(cmp.Or(ledger.TrimNote(note), "the general stopped the mission"))
+		return nil
 	})
 	return ledger.View(r), e
 }

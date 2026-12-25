@@ -29,21 +29,29 @@ func (s *Worktree) CutStep(r *mission.Record, a mission.Attempt, step string) (s
 	}
 	want := stepBranch(*r, step)
 	if r.State.Steps[step].Base == "" {
-		if actual != b.Branch {
+		if actual != b.Branch && !s.justCut(a.Cwd, actual, want, b.Branch) {
 			return "", mission.Problem("worktree_mismatch", "expected mission branch %s before cutting %s; found %s", b.Branch, want, actual)
 		}
 		base, e := s.Refs.Ref(a.Cwd, b.Branch)
 		if e != nil {
 			return "", e
 		}
-		if e = s.Branches.Cut(a.Cwd, want, base); e != nil {
-			return "", e
+		if actual != want {
+			if e = s.Branches.Cut(a.Cwd, want, base); e != nil {
+				return "", e
+			}
 		}
 		r.State.CutStepBranch(step, base)
 	} else if actual != want {
 		return "", mission.Problem("worktree_mismatch", "expected step branch %s; found %s", want, actual)
 	}
 	return want, nil
+}
+
+func (s *Worktree) justCut(cwd, actual, want, from string) bool {
+	cut, e := s.Refs.Ref(cwd, want)
+	base, be := s.Refs.Ref(cwd, from)
+	return actual == want && e == nil && be == nil && cut == base
 }
 
 func (s *Worktree) Tip(r mission.Record, a mission.Attempt) (string, error) {

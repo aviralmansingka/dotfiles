@@ -57,7 +57,7 @@ func (s *Homes) project(r mission.Record) (name, id string, err error) {
 			return "", "", err
 		}
 	}
-	name = mission.ProjectName(projects, r.Mission.Repo, r.Mission.Labels)
+	name = mission.ProjectName(projects, r.Mission.Repo, r.Facets())
 	id, err = s.labelled(name)
 	return name, id, err
 }

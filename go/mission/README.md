@@ -53,7 +53,7 @@ A destination change fails with the names of missions with tickets or pending wr
 `mission steps` shows the GitHub or Linear issue URL (`ticket_url` in JSON).
 A tracked mission is one issue with a sub-issue per step (`S01 · title`) and per
 checkpoint (`C01 · question`, placed after its step). The issue owns the spec:
-the goal and brief, each step's instructions, `## Acceptance` and `## Checks`,
+the goal and brief, each step's instructions, `## Needs`, `## Acceptance` and `## Checks`,
 and facet labels such as `harness:codex`. The bus owns the run: claims,
 attempts, statuses and decisions. Neither side writes the other's fields.
 
@@ -112,7 +112,7 @@ convention; they do not authenticate a human. See the skill for the full rank ta
 A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 
 - `mission steps [REPO[/SLUG]] [--state S]` lists every step with its state,
-  claim, holder, harness, last checks, and `next_command`. With `--record` it
+  needs, claim, holder, harness, last checks, and `next_command`. With `--record` it
   returns the full ledger record (one mission, or every mission) instead.
 - `mission list [--json]` lists unfinished missions, then those finished in the last day.
 - `mission define REPO/SLUG --file brief.md` makes the mission or edits unmerged
@@ -790,6 +790,10 @@ Missions, decisions and agents:
   today, 7 days and all. Turns appear within a minute (see Usage and cost).
 - **Projects** group mission channels in the sidebar; the Projects row lists each one's scope
   and channels. `A` on a channel row archives or restores it, and `.` shows archived channels.
+  There `+` makes a project from a repo and, if you want, a label. `I` imports projects from
+  Linear: tickets in one sit under it here, and nothing is written to Linear. `space` marks a
+  channel or a whole project, `X` marks every finished mission, and `A` archives or restores
+  the marks together.
 - `O` opens the agent behind the selected message in Rex: it focuses or maximizes a live pane,
   or revives a finished session, an ended captain's included. A Clones lane for a dispatch turn opens its thread instead.
   Outside Rex it copies the `mission open --actor` command.

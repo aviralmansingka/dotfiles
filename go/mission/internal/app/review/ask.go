@@ -89,7 +89,11 @@ func (s *Asks) Ask(h string, in AskInput) (AskReceipt, error) {
 	if in.Attempt != "" && envRun != "" && in.Attempt != envRun {
 		return zero, mission.Problem("run_mismatch", "ask does not match MISSION_RUN")
 	}
-	run := cmp.Or(in.Attempt, cmp.Or(envRun, r.State.Active))
+	run := cmp.Or(in.Attempt, envRun)
+	if a := r.State.Claim(cmp.Or(in.Step, os.Getenv("MISSION_STEP"))); run == "" && a != nil {
+		run = a.ID
+	}
+	run = cmp.Or(run, r.State.Active)
 	a, err := r.State.HeldRun(run)
 	if err != nil {
 		return zero, err

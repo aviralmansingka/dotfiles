@@ -54,7 +54,7 @@ func (s *Verifier) Complete(h, stepID string, req CompleteReq) (Completion, erro
 		if e := r.RequireOpen(); e != nil {
 			return e
 		}
-		if stepID == "" && r.State.Active == "" && req.Run == "" {
+		if stepID == "" && len(r.State.Held()) == 0 && req.Run == "" {
 			return mission.Problem("usage", "name the step to complete: mission complete %s STEP --brief FILE", r.Handle)
 		}
 		if stepID != "" {
@@ -67,7 +67,7 @@ func (s *Verifier) Complete(h, stepID string, req CompleteReq) (Completion, erro
 			}
 		}
 		var a *mission.Attempt
-		if req.Run != "" || r.State.Active != "" {
+		if req.Run != "" || stepID == "" || r.State.Claim(stepID) != nil {
 			held, e := r.ClaimedRun(stepID, req.Run)
 			if e != nil {
 				return e

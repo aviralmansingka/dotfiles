@@ -35,7 +35,7 @@ type Projects
 key Enter
 wait /missions labelled project:missions in dotfiles/
 expect /◆ dotfiles.*every mission in dotfiles/
-expect /◌ sandbox.*no project · mission project add NAME --repo sandbox/
+expect /◌ sandbox.*no project · \+ makes one/
 capture organize-projects-view
 
 run printf '%s\n' '---' 'title: Tracker sync' 'kind: research' 'goal: Sync both ways' 'labels: {project: missions}' 'steps:' '    - {id: S01, title: Poll}' '---' 'Brief.' >"$MISSION_STATE/../sync.md"

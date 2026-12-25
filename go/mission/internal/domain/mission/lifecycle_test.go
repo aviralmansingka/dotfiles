@@ -112,7 +112,15 @@ func TestMissionStates(t *testing.T) {
 	reviewing := func(m mission.Mission) mission.Record {
 		return apply(t, started(m), mv("claim", "S01"), mv("complete", "S01"))
 	}
+	apart := branching(map[string]mission.Needs{"S02": {}}, 2, "S01", "S02")
 	setups := map[string]func() (mission.Record, mission.Move){
+		"waiting claim running": func() (mission.Record, mission.Move) { return reviewing(apart), mv("claim", "S02") },
+		"running fail waiting": func() (mission.Record, mission.Move) {
+			return apply(t, reviewing(apart), mv("claim", "S02")), mv("fail", "S02")
+		},
+		"waiting accept waiting": func() (mission.Record, mission.Move) {
+			return apply(t, reviewing(apart), mv("claim", "S02"), mv("complete", "S02")), mv("accept")
+		},
 		"ready start running":   func() (mission.Record, mission.Move) { return fresh(one), mv("start") },
 		"running claim running": func() (mission.Record, mission.Move) { return started(one), mv("claim", "S01") },
 		"running complete waiting": func() (mission.Record, mission.Move) {
@@ -272,6 +280,9 @@ func TestStateInvariants(t *testing.T) {
 			}
 		}
 		m := shape(steps, map[string]string{"attempts": fmt.Sprint(1 + rng.Intn(3)), "sorties": fmt.Sprint(1 + rng.Intn(3))}, after...)
+		if last := &m.Steps[steps-1]; rng.Intn(2) == 0 {
+			last.Needs = mission.Needs{}
+		}
 		if rng.Intn(2) == 0 {
 			m.Steps[0].Labels = map[string]string{"attempts": fmt.Sprint(1 + rng.Intn(4))}
 		}

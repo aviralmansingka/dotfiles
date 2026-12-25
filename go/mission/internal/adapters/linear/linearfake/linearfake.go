@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -42,6 +43,8 @@ type Issue struct {
 	UpdatedAt                          time.Time
 }
 
+type Project struct{ ID, Name, Status, Type string }
+
 type Comment struct {
 	ID, Issue, Body, User string
 	Bot                   bool
@@ -56,6 +59,7 @@ type Server struct {
 	now      time.Time
 	states   []State
 	labels   []Label
+	projects []Project
 	issues   map[string]*Issue
 	comments []*Comment
 	number   int
@@ -267,6 +271,20 @@ func (s *Server) Open(title, body string) mission.Ticket {
 	return mission.Ticket{Tracker: "linear", ID: it.ID, URL: "https://linear.app/lab/issue/" + it.Identifier, Adopted: true}
 }
 
+func (s *Server) AddProject(name, status, kind string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := Project{ID: newID(), Name: name, Status: status, Type: kind}
+	s.projects = append(s.projects, p)
+	return p.ID
+}
+
+func (s *Server) MoveToProject(t mission.Ticket, project string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.issues[t.ID].Project, s.issues[t.ID].UpdatedAt = project, s.tick()
+}
+
 func (s *Server) Notes(t mission.Ticket, key string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -324,6 +342,9 @@ func (s *Server) issueJSON(it *Issue, withChildren bool) object {
 		"description": it.Description, "updatedAt": it.UpdatedAt.Format(time.RFC3339), "subIssueSortOrder": it.Sort,
 		"state": object{"id": st.ID, "name": st.Name, "type": st.Type}, "assignee": assignee, "parent": parent,
 		"labels": object{"nodes": labels}}
+	if it.Project != "" {
+		out["project"] = object{"id": it.Project}
+	}
 	if withChildren {
 		kids := []object{}
 		for _, c := range s.children(it.ID) {
@@ -408,6 +429,22 @@ func (s *Server) serve(op string, req request) (object, error) {
 		}
 		team := object{"id": TeamID, "states": object{"nodes": states}, "labels": object{"nodes": labels, "pageInfo": object{"hasNextPage": false}}}
 		return object{"teams": object{"nodes": []object{team}}}, nil
+	case "MissionProjects":
+		var filter struct {
+			Key, ID struct{ Eq string }
+		}
+		json.Unmarshal(v.Filter, &filter)
+		if filter.Key.Eq != TeamKey && filter.ID.Eq != TeamID {
+			return object{"teams": object{"nodes": []object{}}}, nil
+		}
+		at, _ := strconv.Atoi(v.After)
+		end := min(at+2, len(s.projects))
+		nodes := []object{}
+		for _, p := range s.projects[at:end] {
+			nodes = append(nodes, object{"id": p.ID, "name": p.Name, "status": object{"name": p.Status, "type": p.Type}})
+		}
+		page := object{"hasNextPage": end < len(s.projects), "endCursor": strconv.Itoa(end)}
+		return object{"teams": object{"nodes": []object{{"key": TeamKey, "projects": object{"nodes": nodes, "pageInfo": page}}}}}, nil
 	case "MissionIssue":
 		nodes := []object{}
 		if it, ok := s.issues[v.ID]; ok && v.Team == TeamID {

@@ -1,6 +1,7 @@
 package mission
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"regexp"
@@ -69,16 +70,19 @@ type Row struct {
 
 var Transitions = []Row{
 	{StatusReady, "start", StatusRunning, "the general starts sortie 1"},
-	{StatusRunning, "claim", StatusRunning, "the next step has attempts left this sortie"},
+	{StatusRunning, "claim", StatusRunning, "a ready step has attempts left this sortie"},
+	{StatusWaiting, "claim", StatusRunning, "a ready step does not need the pending checkpoint"},
 	{StatusRunning, "complete", StatusWaiting, "a checkpoint after the step is now pending"},
 	{StatusRunning, "complete", StatusRunning, "the step merged and steps remain"},
 	{StatusRunning, "complete", StatusSucceeded, "the last step merged with no checkpoint after it"},
 	{StatusRunning, "fail", StatusRunning, "the step has attempts left"},
 	{StatusRunning, "fail", StatusRetrying, "the step failed its last attempt and sorties remain"},
 	{StatusRunning, "fail", StatusFailed, "the step failed its last attempt and no sorties remain"},
+	{StatusRunning, "fail", StatusWaiting, "attempts remain and a checkpoint is still pending"},
 	{StatusRunning, "question", StatusWaiting, "the crew asks the general"},
 	{StatusWaiting, "answer", StatusRunning, "the general answers the question"},
 	{StatusWaiting, "accept", StatusRunning, "the general accepts the checkpoint and steps remain"},
+	{StatusWaiting, "accept", StatusWaiting, "another checkpoint is still pending"},
 	{StatusWaiting, "accept", StatusSucceeded, "the general accepts the checkpoint after the last step"},
 	{StatusWaiting, "retry", StatusRunning, "the pending checkpoint's step has attempts left"},
 	{StatusRunning, "retry", StatusRunning, "the unmerged step has attempts left"},
@@ -260,13 +264,13 @@ func move(m Mission, s *State, mv Move) (MissionStatus, error) {
 		openSortie(m, s, SortieStart, MissionBranch(m.Slug), mv)
 		return StatusRunning, nil
 	case "claim":
-		id, e := nextUnmerged(m, *s)
-		if e != nil {
-			return "", e
+		id := mv.Step
+		if s.Question != "" {
+			return "", Problem("invalid_move", "claim %s: a question is waiting for an answer", id)
 		}
 		ss := s.Steps[id]
-		if mv.Step != id || ss.Status != StepPending {
-			return "", Problem("invalid_move", "claim %s: the next step is %s, which is %s", mv.Step, id, ss.Status)
+		if !Ready(m, *s, id) {
+			return "", Problem("invalid_move", "claim %s: it is not ready", id)
 		}
 		if ss.Attempts >= m.AttemptBudget(id) {
 			return "", Problem("invalid_move", "%s has used its %d attempts this sortie", id, ss.Attempts)
@@ -286,8 +290,6 @@ func move(m Mission, s *State, mv Move) (MissionStatus, error) {
 		s.Steps[mv.Step] = ss
 		if cp := checkpointAfter(m, mv.Step); cp != "" {
 			s.Checkpoints[cp] = CheckState{Status: CheckpointPending}
-			s.Pending = cp
-			return StatusWaiting, nil
 		}
 		return settle(m, s, mv), nil
 	case "question":
@@ -311,22 +313,27 @@ func move(m Mission, s *State, mv Move) (MissionStatus, error) {
 		s.Checkpoints[s.Pending], s.Pending = cs, ""
 		return settle(m, s, mv), nil
 	case "retry":
-		id, e := nextUnmerged(m, *s)
-		if e != nil {
-			return "", e
+		id := cmp.Or(mv.Step, stepBefore(m, s.Pending))
+		if id == "" {
+			next, e := nextUnmerged(m, *s)
+			if e != nil {
+				return "", e
+			}
+			id = next
 		}
-		if mv.Step != "" && mv.Step != id || s.Pending != "" && stepBefore(m, s.Pending) != id {
-			return "", Problem("step_blocked", "retry %s: the first unmerged step is %s", mv.Step, id)
+		ss, ok := s.Steps[id]
+		if unmet := m.Unmet(*s, id); !ok || Merged(m, *s, id) || len(unmet) > 0 {
+			return "", Problem("step_blocked", "retry %s: it is merged or waits on %s", id, cmp.Or(strings.Join(unmet, ", "), "nothing"))
 		}
-		ss := s.Steps[id]
 		if ss.Attempts >= m.AttemptBudget(id) {
 			return "", Problem("attempts_spent", "%s has no attempts left this sortie", id)
 		}
 		ss.Status, ss.Evidence = StepPending, ""
 		s.Steps[id] = ss
-		if s.Pending != "" {
-			s.Checkpoints[s.Pending], s.Pending = CheckState{Status: CheckpointNotReached}, ""
+		if cp := checkpointAfter(m, id); cp != "" {
+			s.Checkpoints[cp] = CheckState{Status: CheckpointNotReached}
 		}
+		s.nextPending()
 		return StatusRunning, nil
 	case "stop":
 		s.Stopped = s.Status
@@ -367,6 +374,9 @@ func failStep(m Mission, s *State, mv Move, ss StepState) MissionStatus {
 	if ss.Attempts < m.AttemptBudget(mv.Step) {
 		ss.Status = StepPending
 		s.Steps[mv.Step] = ss
+		if s.Pending != "" && s.Active == "" {
+			return StatusWaiting
+		}
 		return StatusRunning
 	}
 	ss.Status = StepFailed
@@ -379,6 +389,9 @@ func failStep(m Mission, s *State, mv Move, ss StepState) MissionStatus {
 }
 
 func settle(m Mission, s *State, mv Move) MissionStatus {
+	if s.nextPending(); s.Pending != "" {
+		return StatusWaiting
+	}
 	if _, e := nextUnmerged(m, *s); e == nil {
 		return StatusRunning
 	}

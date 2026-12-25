@@ -235,6 +235,9 @@ func TestLedgerCrewFindsTheLatestAttemptAndItsWorktree(t *testing.T) {
 		{Agent: "trooper-harness-smoke-1", Harness: "", Model: "m", Cwd: worktree, SessionID: "/s/new.jsonl", Machine: "lab", Started: "2026-12-21T10:00:00Z"},
 		{Agent: "trooper-harness-smoke-2", Cwd: filepath.Join(worktree, "gone"), Machine: "lab", Started: "2026-12-21T11:00:00Z"},
 	}
+	smoke.State.Attempts = append(smoke.State.Attempts,
+		mission.Attempt{Agent: "trooper-harness-smoke-3", Harness: "claude", Cwd: worktree, Definition: &mission.Step{Labels: mission.Labels{"model": "sonnet"}}},
+		mission.Attempt{Agent: "trooper-harness-smoke-4", Harness: "claude", Model: "opus", Cwd: worktree, Definition: &mission.Step{Labels: mission.Labels{"model": "sonnet"}}})
 	smoke.State.Sorties = []mission.Sortie{{Number: 1, Session: "/s/captain.jsonl", Machine: "lab"}}
 	smoke.Mission.Labels = map[string]string{"captain_model": "opus-ish"}
 	closed := mission.Record{Handle: "sandbox/closed", Mission: mission.Mission{Repo: "sandbox", Slug: "closed"}}
@@ -253,6 +256,11 @@ func TestLedgerCrewFindsTheLatestAttemptAndItsWorktree(t *testing.T) {
 	w, _, _ = crew.Latest("avirus/trooper-harness-smoke-2")
 	if !strings.Contains(w.Unavailable, "no longer exists (mission sandbox/harness-smoke is running)") {
 		t.Fatalf("trooper 2 = %+v", w)
+	}
+	for actor, want := range map[string]string{"avirus/trooper-harness-smoke-3": "sonnet", "avirus/trooper-harness-smoke-4": "opus"} {
+		if w, _, _ := crew.Latest(actor); w.Model != want {
+			t.Fatalf("%s wakes on %q, want %q", actor, w.Model, want)
+		}
 	}
 	w, found, _ = crew.Latest("avirus/captain-harness-smoke")
 	if want := (Wake{Harness: "pi", Model: "opus-ish", Cwd: checkout, Session: "/s/captain.jsonl", Machine: "lab"}); !found || w != want {
