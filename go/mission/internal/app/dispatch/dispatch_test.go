@@ -530,7 +530,7 @@ func TestDispatchLeavesUnclaimedActorsQueuedForAnotherDispatcher(t *testing.T) {
 	if got := f.replies(tag.ID); len(got) != 0 {
 		t.Fatalf("the devbox dispatcher answered the commander: %+v", got)
 	}
-	if n, _ := f.store.DispatchOpen(context.Background(), nil); n != 1 {
+	if n, _ := bus.CountDispatch(context.Background(), f.store, nil); n != 1 {
 		t.Fatalf("open = %d, want the commander's job still waiting", n)
 	}
 	if len(f.replies(other.ID)) != 1 {
@@ -553,7 +553,7 @@ func TestDispatchClaimListIgnoresOtherActors(t *testing.T) {
 	if jobs := f.once(); len(jobs) != 0 {
 		t.Fatalf("jobs = %+v", jobs)
 	}
-	if n, _ := f.store.DispatchOpen(context.Background(), nil); n != 1 {
+	if n, _ := bus.CountDispatch(context.Background(), f.store, nil); n != 1 {
 		t.Fatalf("open = %d", n)
 	}
 }

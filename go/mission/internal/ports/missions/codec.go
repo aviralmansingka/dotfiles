@@ -1,6 +1,7 @@
 package missions
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 
@@ -101,10 +102,33 @@ func MergeRepo(old, next mission.Repo) (mission.Repo, error) {
 	if next.Remote != "" {
 		out.Remote = next.Remote
 	}
+	if next.Machine != "" {
+		out.Machine = next.Machine
+	}
+	if out.Machine == mission.AnyMachine {
+		out.Machine = ""
+	}
 	out.Bindings = maps.Clone(old.Bindings)
 	if out.Bindings == nil {
 		out.Bindings = map[string]string{}
 	}
 	maps.Copy(out.Bindings, next.Bindings)
 	return out, nil
+}
+
+type repoSettings struct {
+	mission.TrackerSettings
+	Machine string `json:"machine,omitempty"`
+}
+
+func EncodeRepoSettings(r mission.Repo) (string, error) {
+	b, err := json.Marshal(repoSettings{TrackerSettings: r.TrackerSettings, Machine: r.Machine})
+	return string(b), err
+}
+
+func DecodeRepoSettings(text string, r *mission.Repo) error {
+	var s repoSettings
+	err := json.Unmarshal([]byte(text), &s)
+	r.TrackerSettings, r.Machine = s.TrackerSettings, s.Machine
+	return err
 }

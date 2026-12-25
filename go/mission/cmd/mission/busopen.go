@@ -21,16 +21,10 @@ type missionBus interface {
 	bus.Blobs
 }
 
-// dispatchBus adds the job queue, which only a direct store keeps.
-type dispatchBus interface {
-	missionBus
-	bus.DispatchQueue
-}
-
 var (
-	_ dispatchBus = (*sqlitebus.Store)(nil)
-	_ dispatchBus = (*pgbus.Store)(nil)
-	_ missionBus  = (*httpbus.Client)(nil)
+	_ missionBus = (*sqlitebus.Store)(nil)
+	_ missionBus = (*pgbus.Store)(nil)
+	_ missionBus = (*httpbus.Client)(nil)
 )
 
 func busLocation() (string, error) {
@@ -101,16 +95,15 @@ func openPostgres(ctx context.Context, dsn string) (*pgbus.Store, error) {
 	return pgbus.Open(ctx, dsn, blobstore.Dir(blobstore.CacheDir()), bucket)
 }
 
-// openDirectBus is a store this process owns: dispatch and serve need one.
-func openDirectBus(ctx context.Context, verb string) (dispatchBus, error) {
+// openDirectBus is a store this process owns: serve needs one.
+func openDirectBus(ctx context.Context, verb string) (missionBus, error) {
 	s, err := openBus(ctx)
 	if err != nil {
 		return nil, err
 	}
-	d, ok := s.(dispatchBus)
-	if !ok {
+	if _, remote := s.(*httpbus.Client); remote {
 		s.Close()
 		return nil, mission.Problem("usage", "%s needs a direct bus: set MISSION_BUS to a file path or a postgres:// URL, not a remote https:// bus", verb)
 	}
-	return d, nil
+	return s, nil
 }

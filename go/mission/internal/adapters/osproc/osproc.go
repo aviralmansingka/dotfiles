@@ -2,7 +2,9 @@ package osproc
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -52,4 +54,18 @@ func UnitEnabled(unit string) bool {
 	defer cancel()
 	out, e := exec.CommandContext(ctx, "systemctl", "--user", "is-enabled", unit).Output()
 	return e == nil && strings.TrimSpace(string(out)) == "enabled"
+}
+
+func BootedAt() time.Time {
+	stat, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return time.Time{}
+	}
+	_, rest, _ := strings.Cut(string(stat), "\nbtime ")
+	line, _, _ := strings.Cut(rest, "\n")
+	seconds, err := strconv.ParseInt(line, 10, 64)
+	if err != nil {
+		return time.Time{}
+	}
+	return time.Unix(seconds, 0)
 }

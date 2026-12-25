@@ -21,6 +21,11 @@ func open(t *testing.T, dsn string) *Store {
 	return s
 }
 
+func TestTwoDispatchersNeverTakeOneJob(t *testing.T) {
+	s := open(t, ScratchURL(t))
+	bustest.RunDispatchRace(t, s, s, s)
+}
+
 func TestDispatchScope(t *testing.T) {
 	s := open(t, ScratchURL(t))
 	bustest.RunDispatchScope(t, s, s)

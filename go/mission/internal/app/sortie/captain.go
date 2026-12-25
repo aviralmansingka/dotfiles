@@ -208,7 +208,7 @@ func (s *Captains) SuperviseCaptain(h string, n int, headless, resume bool) (any
 		template = pi.Headless
 	}
 	if resume {
-		vars["message"] = fmt.Sprintf("The general resumed %s. Read your updated orders in %s before continuing as captain.", h, brief)
+		vars["message"] = fmt.Sprintf("%s was interrupted, by the general or by a restart of this machine, and has resumed. Read your updated orders in %s and check mission steps %s before continuing as captain: a step whose run was cut off needs mission retry or mission run.", h, brief, h)
 		template = pi.Resume
 		if headless {
 			template = pi.ResumeHeadless

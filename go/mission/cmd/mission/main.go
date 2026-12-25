@@ -59,6 +59,8 @@ Setup and demo:
   mission repo add REPO --checkout DIR --tracker linear --linear-team KEY_OR_UUID
       [--linear-state STATUS=NAME]...    Example: --linear-state 'waiting=In Review'
       [--read-only yes|no]               yes reads tickets and never writes to them
+  mission repo machine REPO MACHINE|any  Run its missions and answer its channels on one machine;
+      a mission's machine:MACHINE label overrides it
   mission project add NAME --repo REPO [--label KEY:VALUE] | project list | project rm NAME
   mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE --workspace ID --pane ID

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Paths: nix/services/default.nix nix/services/homelab.nix nix/services/mission.nix nix/services/fleet-provision.nix nix/lib/bao-exec.nix nix/packages/pi/default.nix nix/modules/core/pi.nix nix/modules/control-plane/default.nix flake.nix flake.lock scripts/test-bao-units.py
+# Paths: nix/services/default.nix nix/services/homelab.nix nix/services/mission.nix nix/services/fleet-provision.nix nix/lib/bao-exec.nix nix/lib/mission-dispatcher.nix nix/packages/pi/default.nix nix/modules/core/pi.nix nix/modules/control-plane/default.nix flake.nix flake.lock scripts/test-bao-units.py
 
 from __future__ import annotations
 
