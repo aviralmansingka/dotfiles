@@ -1,0 +1,74 @@
+size 160x45
+start holotable --demo
+wait /◆ Missions/
+key g m
+wait /missions +dotfiles.*⌕/
+wait /d show done/
+expect-not /The ledger lives|Quarterly access/
+key f
+wait /⌕ find mission by ticket or title/
+expect /◉ #912 Tracker edits flow back to the bus/
+expect /✓ #857 The ledger lives on the bus/
+expect /◉ MOH-412 mohzi Quarterly access review/
+capture mission-find-wide
+type 93
+wait /⌕ 93/
+expect /◉ #934 Worktree tabs/
+key Enter
+wait /dotfiles\/rex-tabs/
+key f
+type trkedit
+wait /⌕ trkedit/
+expect /◉ #912 Tracker edits/
+key Enter
+wait /dotfiles\/tracker-sync/
+key f
+type ledger
+wait /⌕ ledger/
+expect /✓ #857 The ledger/
+key Enter
+wait /dotfiles\/bus-cutover/
+key f
+type MOH-4
+wait /⌕ MOH-4/
+expect /◉ MOH-412 mohzi/
+key Enter
+wait /mohzi\/access-review/
+key Escape
+wait /d show done/
+
+size 50x30
+wait /≡ .*missions +dotfiles.*⌕/
+expect-not /The ledger lives|Quarterly access/
+click 48 2
+wait /⌕ find mission by ticket or title/
+expect /◉ #912 Tracker edits/
+expect /✓ #857 The ledger/
+expect /◉ MOH-412 mohzi Quarterly access/
+capture mission-find-phone
+type 93
+wait /⌕ 93/
+expect /◉ #934 Worktree tabs/
+click 9 28
+wait /dotfiles\/rex-tabs/
+click 48 2
+wait /⌕ find mission by ticket or title/
+type trkedit
+wait /⌕ trkedit/
+expect /◉ #912 Tracker edits/
+click 9 28
+wait /dotfiles\/tracker-sync/
+click 48 2
+wait /⌕ find mission by ticket or title/
+type ledger
+wait /⌕ ledger/
+expect /✓ #857 The ledger/
+click 9 28
+wait /dotfiles\/bus-cutover/
+click 48 2
+wait /⌕ find mission by ticket or title/
+type MOH-4
+wait /⌕ MOH-4/
+expect /◉ MOH-412 mohzi/
+click 9 28
+wait /mohzi\/access-review/

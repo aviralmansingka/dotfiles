@@ -195,6 +195,10 @@ func (m *Model) missionCard(c MissionCard, w int, selected bool) []string {
 	return strings.Split(m.box(w, len(body)+2, "", strings.Join(body, "\n"), selected), "\n")
 }
 
+func (m *Model) missionFindButton() string {
+	return m.pal.fg(m.pal.accent).Bold(true).Render("⌕")
+}
+
 func (m *Model) missionHeader(w int) []string {
 	es := m.pal.fg(m.frameColor(false))
 	row := func(s string) string { return es.Render("│") + fit(s, w-2) + es.Render("│") }
@@ -226,7 +230,7 @@ func (m *Model) missionHeader(w int) []string {
 	if lg.Width(tally) > w-3 {
 		tally = strings.Join(compact, " ")
 	}
-	lines := []string{m.edge(w, "╭", "╮", false), row(title)}
+	lines := []string{m.edge(w, "╭", "╮", false), row(right(title, m.missionFindButton()+" ", w-2))}
 	for _, l := range behind {
 		lines = append(lines, row(" "+l))
 	}
@@ -394,7 +398,7 @@ func (m *Model) missionHead(c MissionCard, in int) []string {
 		back = m.pal.fg(m.pal.title).Bold(true).Render("‹") + " "
 	}
 	head := []string{
-		right(back+m.lanePill(c)+"  "+m.titleStyle(true).Render(c.Title), m.ticketText(c), in),
+		right(back+m.lanePill(c)+"  "+m.titleStyle(true).Render(c.Title), m.ticketText(c)+"  "+m.missionFindButton(), in),
 		muted.Render(c.Handle) + muted.Render("  ·  ") + m.stepDots(c),
 	}
 	if c.Captain != "" {

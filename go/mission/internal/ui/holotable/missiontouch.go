@@ -35,7 +35,23 @@ func (m *Model) scrolledTo(auto, n, room int) int {
 	return max(0, min(auto, n-room))
 }
 
+func (m *Model) tapMissionJump(x, y int) tea.Cmd {
+	if len(m.jump.shown) == 0 || !m.watching() {
+		return nil
+	}
+	side, _, _ := m.columns()
+	first, n, inner := listBoxLayout(m.jumpRows(), m.width-side, m.height-1, m.jump.sel)
+	row := y - (m.height - 2 - n)
+	if x < side+2 || x >= side+2+inner || row < 0 || row >= n {
+		return nil
+	}
+	return m.pickJump(m.jump.shown[first+row])
+}
+
 func (m *Model) missionHit(x, y, w, h int) hit {
+	if y == 1 && x >= w-5 {
+		return hit{zone: zoneMissionFind, row: -1}
+	}
 	if y == 1 && m.drawer() {
 		if m.msn.open != "" {
 			return hit{zone: zoneMissionBack, row: -1}

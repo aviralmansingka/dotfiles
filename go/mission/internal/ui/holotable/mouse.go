@@ -75,6 +75,7 @@ const (
 	zoneSearch
 	zoneMission
 	zoneMissionBack
+	zoneMissionFind
 	zoneMissionRepos
 	zoneMissionDone
 )
@@ -245,7 +246,8 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 		m.help = false
 		return nil
 	}
-	if m.mode != ModeNormal && m.mode != ModeInsert || m.projForm != nil || m.projImport != nil {
+	finding := m.mode == ModeJump && m.jump.missions
+	if m.mode != ModeNormal && m.mode != ModeInsert && !finding || m.projForm != nil || m.projImport != nil {
 		return nil
 	}
 	switch msg.(type) {
@@ -382,10 +384,13 @@ func (m *Model) click(h hit) tea.Cmd {
 		return m.tapSend(h.row == 1)
 	case zoneMission:
 		return m.tapMission(h.row)
-	case zoneMissionRepos, zoneMissionDone:
+	case zoneMissionFind, zoneMissionRepos, zoneMissionDone:
 		m.focus = PaneMain
 		if m.msn.pick != nil || m.msn.note != nil {
 			return nil
+		}
+		if h.zone == zoneMissionFind {
+			return m.startMissionJump()
 		}
 		if h.zone == zoneMissionDone {
 			m.toggleDone()

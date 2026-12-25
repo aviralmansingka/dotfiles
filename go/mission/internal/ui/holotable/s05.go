@@ -258,10 +258,7 @@ func (m *Model) jumpKey(msg tea.KeyPressMsg) tea.Cmd {
 		if len(j.shown) == 0 {
 			return nil
 		}
-		t := j.shown[j.sel]
-		m.closeJump()
-		m.navFrom, m.navigating = m.here(), true
-		return m.pickJump(t)
+		return m.pickJump(j.shown[j.sel])
 	case "up", "ctrl+p", "ctrl+k", "shift+tab":
 		j.sel = max(0, j.sel-1)
 		return nil
@@ -284,6 +281,8 @@ func (m *Model) jumpKey(msg tea.KeyPressMsg) tea.Cmd {
 
 // pickJump goes where a jump target leads.
 func (m *Model) pickJump(t jumpTarget) tea.Cmd {
+	m.closeJump()
+	m.navFrom, m.navigating = m.here(), true
 	switch t.kind {
 	case jumpMission:
 		m.openCard(*t.card)

@@ -42,6 +42,48 @@ func TestPhoneTapOpensAMissionAndItsSteps(t *testing.T) {
 	}
 }
 
+func TestPhoneMissionFinderTaps(t *testing.T) {
+	src := NewDemoMissions(time.Now())
+	src.cards[0].Title = strings.Repeat("Tracker edits ", 8)
+	m := missionsModel(t, 48, 30, src)
+	tap := func(text string) { touch(t, m, tapSteps(cellOf(t, m, text))...) }
+	tap("⌕")
+	assertFrame(t, m, 48, 30)
+	seesAll(t, m, "⌕ find mission by ticket or title", "◉ #912 Tracker edits", "◆ #898", "◉ #934", "○ #921", "✓ #857", "◉ MOH-412 mohzi")
+	_, y := cellOf(t, m, "◉ #912")
+	if !strings.Contains(plain(m)[y], "…") {
+		t.Fatal("the finder did not cut the long title")
+	}
+	tap("every repo")
+	press(m, "91")
+	seesAll(t, m, "⌕ 91")
+	tap("◉ #912")
+	if m.msn.open != "dotfiles/tracker-sync" || m.msn.all || m.mode != ModeNormal {
+		t.Fatalf("tap after 91:\n%s", screenText(m))
+	}
+	tap("⌕")
+	tap("MOH-412 mohzi")
+	if m.msn.open != "mohzi/access-review" || m.msn.all {
+		t.Fatalf("tap from a mission:\n%s", screenText(m))
+	}
+	tap("‹")
+	tap("⌕")
+	press(m, "zzz")
+	tap("no missions match")
+	if m.mode != ModeJump || m.msn.open != "" {
+		t.Fatal("an empty result acted on the board")
+	}
+}
+
+func TestMissionFinderTapAfterScrolling(t *testing.T) {
+	m := missionsModel(t, 48, 30, manyMissions{NewDemoMissions(time.Now()), 20})
+	press(m, "f", "down", "down", "down", "down", "down", "down", "down")
+	touch(t, m, tapSteps(cellOf(t, m, "○ Mission 06"))...)
+	if m.msn.open != "dotfiles/m06" {
+		t.Fatalf("tap on a scrolled row opened %q", m.msn.open)
+	}
+}
+
 func TestPhoneSwipesOnTheMissionsPage(t *testing.T) {
 	m := missionsModel(t, 48, 40, manyMissions{NewDemoMissions(time.Now()), 4})
 	touch(t, m, tapSteps(cellOf(t, m, "Mission 01"))...)

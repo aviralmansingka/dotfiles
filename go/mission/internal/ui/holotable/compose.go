@@ -924,28 +924,26 @@ func (m *Model) popup(list []string, w int, thread bool) {
 	m.listBox(list, w, rows, c.sel)
 }
 
+func listBoxLayout(all []string, w, h, sel int) (first, n, inner int) {
+	n = min(len(all), maxCands, max(0, h-2))
+	first = max(0, min(sel-n+1, len(all)-n))
+	for _, row := range all[first : first+n] {
+		inner = max(inner, lg.Width(row))
+	}
+	return first, n, min(inner, w-4)
+}
+
 // listBox draws a pick list over the bottom of a pane's list: at most
 // maxCands rows scrolled to keep sel in sight, the selected one on the
 // selection bar. The completion list and the jump list share it.
 func (m *Model) listBox(list []string, w int, all []string, sel int) {
-	if len(list) < 3 || len(all) == 0 {
-		return
-	}
-	n := min(len(all), maxCands, len(list)-2)
-	first := max(0, min(sel-n+1, len(all)-n))
-	first = min(first, sel)
-	rows := all[first : first+n]
-	inner := 0
-	for _, row := range rows {
-		inner = max(inner, lg.Width(row))
-	}
-	inner = min(inner, w-4)
+	first, n, inner := listBoxLayout(all, w, len(list), sel)
 	if inner < 4 {
 		return
 	}
 	es := m.pal.fg(m.frameColor(true))
 	box := []string{es.Render("╭" + strings.Repeat("─", inner) + "╮")}
-	for i, row := range rows {
+	for i, row := range all[first : first+n] {
 		if first+i == sel {
 			row = m.selected(row, inner, true)
 		} else {
