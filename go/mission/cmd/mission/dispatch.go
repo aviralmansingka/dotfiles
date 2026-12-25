@@ -43,7 +43,9 @@ const dispatchHelp = `Cold wake (the same bus store):
       MISSION_LINEAR_CLIENT_SECRET, MISSION_LINEAR_STATE_KEY and the
       MISSION_LINEAR_REFRESH_TOKEN mission linear login printed, each turn gets
       a Linear access token (LINEAR_API_KEY); the rotating refresh token stays
-      sealed in the bus database.
+      sealed in the bus database. The config's linear: section lists the team
+      keys agents may use (teams: [KEY...]); a turn gets no token while the
+      Linear app can reach any other team.
       The bus may be a file, a database or the lab's server over https, and
       several dispatchers may share it. A repo's machine (mission repo machine)
       or a mission's machine:NAME label says which one answers in that mission's

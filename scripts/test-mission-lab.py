@@ -58,8 +58,8 @@ def nix() -> str | None:
     return found or (fallback if os.access(fallback, os.X_OK) else None)
 
 
-def evaluate(bus: str, repos: tuple[str, ...] = (), linear: bool = False, files: str = "local") -> dict:
-    args = json.dumps({"bus": bus, "files": files, "githubRepos": list(repos), "linear": linear})
+def evaluate(bus: str, repos: tuple[str, ...] = (), linear: tuple[str, ...] = (), files: str = "local") -> dict:
+    args = json.dumps({"bus": bus, "files": files, "githubRepos": list(repos), "linearTeams": list(linear)})
     expr = f"({STUB.replace('@MODULE@', str(ROOT / 'nix/services/mission.nix'))}) (builtins.fromJSON ''{args}'')"
     got = subprocess.run([NIX, "--extra-experimental-features", "nix-command", "eval", "--impure", "--json", "--expr", expr],
                          capture_output=True, text=True, timeout=60)
@@ -154,7 +154,10 @@ class LabUnits(unittest.TestCase):
         self.assertEqual(self.local["filesOption"]["default"], "local")
 
     def test_linear_turns_read_the_oauth_entry(self):
-        unit = evaluate("postgres", linear=True)["services"]["mission-dispatch-commander"]
+        got = evaluate("postgres", linear=("MTEST",))
+        unit = got["services"]["mission-dispatch-commander"]
+        self.assertTrue(got["dispatchText"].endswith("linear:\n  teams: [MTEST]\n"))
+        self.assertNotIn("linear", self.local["dispatchText"])
         self.assertIn(f"{BAO} shared/mission-linear -- {MISSION} dispatch", unit["Service"]["ExecStart"])
 
     def test_github_repos_wrap_the_dispatcher_in_the_app_entry_and_scope_its_turns(self):

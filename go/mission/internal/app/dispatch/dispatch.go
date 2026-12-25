@@ -45,6 +45,7 @@ type Config struct {
 	Claim       []string         `yaml:"claim"`
 	HomedOnly   bool             `yaml:"homed_only"`
 	GitHub      GitHubPolicy     `yaml:"github"`
+	Linear      LinearPolicy     `yaml:"linear"`
 	dir         string
 	personas    map[string]string
 }

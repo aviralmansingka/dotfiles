@@ -173,7 +173,7 @@ hour and covers only the repos its channel maps to; the App's private key stays 
 2. On the App's **General** page, note the **App ID**. Under **Private keys**, press **Generate a
    private key**; the browser downloads `<name>.<date>.private-key.pem`.
 3. **Install App**, pick your account, choose **Only select repositories** and select `dotfiles`,
-   the vault notes repo and the missions repo. After **Install**, the page's URL ends in the
+   `vault`. After **Install**, the page's URL ends in the
    installation ID: `github.com/settings/installations/<ID>`.
 4. Store the three values (Mac). It prompts silently for the App ID and the installation ID, reads
    the key from the file, and writes `shared/mission-github-app` through
@@ -207,7 +207,7 @@ lasts about a day. Linear can rotate the refresh token on each use, so after the
 current one lives in the bus database (table `credentials`), AES-GCM sealed under
 `MISSION_LINEAR_STATE_KEY`; the copy in OpenBao only seeds it. A new login replaces the chain.
 
-1. In Linear, **Settings → API → OAuth applications → New**. Name it (agents' comments show
+1. In Linear, open <https://linear.app/settings/api/applications/new>. Name it (agents' comments show
    this name), set **Callback URLs** to `http://localhost:8719/callback`, and create it. Keep the
    page open: it shows the **Client ID** and **Client secret**.
 2. On the Mac, signed in to Linear as a workspace admin:
@@ -222,7 +222,11 @@ current one lives in the bus database (table `credentials`), AES-GCM sealed unde
    with the client, the refresh token and a generated state key through
    `ssh homelab openbao-hosts put-env`. Expected: `authorized the app in <workspace> as <app>`
    and one `wrote secret/shared/mission-linear version N … field(s): …` line.
-3. Set `fleet.mission.linear = true;` in `nix/hosts/homelab.nix` and merge it. Then
+3. A new app reaches every public team. Open <https://linear.app/settings/applications>, pick the app, and
+   limit its team access to the teams agents may use.
+4. List the keys of those teams: `fleet.mission.linearTeams = [ "MTEST" ];` in `nix/hosts/homelab.nix`, and
+   merge it. While the app can reach any other team, turns get no Linear token and fail naming that
+   team. Then
    `ssh homelab 'cd ~/dotfiles && git pull --ff-only && just switch && openbao-hosts converge'`
    grants the entry and wraps the lab's dispatcher in it.
 

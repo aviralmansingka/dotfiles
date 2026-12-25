@@ -10,6 +10,7 @@ type Request struct {
 	Channel     string
 	Repos       []string
 	Permissions map[string]string
+	Teams       []string
 	Until       time.Time
 }
 

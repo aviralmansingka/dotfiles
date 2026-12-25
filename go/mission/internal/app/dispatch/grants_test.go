@@ -67,6 +67,7 @@ func TestDispatchHandsTheTurnTokensButNeverTheKeys(t *testing.T) {
 	gh := &fakeIssuer{env: map[string]string{"GH_TOKEN": "ghs_turn", "MISSION_GITHUB_REPOS": "ana/dotfiles,ana/vault"}, lifetime: time.Hour}
 	lin := &fakeIssuer{env: map[string]string{"LINEAR_API_KEY": "lin_oauth_turn"}, lifetime: 24 * time.Hour}
 	f.github, f.linear = gh, lin
+	f.cfg.Linear.Teams = []string{"MTEST"}
 	f.say("general", "@trooper-demo-1 open a PR")
 	if jobs := f.once(); len(jobs) != 1 || jobs[0].State != "done" {
 		t.Fatalf("jobs = %+v", jobs)
@@ -83,6 +84,9 @@ func TestDispatchHandsTheTurnTokensButNeverTheKeys(t *testing.T) {
 		if Withheld(k) || strings.Contains(v, "PRIVATE KEY") || v == "linear-refresh" || v == "linear-client-secret" || v == "state-key" || v == "r2-secret" || strings.Contains(v, "db-password") {
 			t.Errorf("the harness saw %s", k)
 		}
+	}
+	if got := lin.requests[0].Teams; !slices.Equal(got, []string{"MTEST"}) {
+		t.Fatalf("linear teams %v", got)
 	}
 	r := gh.requests[0]
 	if r.Actor != "aviral/trooper-demo-1" || r.Channel != "general" || !slices.Equal(r.Repos, []string{"dotfiles", "vault"}) || r.Permissions["contents"] != "write" || r.Permissions["metadata"] != "read" {
@@ -149,6 +153,7 @@ func TestDispatchFailsClearlyWhenATokenWouldExpireMidTurn(t *testing.T) {
 func TestDispatchReportsAMintFailureWithoutRunning(t *testing.T) {
 	f := newDispatchFixture(t, "trooper-demo-1")
 	f.cfg.Tries = 1
+	f.cfg.Linear.Teams = []string{"MTEST"}
 	f.linear = &fakeIssuer{err: errors.New("refresh token revoked; run mission linear login")}
 	f.say("general", "@trooper-demo-1 hi")
 	jobs := f.once()
@@ -193,5 +198,19 @@ func TestDispatchSendsTurnsToTheServerWhenOnlyItHoldsTheR2Key(t *testing.T) {
 		if strings.HasPrefix(kv, "MISSION_BUS=") || strings.HasPrefix(kv, "MISSION_R2_") {
 			t.Errorf("the turn saw %s", kv)
 		}
+	}
+}
+
+func TestDispatchNeedsTheLinearTeamsAgentsMayUse(t *testing.T) {
+	f := newDispatchFixture(t, "trooper-demo-1")
+	f.cfg.Tries = 1
+	lin := &fakeIssuer{env: map[string]string{"LINEAR_API_KEY": "lin_oauth_turn"}, lifetime: time.Hour}
+	f.linear = lin
+	f.say("general", "@trooper-demo-1 hi")
+	if jobs := f.once(); len(jobs) != 1 || jobs[0].State != "failed" || jobs[0].Note != ErrNoLinearTeams.Error() {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	if len(lin.requests) != 0 || len(f.runs()) != 0 {
+		t.Fatal("asked for a token with no team limit")
 	}
 }

@@ -10,6 +10,7 @@ in
   config =
     {
       githubRepos ? [ ],
+      linearTeams ? [ ],
       homedOnly ? false,
       model ? null,
     }:
@@ -34,6 +35,10 @@ in
       + lib.optionalString (githubRepos != [ ]) ''
         github:
           repos: [${lib.concatStringsSep ", " githubRepos}]
+      ''
+      + lib.optionalString (linearTeams != [ ]) ''
+        linear:
+          teams: [${lib.concatStringsSep ", " linearTeams}]
       ''
     );
 
