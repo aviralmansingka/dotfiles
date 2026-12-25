@@ -661,7 +661,8 @@ func TestLabels(t *testing.T) {
 		labels func(*mission.Mission)
 		hint   string
 	}{
-		{"step agy", func(m *mission.Mission) { m.Steps[0].Labels = map[string]string{"harness": "agy"} }, "#698"},
+		{"step vim", func(m *mission.Mission) { m.Steps[0].Labels = map[string]string{"harness": "vim"} }, "agy"},
+		{"captain agy", func(m *mission.Mission) { m.Labels = map[string]string{"captain_harness": "agy"} }, "trooper"},
 		{"captain codex", func(m *mission.Mission) { m.Labels = map[string]string{"captain_harness": "codex"} }, "trooper"},
 		{"captain claude", func(m *mission.Mission) { m.Labels = map[string]string{"captain_harness": "claude"} }, "trooper"},
 		{"zero attempts", func(m *mission.Mission) { m.Labels = map[string]string{"attempts": "0"} }, "attempts"},
@@ -679,14 +680,12 @@ func TestLabels(t *testing.T) {
 	}
 	for _, role := range []mission.Role{mission.RoleGeneral, mission.RoleCommander, mission.RoleCaptain, mission.RoleTrooper, mission.RoleScout, mission.RoleJudge} {
 		must(t, mission.CheckHarness(role, "pi"))
-		for _, h := range []string{"claude", "codex"} {
+		for _, h := range []string{"claude", "codex", "agy"} {
 			if e := mission.CheckHarness(role, h); (e == nil) != (role == mission.RoleTrooper) {
 				t.Fatalf("%s on %s: %v", h, role, e)
 			}
 		}
-		if d := wantCode(t, mission.CheckHarness(role, "agy"), "invalid_label"); !strings.Contains(d.Message, "#698") {
-			t.Fatalf("agy on %s refused without #698: %s", role, d.Message)
-		}
+		wantCode(t, mission.CheckHarness(role, "vim"), "invalid_label")
 	}
 }
 

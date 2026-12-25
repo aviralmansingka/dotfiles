@@ -45,11 +45,23 @@ mkdir -p "$dir"
 printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s"}}\n' "$id" "$(pwd)" > "$dir/rollout-2026-12-16T00-00-00-$id.jsonl"
 `
 
+const fakeAgyScript = `#!/bin/sh
+log="$FAKE_LOG/agy.$(date +%s%N)"
+for a in "$@"; do printf '%s\037' "$a"; done > "$log"
+printf '%s' "$MISSION_RUN" > "$log.run"
+for a in "$@"; do [ "$a" = --conversation ] && exit 0; done
+id="agy-$$-$(date +%s%N)"
+cli="$HOME/.gemini/antigravity-cli"
+mkdir -p "$cli/cache" "$cli/brain/$id/.system_generated/logs"
+printf '{}\n' > "$cli/brain/$id/.system_generated/logs/transcript_full.jsonl"
+printf '{"%s":"%s"}\n' "$(pwd)" "$id" > "$cli/cache/last_conversations.json"
+`
+
 func fakeHarnesses(t *testing.T) string {
 	t.Helper()
 	bin, logs := t.TempDir(), t.TempDir()
 	for _, h := range harness.Harnesses {
-		script := map[string]string{"pi": fakePiScript, "codex": fakeCodexScript}[h.Name]
+		script := map[string]string{"pi": fakePiScript, "codex": fakeCodexScript, "agy": fakeAgyScript}[h.Name]
 		if script == "" {
 			script = fakeHarnessScript
 		}
@@ -126,7 +138,7 @@ func TestRunStartsEachHarnessWithTheBriefing(t *testing.T) {
 			if hs.PresetSession != "" && (!strings.Contains(joined, a.SessionID) || !uuidPattern.MatchString(strings.TrimSuffix(filepath.Base(a.SessionFile), ".jsonl"))) {
 				t.Fatalf("%s session not recorded: %q %+v", hs.Name, argv, a)
 			}
-			if hs.PresetSession == "" && (a.SessionID == "" || !strings.HasSuffix(a.SessionFile, a.SessionID+".jsonl")) {
+			if hs.PresetSession == "" && (a.SessionID == "" || a.SessionFile != hs.TranscriptFile(a.Cwd, a.SessionID)) {
 				t.Fatalf("%s session written during the run not recorded: %+v", hs.Name, a)
 			}
 		})

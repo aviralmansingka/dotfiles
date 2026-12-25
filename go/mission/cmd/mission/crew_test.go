@@ -542,12 +542,9 @@ func TestRunFromLabels(t *testing.T) {
 	if n := len(c.calls(t, "pi")); n != 1 {
 		t.Fatalf("only the captain runs pi: %d", n)
 	}
-	_, e := generalCLI(t, s, "run", h, "S02", "--harness", "agy", "--as", crewCaptain)
+	_, e := generalCLI(t, s, "run", h, "S02", "--harness", "vim", "--as", crewCaptain)
 	wantCode(t, e, "unknown_harness")
-	if _, e := harness.Named("agy"); e == nil {
-		t.Fatal("agy is a harness")
-	}
-	if len(harness.Harnesses) != 3 {
+	if len(harness.Harnesses) != 4 {
 		t.Fatalf("harnesses: %+v", harness.Harnesses)
 	}
 }
