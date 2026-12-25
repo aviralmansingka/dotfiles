@@ -395,13 +395,19 @@ func laneOf(r mission.Record) Lane {
 
 func stepOf(r mission.Record, st mission.Step) Step {
 	ss := r.State.Steps[st.ID]
+	stopped := r.State.Status == mission.StatusStopped
+	shown := func(status string, open bool) string {
+		if stopped && open {
+			return string(mission.StatusStopped)
+		}
+		return status
+	}
 	s := Step{
-		ID: st.ID, Title: st.Title, Status: string(cmp.Or(ss.Status, mission.StepPending)),
+		ID: st.ID, Title: st.Title, Status: shown(string(cmp.Or(ss.Status, mission.StepPending)), ss.Status == mission.StepRunning),
 		Harness: cmp.Or(st.Labels["harness"], DefaultHarness), Model: st.Labels["model"],
 		Judge: st.Labels[mission.JudgeModelLabel], Judged: judgedAlready(r, st.ID),
 		Budget: r.Mission.AttemptBudget(st.ID), Acceptance: st.Acceptance,
 	}
-	stopped := r.State.Status == mission.StatusStopped
 	var last *mission.Attempt
 	for i := range r.State.Attempts {
 		a := &r.State.Attempts[i]
@@ -409,11 +415,8 @@ func stepOf(r mission.Record, st mission.Step) Step {
 			continue
 		}
 		last = a
-		at := Attempt{ID: a.ID, Model: a.RunModel(), Agent: a.Agent, Status: string(a.Status), Note: a.RetryNote,
+		at := Attempt{ID: a.ID, Model: a.RunModel(), Agent: a.Agent, Status: shown(string(a.Status), mission.Active(*a)), Note: a.RetryNote,
 			Started: parse(a.Started), Active: mission.Active(*a) && !stopped}
-		if stopped && mission.Active(*a) {
-			at.Status, s.Status = string(mission.StatusStopped), string(mission.StatusStopped)
-		}
 		s.Attempts = append(s.Attempts, at)
 		if at.Active {
 			s.Live, s.Running, s.Agent = true, at.Model, a.Agent
