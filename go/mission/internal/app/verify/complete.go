@@ -72,6 +72,9 @@ func (s *Verifier) Complete(h, stepID string, req CompleteReq) (Completion, erro
 			if e != nil {
 				return e
 			}
+			if e := r.RequireResumed(); e != nil {
+				return e
+			}
 			a = held
 			if req.Cwd != "" {
 				dir, e := filepath.EvalSymlinks(req.Cwd)
