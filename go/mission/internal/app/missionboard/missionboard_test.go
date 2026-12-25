@@ -124,6 +124,21 @@ func TestARunningStepShowsItsModelNowAndNext(t *testing.T) {
 	}
 }
 
+func TestAStoppedMissionShowsNothingRunning(t *testing.T) {
+	l := newLab(t)
+	l.seed(t)
+	_, err := l.store.Update("sandbox/running", "test", func(r *mission.Record) error {
+		r.State.Status, r.State.Stopped = mission.StatusStopped, mission.StatusRunning
+		return nil
+	})
+	must(t, err)
+	c := cards(t, l)["sandbox/running"]
+	s := c.Steps[1]
+	if c.Lane != LaneReady || s.Live || s.Status != "stopped" || s.Attempts[1].Active || s.Attempts[1].Status != "stopped" || s.Attempts[0].Status != "failed" {
+		t.Fatalf("lane %s, step %+v", c.Lane, s)
+	}
+}
+
 func TestAnAttemptOnTheLabelledModelReadsItFromItsDefinition(t *testing.T) {
 	l := newLab(t)
 	h := l.mission(t, "labelled", nil, func(r *mission.Record) {
