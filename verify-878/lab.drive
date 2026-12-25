@@ -32,13 +32,13 @@ wait /goal +Edited on GitHub\./ 150
 wait /S01 Try it +· +S01 · Try it/ 75
 expect-not /SPEC CONFLICT/
 capture lab-settled-by-comment
-run . "$VERIFY_DIR/lib.sh"; notes
+run . "$VERIFY_DIR/lib.sh"; notes | tee "$VERIFY_DIR/notes.txt"
 expect-run /Spec conflict settled/
 
 run . "$VERIFY_DIR/lib.sh"; goal "Edited on GitHub." "Second edit on GitHub."
 run . "$VERIFY_DIR/lib.sh"; brief $H "Tracker sync check" "Second edit from the CLI."
 wait /SPEC CONFLICT/ 30
-run mission tracker keep synctest/sync-check-4 mission
+run mission tracker keep synctest/sync-check-5 mission
 wait /goal +Second edit from the CLI\./ 30
 wait /S01 Try it +· +S01 · Try it/ 75
 expect-not /SPEC CONFLICT/
@@ -60,6 +60,6 @@ run . "$VERIFY_DIR/lib.sh"; shown
 expect-run /Written while GitHub was unreachable/
 run mission doctor || true
 expect-run /ok +trackers +GitHub aviralmansingka\/vault has every write/
-run mission cancel synctest/sync-check-4 --note "test finished"
+run mission cancel synctest/sync-check-5 --note "test finished"
 run . "$VERIFY_DIR/lib.sh"; gh api "repos/$REPO/issues/$(issue)" --jq '.state, .html_url' | tee "$VERIFY_DIR/issue.txt"
 expect-run /closed/

@@ -7,7 +7,7 @@
 │  ↳ Tags                    │
 │  ◉ Tasks                1  │                                                                ╭─────────────────────────────╮
 │  ▣ Projects                │                                                                │ Tracker sync check          │
-│  ≋ Clones                  │                                                                │ ▱▱▱▱▱▱▱▱ 0/1          ↗ #45 │
+│  ≋ Clones                  │                                                                │ ▱▱▱▱▱▱▱▱ 0/1          ↗ #47 │
 │  ◆ Missions                │                                                                │ ○ S01 pi · default          │
 │                            │                                                                ╰─────────────────────────────╯
 │ ▾ Channels                 │

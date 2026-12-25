@@ -1,5 +1,5 @@
 REPO=${VERIFY_REPO:-aviralmansingka/vault}
-H=synctest/sync-check-4
+H=synctest/sync-check-5
 issue() { mission steps $H --record --json | grep -oE "github.com/$REPO/issues/[0-9]+" | head -1 | grep -oE '[0-9]+$'; }
 brief() {
 	local f; f=$(mktemp)

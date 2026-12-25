@@ -1,6 +1,6 @@
 ╭────────────────────────────╮╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ holotable                  ││ ▐YOUR CALL▌  Tracker sync check                                                                                          ↗ #45 │
-│ ▐AVI▌ aviral               ││ synctest/sync-check-4  ·  ◌                                                                                                    │
+│ holotable                  ││ ▐YOUR CALL▌  Tracker sync check                                                                                          ↗ #47 │
+│ ▐AVI▌ aviral               ││ synctest/sync-check-5  ·  ◌                                                                                                    │
 │                            ││                                                                                                                                │
 ├────────────────────────────┤│ goal   Edited from the CLI.                                                                                                    │
 │  @ Inbox                   ││ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
@@ -9,7 +9,7 @@
 │  ▣ Projects                ││                                                             mission  Edited from the CLI.                                      │
 │  ≋ Clones                  ││                                                             ticket   Edited on GitHub.                                         │
 │  ◆ Missions             1  ││                                                             Comment /keep mission or /keep tracker on the ticket, or run       │
-│                            ││                                                             mission tracker keep synctest/sync-check-4 mission|tracker         │
+│                            ││                                                             mission tracker keep synctest/sync-check-5 mission|tracker         │
 │                            ││                                                                                                                                │
 │                            ││                                                             S01 · Try it  pending                                              │
 │                            ││                                                                                                                                │
