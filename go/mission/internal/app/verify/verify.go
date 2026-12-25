@@ -18,6 +18,10 @@ type Sorties interface {
 	NextSortie(h string) error
 }
 
+type Shipper interface {
+	Shipped(mission.Record) mission.Record
+}
+
 type Verifier struct {
 	Ledger    *ledger.Ledger
 	Claims    *claims.Claims
@@ -30,6 +34,7 @@ type Verifier struct {
 	Repos     missions.Registry
 	Identity  git.Identity
 	Sorties   Sorties
+	Shipper   Shipper
 }
 
 func (s *Verifier) Verify(h, id string) (mission.Record, error) {
