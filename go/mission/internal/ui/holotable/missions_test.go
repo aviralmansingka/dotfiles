@@ -100,6 +100,32 @@ func TestModelPickWritesTheStepLabels(t *testing.T) {
 	}
 }
 
+func TestASpecConflictAndABacklogShow(t *testing.T) {
+	src := NewDemoMissions(time.Now())
+	src.cards[0].Lane = LaneCall
+	src.cards[0].Conflict = []MissionChange{{Part: "Goal", Mission: "Cody's goal", Tracker: "Aviral's goal"}}
+	for i := range 2 {
+		src.cards[i].Target, src.cards[i].Waiting, src.cards[i].SyncError = "GitHub ana/repo", i+1, "github: 502"
+	}
+	m := missionsModel(t, 160, 45, src)
+	board := screenText(m)
+	for _, want := range []string{"GitHub ana/repo is behind by 3 writes · github: 502", "≠ spec conflict", "YOUR CALL 2"} {
+		if !strings.Contains(board, want) {
+			t.Errorf("the board lacks %q:\n%s", want, board)
+		}
+	}
+	for _, size := range [][2]int{{160, 45}, {50, 45}} {
+		m := missionsModel(t, size[0], size[1], src)
+		m.msn.open = "dotfiles/tracker-sync"
+		page := screenText(m)
+		for _, want := range []string{"SPEC CONFLICT", "Cody's goal", "Aviral's goal", "/keep mission", "is behind by 1 write"} {
+			if !strings.Contains(page, want) {
+				t.Errorf("the %v page lacks %q:\n%s", size, want, page)
+			}
+		}
+	}
+}
+
 func TestAFrozenStepKeepsItsModel(t *testing.T) {
 	src := &recordingMissions{DemoMissions: NewDemoMissions(time.Now())}
 	m := missionsModel(t, 160, 45, src)

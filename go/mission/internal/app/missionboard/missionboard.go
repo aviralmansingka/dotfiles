@@ -10,9 +10,11 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/app/define"
+	"mission.local/prototype/internal/app/trackersync"
 	"mission.local/prototype/internal/app/views"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/missions"
 )
 
 type Lane string
@@ -39,6 +41,16 @@ type Card struct {
 	Created   time.Time
 	Steps     []Step
 	Gates     []Gate
+	Conflict  []Change
+	Target    string
+	Waiting   int
+	SyncError string
+}
+
+type Change struct {
+	Part    string
+	Mission string
+	Tracker string
 }
 
 type Step struct {
@@ -85,6 +97,8 @@ type Source struct {
 	Views   *views.Views
 	Definer *define.Definer
 	Bus     bus.Store
+	Outbox  missions.Outbox
+	Repos   missions.Repos
 	Every   time.Duration
 
 	mu      sync.Mutex
@@ -99,9 +113,21 @@ func (s *Source) List() ([]Card, error) {
 	if err != nil {
 		return nil, err
 	}
+	var lags []trackersync.Lag
+	if s.Outbox != nil && s.Repos != nil {
+		if lags, err = trackersync.Behind(context.Background(), s.Outbox, s.Repos, time.Now()); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]Card, 0, len(recs))
 	for _, r := range recs {
-		out = append(out, CardOf(r))
+		c := CardOf(r)
+		for _, l := range lags {
+			if l.Handle == c.Handle {
+				c.Target, c.Waiting, c.SyncError = l.Target, l.Writes, l.Error
+			}
+		}
+		out = append(out, c)
 	}
 	return out, nil
 }
@@ -192,6 +218,11 @@ func CardOf(r mission.Record) Card {
 	}
 	if t := r.State.Ticket; t != nil {
 		c.Tracker, c.TicketURL, c.Ticket = t.Tracker, t.URL, ticketName(*t)
+		if t.Conflict != nil && !r.State.Status.Finished() {
+			for _, ch := range t.Conflict.Changes {
+				c.Conflict = append(c.Conflict, Change(ch))
+			}
+		}
 	}
 	if n := len(r.State.Sorties); n > 0 {
 		c.Captain = r.State.Sorties[n-1].Captain
@@ -218,6 +249,8 @@ func laneOf(r mission.Record) Lane {
 	switch {
 	case st.Finished():
 		return LaneDone
+	case r.State.Ticket != nil && r.State.Ticket.Conflict != nil:
+		return LaneCall
 	case r.State.Pending != "" || r.State.Question != "" || st == mission.StatusWaiting:
 		return LaneCall
 	}

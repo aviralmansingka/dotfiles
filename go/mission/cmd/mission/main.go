@@ -65,6 +65,7 @@ Setup and demo:
   mission demo --state-dir ./demo         Seed isolated, simulated records
   mission evidence sha256:HEX            Fetch evidence recorded on any host to a local file
   mission tracker sync                   Read GitHub and Linear now; mission serve does it every minute
+  mission tracker keep REPO/SLUG mission|tracker  Settle a spec conflict with one side's version
   mission migrate [--vault PATH] [--dry-run] [--only REPO/SLUG] [--include-active]
                                          Move the vault ledger at --vault (default ~/vault) onto the bus, once
 

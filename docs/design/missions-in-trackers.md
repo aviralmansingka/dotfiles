@@ -297,7 +297,7 @@ internal/adapters/pgbus            + Runtime
 internal/adapters/httpbus          + Runtime over /v1/call/missions.*
 internal/ports/bus/bustest         + Runtime fake
 internal/adapters/github           Specs over REST (replaces the Mirror)
-  githubfake/                      httptest server: issues, sub_issues, labels, comments, webhooks
+  githubfake/                      httptest server: issues, sub_issues, labels, comments
 internal/adapters/linear           Specs over GraphQL (replaces the Mirror)
   linearfake/                      httptest GraphQL fake: issues, comments, states, labels
 internal/adapters/blobstore        Artifacts by SHA-256 (already exists for the bus)
@@ -386,20 +386,21 @@ spec on the bus is a cache that an empty bus refills. `mission tracker sync` run
 
 - **Outbound**: claim outbox rows with a lease, group them per mission, and apply them in `seq` order
   through `Specs.Project`. Ack on success. On failure, back off exponentially (1 m doubling to 1 h)
-  and keep the error on the row, so holotable and `mission doctor` can show "GitHub sync behind by
-  N". Events collapse: attempt comments and the status comment are edited in place, with at most
+  and keep the error on the row, so holotable and `mission doctor` show how many writes are waiting. Events collapse: attempt comments and the status comment are edited in place, with at most
   one edit per `update_every` per comment. Terminal events (completed, failed, decided) always
   flush.
-- **Inbound**: GitHub App and Linear webhooks reach `mission serve` (`/github/events`,
-  `/linear/events`), next to `/slack/events`. A poll on `tick` reconciles anything missed, using
-  `tracker_cursors` (`updated_at`). Each change is `Fetch`ed, parsed and applied through the domain
-  in a bus transaction: `Redefine`, `Decide` or `Cancel`. Outbound work is queued in that same
-  transaction.
-- **CLI edits through the tracker**: `mission define --file` with an existing handle writes the new
-  spec to the tracker (`Publish`), and the inbound path then applies it. If the tracker is down, the
-  spec is applied to the bus at once and the outbox carries `base_spec_hash`. On sync, if the
-  tracker's spec moved away from that base, the worker does not overwrite it. It marks the mission
-  `spec_conflict`, comments with both versions, and holotable shows the conflict.
+- **Inbound**: polling only, no webhooks. `mission serve` asks each tracker once a minute what changed
+  since its cursor (`updated_at`), with a minute of overlap. Each change is `Fetch`ed, parsed and
+  applied through the domain in a bus transaction: `Redefine`, `Decide` or `Cancel`. Outbound work is
+  queued in that same transaction.
+- **CLI edits**: `mission define --file` with an existing handle writes the spec to the bus at once,
+  queues a `define`, and publishes it to the tracker.
+- **Spec conflicts**: the ticket row keeps the hash of the tracker's spec and of the bus's spec from
+  the last time they matched. If only one side moved, that side wins. If both moved, neither is
+  overwritten: the ticket gets `spec_conflict` with both versions, one comment on the issue shows
+  them, and holotable puts the mission under Your call. The mission keeps running its own version.
+  `/keep tracker` or `/keep mission` on the issue, or `mission tracker keep`, settles it. So does
+  editing either side back.
 - `githubsync` and `linearsync` keep bridging non-mission issues. Comments on mission issues route
   to `m/<handle>` and step threads through the bus metadata.
 
@@ -440,7 +441,7 @@ sequenceDiagram
         CLI->>Bus: tx: Decide(accept) + outbox[checkpoint-decided]
     else accept in the tracker UI
         Owner->>T: close C01 as completed
-        T-)Sync: webhook
+        Sync->>T: poll (every minute)
         Sync->>T: Fetch C01
         Sync->>Bus: tx: Decide(accept, actor=aviral) + outbox[checkpoint-decided]
     end
@@ -451,9 +452,9 @@ sequenceDiagram
 
 | Failure | Effect |
 |---|---|
-| GitHub or Linear slow or down | Nothing waits. Claims, heartbeats, reports, checks, accept and the Tasks page use the bus. The outbox grows, and holotable shows "GitHub sync behind by N (since 10:42)". When the tracker comes back, the worker drains in order. |
+| GitHub or Linear slow or down | Nothing waits. Claims, heartbeats, reports, checks, accept and the Tasks page use the bus. The outbox grows, and holotable and `mission doctor` show "GitHub OWNER/REPO is behind by N writes" with the last error. When the tracker comes back, the worker drains in order. |
 | `mission define` while the tracker is down | The mission is created on the bus and runs from the bus copy of the spec. The issue appears when the tracker returns. `define` waits up to 10 s for the URL, then prints `ticket pending`. |
-| A tracker edit made during an outage of the bus or the API | Webhooks fail. The `tick` poll finds the change through `updated_at` when the bus returns. |
+| A tracker edit made during an outage of the bus or the API | The next poll finds the change through `updated_at` when the bus returns. |
 | The bus is down | Agents stop, as they do today when the vault is unreachable from the cloud. The tracker stays readable to people. |
 | Rate limits | The installation token allows 5 000 requests an hour. In-place edits, throttled by `update_every`, keep a mission at a few dozen writes. The worker honours `Retry-After` and `X-RateLimit-Reset`, and Linear's complexity headers. |
 | Duplicate deliveries or retries | Every write is idempotent: deterministic Linear ids, GitHub metadata markers, and the bus `ticket_id`. |
@@ -498,7 +499,7 @@ sequenceDiagram
 2. **Specs adapters.** GitHub and Linear `Specs` with `githubfake` and `linearfake`, a spec ↔
    markdown codec built on `ticketmd`, and the conformance suite.
 3. **Cutover.** `missionstore` wired into `cmd/mission/wiring.go`, `Artifacts`, the repo registry on
-   the bus, `trackersync` (outbound, inbound, webhooks), Modal `tracker_sync`, holotable sync status.
+   the bus, `trackersync` (outbound, inbound), Modal `tracker_sync`, holotable sync status.
    Tests and tapes seed a SQLite bus and the fakes in place of `lab-vault`.
 4. **`mission migrate`** with dry run, verify and the receipt. The owner runs it.
 5. **Delete** `vaultfs`, `ports/vault`, `tracker.Mirror`, `migrate` and the `lab-vault` fixture.
@@ -525,9 +526,10 @@ sequenceDiagram
 8. **Evidence links.** Recommend no public URLs. Comments show the name, a short hash and an excerpt
    of up to 4 KB of text; `mission evidence <sha>` and holotable open the bytes. An authenticated
    `/v1/evidence/<sha>` link on the API could come later.
-9. **Inbound transport.** Recommend webhooks into `mission serve`, with a one-minute poll on `tick`
-   as the safety net. This needs webhook secrets for the GitHub App and the Linear OAuth app, from
-   the other session's plumbing.
+9. **Inbound transport.** Decided 2026-12-25: a one-minute poll, no webhooks. The bus is reachable
+   only on the tailnet, so GitHub and Linear can't deliver to it without a public endpoint, webhook
+   secrets and a relay to run. A poll already covers outages, which webhooks would need anyway, and
+   costs a few of the 5 000 requests an hour. The price is up to a minute of delay.
 10. **UI command vocabulary and permissions.** Recommend: close a checkpoint (GitHub) or move it to
     Done (Linear) → accept; `/revise <note>` → revise; close the mission as not planned → cancel.
     Only mapped users count, through the `Users` map in githubsync and linearsync, and roles are
