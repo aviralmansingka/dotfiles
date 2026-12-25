@@ -8,6 +8,8 @@ let
   };
 in
 {
+  imports = [ ../services/claude-remote-control.nix ];
+
   home.username = lib.mkDefault "aviral";
   home.homeDirectory = lib.mkDefault "/home/aviral";
 
