@@ -210,7 +210,7 @@ func (s State) Replayed(eventID, run, finger string) (found, conflict bool) {
 }
 
 func (a *Attempt) ProcessStarted(pid int, program string) {
-	a.PID = pid
+	a.PID, a.ProcessExited, a.ExitCode = pid, false, 0
 	a.event("process-start", fmt.Sprintf("Tracked process %d started: %s", pid, program))
 }
 
@@ -220,6 +220,16 @@ func (a *Attempt) Exited(code int) {
 }
 
 func (a *Attempt) AdoptProcess(pid int) { a.PID = pid }
+
+func (r Record) PreviousRun(current Attempt) *Attempt {
+	for i := len(r.State.Attempts) - 1; i >= 0; i-- {
+		a := r.State.Attempts[i]
+		if a.ID != current.ID && a.Step == current.Step && a.Sequence < current.Sequence {
+			return &a
+		}
+	}
+	return nil
+}
 
 func (a *Attempt) UseSession(id, file string) { a.SessionID, a.SessionFile = id, file }
 
