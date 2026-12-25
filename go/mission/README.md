@@ -667,8 +667,8 @@ Getting around (S05):
   filters. `x` drops the last chip; `esc` clears the filter. Tasks keep their own tokens.
 - `ctrl+a` switches the acting profile: pick an actor, or type a profile name for a new
   one. Unread counts, the inbox, and the sidebar header follow the switch.
-- `y` yanks the selected message id, and `y y` its `mission read ID` command, to the
-  clipboard with OSC 52.
+- `y` yanks the selected message id, `y y` its `mission read ID` command, and `Y` its raw
+  text, to the clipboard with OSC 52.
 - `E` puts your selected message in its composer, the channel's or the thread's; `enter`
   saves the edit, and `esc` cancels and brings back the draft it set aside. `D` asks
   `delete message N? y/n` in the header's status row; `y` deletes. On another actor's
@@ -694,9 +694,10 @@ Getting around (S05):
 - The last view and channel are saved per actor in `holotable.json`, and the next start
   opens there.
 - Messages render as Markdown: bold, italic, inline code, fenced code (kept verbatim,
-  long lines cut with …), lists, quotes, headings, links and rules. A message longer
-  than six rows shows its first six and `▸ N more lines` until selected. `space` pins the
-  selected message expanded or collapsed.
+  coloured by its language, long lines cut with …), lists, task lists, tables, quotes,
+  headings, links (clickable with OSC 8) and rules. A message longer than six rows shows
+  its first six and `▸ N more lines` until selected. `space` or `za` pins the selected
+  message expanded or collapsed, and `zr` switches it between raw text and Markdown.
 - `gv` views the selected message's attachment (`1`–`9` picks), and a click or tap on a
   `📎` chip or an image preview does the same: a full-screen box, or a `‹` sheet on a phone. `j`/`k`, `ctrl+d`/`ctrl+u`,
   `gg`/`G` and the wheel scroll it, `o` opens the file in the default app (as `gf` does),

@@ -66,7 +66,7 @@ func (m *Model) applySearch(v searchMsg) tea.Cmd {
 		if hiddenEvent(h.Message) {
 			continue
 		}
-		snippet := h.Snippet
+		snippet := clean(h.Snippet)
 		if snippet == "" {
 			snippet = firstLine(h.Message.Text)
 		}
