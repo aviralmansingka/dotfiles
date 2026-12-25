@@ -20,6 +20,10 @@ type GitHubPolicy struct {
 	Channels    map[string][]string `yaml:"channels"`
 }
 
+type LinearPolicy struct {
+	Teams []string `yaml:"teams"`
+}
+
 const TokenMargin = 5 * time.Minute
 
 var DefaultPermissions = map[string]string{"contents": "write", "issues": "write", "pull_requests": "write", "metadata": "read"}
@@ -61,6 +65,8 @@ func (p GitHubPolicy) Perms() map[string]string {
 	return DefaultPermissions
 }
 
+var ErrNoLinearTeams = errors.New("linear token: the dispatch config's linear: section lists no teams agents may use")
+
 func Withheld(key string) bool {
 	return strings.HasPrefix(key, "MISSION_GITHUB_APP_") || key == "MISSION_GITHUB_INSTALLATION_ID" ||
 		strings.HasPrefix(key, "MISSION_LINEAR_") || strings.HasPrefix(key, "MISSION_R2_") || strings.HasPrefix(key, "MISSION_SLACK_") ||
@@ -85,8 +91,10 @@ func (d *Dispatcher) grants(ctx context.Context, j bus.DispatchJob, channel stri
 	if repos := d.cfg.GitHub.ReposFor(channel); d.GitHub != nil && len(repos) > 0 {
 		errs = append(errs, issue("github", d.GitHub, grant.Request{Actor: j.Actor, Channel: channel, Repos: repos, Permissions: d.cfg.GitHub.Perms(), Until: until}))
 	}
-	if d.Linear != nil {
-		errs = append(errs, issue("linear", d.Linear, grant.Request{Actor: j.Actor, Channel: channel, Until: until}))
+	if d.Linear != nil && len(d.cfg.Linear.Teams) == 0 {
+		errs = append(errs, ErrNoLinearTeams)
+	} else if d.Linear != nil {
+		errs = append(errs, issue("linear", d.Linear, grant.Request{Actor: j.Actor, Channel: channel, Teams: d.cfg.Linear.Teams, Until: until}))
 	}
 	return env, errors.Join(errs...)
 }

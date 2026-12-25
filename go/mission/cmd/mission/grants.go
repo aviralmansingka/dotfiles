@@ -55,5 +55,8 @@ func grantChecks(ctx context.Context, cfg dispatchapp.Config, cfgErr error) ([]d
 	if err != nil {
 		return append(out, doctor.Grant{Name: "linear", Err: err}), done
 	}
-	return append(out, doctor.Grant{Name: "linear", Issuer: lin, Request: grant.Request{Until: until}}), done
+	if cfgErr == nil && len(cfg.Linear.Teams) == 0 {
+		cfgErr = dispatchapp.ErrNoLinearTeams
+	}
+	return append(out, doctor.Grant{Name: "linear", Issuer: lin, Err: cfgErr, Request: grant.Request{Teams: cfg.Linear.Teams, Until: until}}), done
 }

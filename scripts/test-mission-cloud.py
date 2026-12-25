@@ -256,6 +256,15 @@ class MissionCloud(unittest.TestCase):
         self.assertEqual((again["MISSION_LINEAR_STATE_KEY"], again["MISSION_LINEAR_CLIENT_SECRET"]), (key, "lin-client-secret-71"))
         self.assertEqual(self.calls("mission")[-1]["leaked"], [])
 
+    def test_the_app_logins_work_on_a_device_with_no_openbao_login(self):
+        self.login.unlink()
+        for name, (code, out, err) in {"shared/mission-linear": self.linear(), "shared/mission-github-app": self.github_app(str(self.key_file()))}.items():
+            with self.subTest(name):
+                self.assertEqual(code, 0, err)
+                self.assertIn("no OpenBao login on this device", err)
+                self.assertIn(name, self.store())
+        self.assertEqual(self.calls("bao-exec"), [])
+
     def test_a_failed_linear_login_writes_nothing(self):
         for env in ({"FAKE_LOGIN_EXIT": "1"}, {"FAKE_LOGIN_OUT": "nothing useful"}):
             with self.subTest(env):

@@ -26,6 +26,7 @@ type fakeLinear struct {
 	forms     []url.Values
 	server    *httptest.Server
 	life      int64
+	teams     []string
 }
 
 func newLinear(t *testing.T, seeds ...string) *fakeLinear {
@@ -77,6 +78,16 @@ func (f *fakeLinear) serve(w http.ResponseWriter, r *http.Request) {
 	case "/graphql":
 		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer access-") {
 			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var ask struct{ Query string }
+		json.NewDecoder(r.Body).Decode(&ask)
+		if strings.Contains(ask.Query, "teams(") {
+			nodes := []map[string]string{}
+			for _, team := range f.teams {
+				nodes = append(nodes, map[string]string{"key": team})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"teams": map[string]any{"nodes": nodes, "pageInfo": map[string]bool{"hasNextPage": false}}}})
 			return
 		}
 		w.Write([]byte(`{"data":{"viewer":{"name":"Mission"},"organization":{"name":"Acme"}}}`))
@@ -324,5 +335,26 @@ func TestParseStateKey(t *testing.T) {
 	}
 	if _, err := ParseStateKey("short"); err == nil {
 		t.Fatal("accepted a short key")
+	}
+}
+
+func TestIssueRefusesATokenThatReachesATeamAgentsMayNotUse(t *testing.T) {
+	f := newLinear(t, "seed")
+	f.teams = []string{"MTEST", "MOH"}
+	now := time.Now()
+	v := &memVault{}
+	iss := &Issuer{Client: f.client(&now), Vault: v, Key: key, Seed: "seed"}
+	turn := grant.Request{Until: now.Add(time.Minute), Teams: []string{"MTEST"}}
+	for _, when := range []string{"freshly minted", "kept from before"} {
+		if g, err := iss.Issue(context.Background(), turn); err == nil || !strings.Contains(err.Error(), "can reach team MOH") || len(g.Env) != 0 {
+			t.Fatalf("%s: %v %v", when, g, err)
+		}
+	}
+	if v.version != 1 {
+		t.Fatalf("a refused token lost the rotated refresh token: version %d", v.version)
+	}
+	f.teams = []string{"MTEST"}
+	if g, err := iss.Issue(context.Background(), turn); err != nil || g.Env["LINEAR_API_KEY"] == "" {
+		t.Fatalf("limited app: %v", err)
 	}
 }

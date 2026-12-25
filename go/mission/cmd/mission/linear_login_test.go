@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -53,7 +55,7 @@ func newFakeLinearOAuth(t *testing.T, seeds ...string) *fakeLinearOAuth {
 			f.valid[fmt.Sprintf("lin_refresh_%d", f.n)] = true
 			json.NewEncoder(w).Encode(map[string]any{"access_token": fmt.Sprintf("lin_oauth_access_%d", f.n), "refresh_token": fmt.Sprintf("lin_refresh_%d", f.n), "expires_in": 86399, "scope": "read,write"})
 		case "/graphql":
-			w.Write([]byte(`{"data":{"viewer":{"name":"mission"},"organization":{"name":"Acme"}}}`))
+			w.Write([]byte(`{"data":{"viewer":{"name":"mission"},"organization":{"name":"Acme"},"teams":{"nodes":[{"key":"MTEST"}]}}}`))
 		}
 	}))
 	t.Cleanup(f.srv.Close)
@@ -126,6 +128,12 @@ func TestDoctorRefreshesLinearInTheBusDatabaseAndThenReusesIt(t *testing.T) {
 	f.env(t)
 	t.Setenv("MISSION_LINEAR_REFRESH_TOKEN", "lin_refresh_seed")
 	t.Setenv("MISSION_LINEAR_STATE_KEY", strings.Repeat("7f", 32))
+	if code, out := runDoctorCommand(t); code != 1 || !strings.Contains(out, "lists no teams agents may use") || f.refresh != 0 {
+		t.Fatalf("doctor without a team limit = %d (%d refreshes):\n%s", code, f.refresh, out)
+	}
+	config := filepath.Join(t.TempDir(), "dispatch.yaml")
+	must(t, os.WriteFile(config, []byte("linear:\n  teams: [MTEST]\n"), 0o600))
+	t.Setenv("MISSION_DISPATCH_CONFIG", config)
 	code, out := runDoctorCommand(t)
 	if code != 0 || !strings.Contains(out, "ok    linear      minted a token for Acme as mission, valid until") {
 		t.Fatalf("doctor = %d:\n%s", code, out)

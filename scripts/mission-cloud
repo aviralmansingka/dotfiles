@@ -47,6 +47,19 @@ with_entry() {
   clean_env "$stage" bao-exec "$path" -- "$@"
 }
 
+with_app_entry() {
+  local path="$1" stage="$2" code=0
+  shift 2
+  if has_bao_login; then
+    with_entry "$path" "$stage" "$self" "$@" || code=$?
+    [ "$code" = 73 ] || exit "$code"
+    echo "mission-cloud: no $path yet; starting fresh" >&2
+  else
+    echo "mission-cloud: no OpenBao login on this device; asking for every value and writing $path on $lab_host over ssh" >&2
+  fi
+  clean_env "$stage" "$self" "$@"
+}
+
 new_token() {
   od -An -tx1 -N32 /dev/urandom | tr -d ' \n'
 }
@@ -98,11 +111,7 @@ cmd_init() {
 cmd_github_app() {
   [ "$#" -le 1 ] || usage
   if [ -z "${MISSION_CLOUD_STAGE:-}" ]; then
-    local code=0
-    with_entry "$app_path" github-app "$self" github-app "$@" || code=$?
-    [ "$code" = 73 ] || exit "$code"
-    echo "mission-cloud: no $app_path yet; starting fresh" >&2
-    clean_env github-app "$self" github-app "$@"
+    with_app_entry "$app_path" github-app github-app "$@"
     return
   fi
   ask MISSION_GITHUB_APP_ID required
@@ -134,11 +143,7 @@ cmd_github_app() {
 cmd_linear() {
   [ "$#" -eq 0 ] || usage
   if [ -z "${MISSION_CLOUD_STAGE:-}" ]; then
-    local code=0
-    with_entry "$linear_path" linear "$self" linear || code=$?
-    [ "$code" = 73 ] || exit "$code"
-    echo "mission-cloud: no $linear_path yet; starting fresh" >&2
-    clean_env linear "$self" linear
+    with_app_entry "$linear_path" linear linear
     return
   fi
   ask MISSION_LINEAR_CLIENT_ID required

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -57,6 +58,9 @@ func cmdLinearLogin(a Args) int {
 		return emit(nil, err)
 	}
 	fmt.Fprintf(os.Stderr, "mission linear: authorized the app in %s (scopes %s); the access token lasts until %s\n", who, tokens.Scope, tokens.Expires.UTC().Format(time.RFC3339))
+	if teams, err := c.Teams(ctx, tokens.Access); err == nil {
+		fmt.Fprintf(os.Stderr, "mission linear: the app can reach the teams %s; limit it under https://linear.app/settings/applications\n", strings.Join(teams, ", "))
+	}
 	fmt.Printf("MISSION_LINEAR_REFRESH_TOKEN=%s\n", tokens.Refresh)
 	return 0
 }
