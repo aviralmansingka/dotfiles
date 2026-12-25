@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/artifacts"
@@ -65,6 +66,7 @@ func (s *Review) Decide(req Request) (Outcome, error) {
 	if req.Decision != mission.RulingAccept && req.Decision != mission.RulingRevise {
 		return out, mission.Problem("invalid_decision", "decision must be accept or revise")
 	}
+	squashed := false
 	rec, e := s.Ledger.Update(req.Handle, func(r *mission.Record) error {
 		id, e := ledger.ReviewTarget(*r, req.ID)
 		if e != nil {
@@ -134,11 +136,14 @@ func (s *Review) Decide(req Request) (Outcome, error) {
 				return mission.Problem("brief_changed", "the mission brief changed since the checkpoint's checks ran")
 			}
 			last := a.Verifications[len(a.Verifications)-1]
-			if cs.Evidence != a.Artifact || !s.Evidence.Verified(*r, *a) || !slices.Contains(last.Results[0].Evidence, mission.Evidence{Path: cs.Evidence, Hash: cs.Hash}) {
+			if cs.Evidence != a.Artifact || !squashed && !s.Evidence.Verified(*r, *a) || !slices.Contains(last.Results[0].Evidence, mission.Evidence{Path: cs.Evidence, Hash: cs.Hash}) {
 				return mission.Problem("evidence_changed", "checked input or verification evidence changed since this result; run checks again before:\n  mission accept %s %s --note \"Reviewed the new evidence\"", r.Handle, id)
 			}
-			if e := s.Evidence.Merge(*r, *a); e != nil {
-				return e
+			if !squashed {
+				if e := s.Evidence.Merge(*r, *a); e != nil {
+					return e
+				}
+				squashed = claims.ManagedStep(*r, *a)
 			}
 		}
 		return r.Decide(id, req.Decision, actor, note)
