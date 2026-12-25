@@ -157,7 +157,7 @@ func stepNext(r mission.Record, row StepRow) *string {
 	return &line
 }
 
-func (s *Views) BoardRecord(scope string) (any, error) {
+func (s *Views) BoardRecord(scope, run string) (any, error) {
 	if !strings.Contains(scope, "/") {
 		return s.ListViews()
 	}
@@ -165,7 +165,7 @@ func (s *Views) BoardRecord(scope string) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	out := claims.ContextOf(r)
+	out := claims.ContextOf(r, run)
 	out.PendingAsks = s.Asks.Count(r)
 	return out, nil
 }

@@ -79,9 +79,6 @@ func HolderLine(h string, a mission.Attempt, v ClaimView) string {
 
 func (s *Claims) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 	var claim mission.Claim
-	if rs.Actor == "" {
-		return claim, mission.Problem("agent_required", "--agent names who holds the claim")
-	}
 	if e := s.Ledger.Rebaseline(h); e != nil {
 		return claim, e
 	}
@@ -97,7 +94,7 @@ func (s *Claims) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 		if e := Claimable(*r); e != nil {
 			return e
 		}
-		previous := ""
+		previous, actor := "", cmp.Or(rs.Actor, r.NextTrooper())
 		ready := mission.ReadySteps(r.Mission, r.State)
 		if a := r.State.Claim(stepID); a != nil && (stepID != "" || len(ready) == 0) {
 			v, e := s.ClaimOf(*a)
@@ -110,14 +107,14 @@ func (s *Claims) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 			case v.State == ClaimUnknown && !rs.Take:
 				return mission.Problem("claim_unknown", "%s\nIt never sent a heartbeat; take it over with --take", HolderLine(r.Handle, *a, v))
 			}
-			r.State.TakeOver(a, fmt.Sprintf("claim %s, taken over by %s", v.State, rs.Actor), s.Heartbeat(*r, a.ID))
+			r.State.TakeOver(a, fmt.Sprintf("claim %s, taken over by %s", v.State, actor), s.Heartbeat(*r, a.ID))
 			previous, stepID = a.ID, a.Step
 		}
 		st, e := s.claimed(*r, stepID)
 		if e != nil {
 			return e
 		}
-		if st.Agent != "any" && rs.Actor != st.Agent {
+		if st.Agent != "any" && actor != st.Agent {
 			return mission.Problem("agent_mismatch", "%s expects agent %s", st.ID, st.Agent)
 		}
 		if e := BriefCurrent(*r); e != nil {
@@ -193,7 +190,7 @@ func (s *Claims) Claim(h, stepID string, rs RunSpec) (mission.Claim, error) {
 		if rs.Model == st.Labels["model"] {
 			rs.Model = ""
 		}
-		a := mission.Attempt{Agent: rs.Actor, Harness: rs.Harness, Model: rs.Model, SessionID: rs.SessionID, SessionFile: rs.SessionFile, Seat: rs.Seat, Cwd: cwd, Branch: branch}
+		a := mission.Attempt{Agent: actor, Harness: rs.Harness, Model: rs.Model, SessionID: rs.SessionID, SessionFile: rs.SessionFile, Seat: rs.Seat, Cwd: cwd, Branch: branch}
 		if rs.Pi != nil {
 			if e := s.Worktree.Bind(r, *rs.Pi, cwd, branch); e != nil {
 				return e

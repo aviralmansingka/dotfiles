@@ -119,7 +119,7 @@ func TestRunStartsEachHarnessWithTheBriefing(t *testing.T) {
 			must(t, e)
 			a := latestRun(t, s, h)
 			argv, run := lastArgv(t, logs, hs.Binary)
-			if run != a.ID || a.Harness != hs.Name || a.Agent != hs.Name || a.PID == 0 || !a.ProcessExited {
+			if run != a.ID || a.Harness != hs.Name || a.Agent != "trooper-test-mission-1" || a.PID == 0 || !a.ProcessExited {
 				t.Fatalf("run record: %+v", a)
 			}
 			if a.Seat == nil || a.Seat.Mux != "rex" || a.Seat.Session != "army" || a.Seat.Block != "block:07" {
@@ -186,7 +186,7 @@ func TestRunResumesTheSameHarnessAndStartsFreshOtherwise(t *testing.T) {
 	must(t, e)
 	argv, _ = lastArgv(t, logs, "claude")
 	fresh := latestRun(t, s, h)
-	if len(argv) != 6 || strings.Join(argv[:5], " ") != "-p --permission-mode auto --session-id "+fresh.SessionID || fresh.SessionID == first.SessionID || !strings.Contains(argv[5], "## Previous runs") || !strings.Contains(argv[5], "run #1 · claude · claude · released") {
+	if len(argv) != 6 || strings.Join(argv[:5], " ") != "-p --permission-mode auto --session-id "+fresh.SessionID || fresh.SessionID == first.SessionID || !strings.Contains(argv[5], "## Previous runs") || !strings.Contains(argv[5], "run #1 · claude · trooper-test-mission-1 · released") {
 		t.Fatalf("--fresh starts a new session with Previous runs: %q", argv)
 	}
 

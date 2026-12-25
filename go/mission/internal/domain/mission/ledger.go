@@ -134,6 +134,10 @@ func (r *Record) RetryTarget(step string) (*Attempt, error) {
 	return old, nil
 }
 
+func (r Record) NextTrooper() string {
+	return fmt.Sprintf("trooper-%s-%d", r.Mission.Slug, len(r.State.Attempts)+1)
+}
+
 func (r Record) DraftAttempt(st Step, a Attempt, machine string) (Attempt, error) {
 	if budget := r.Mission.AttemptBudget(st.ID); r.State.Steps[st.ID].Attempts >= budget {
 		return a, Problem("attempts_spent", "%s has used its %d attempts this sortie", st.ID, budget)

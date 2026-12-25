@@ -63,11 +63,6 @@ func (s *Runs) Run(h string, in harness.Run) (any, error) {
 	if in.Harness == "" && len(in.Extra) == 0 {
 		return s.runFromLabels(h, in)
 	}
-	r, e := s.Ledger.Load(h)
-	if e != nil {
-		return nil, e
-	}
-	in.Agent = cmp.Or(in.Agent, labeledRun(r, in.Step).Agent)
 	if in.Harness != "" {
 		return s.runHarness(h, in)
 	}
@@ -94,7 +89,7 @@ func (s *Runs) runFromLabels(h string, in harness.Run) (any, error) {
 		return nil, e
 	}
 	req := labeledRun(r, step)
-	req.Model, req.Agent, req.Cwd = cmp.Or(in.Model, req.Model), cmp.Or(in.Agent, req.Agent), in.Cwd
+	req.Model, req.Agent, req.Cwd = cmp.Or(in.Model, req.Model), in.Agent, in.Cwd
 	req.Headless, req.Fresh, req.Take = in.Headless || s.anchor(r) == nil && !s.Terminal, in.Fresh, in.Take
 	return s.runHarness(h, req)
 }
@@ -109,7 +104,7 @@ func (s *Runs) anchor(r mission.Record) *mission.Seat {
 }
 
 func labeledRun(r mission.Record, step string) harness.Run {
-	return harness.Run{Step: step, Harness: harness.Label(r, step, "harness", "pi"), Model: harness.Label(r, step, "model", ""), Agent: fmt.Sprintf("trooper-%s-%d", r.Mission.Slug, len(r.State.Attempts)+1)}
+	return harness.Run{Step: step, Harness: harness.Label(r, step, "harness", "pi"), Model: harness.Label(r, step, "model", "")}
 }
 
 func (s *Runs) runHarness(h string, req harness.Run) (any, error) {
@@ -147,7 +142,7 @@ func (s *Runs) runHarness(h string, req harness.Run) (any, error) {
 }
 
 func (s *Runs) prepareRun(h string, hs harness.Harness, req harness.Run) (mission.Claim, error) {
-	c, e := s.Claims.Claim(h, req.Step, claims.RunSpec{Actor: cmp.Or(req.Agent, hs.Name), Harness: hs.Name, Model: req.Model, Cwd: req.Cwd, Seat: harness.SeatFromEnv(), Take: req.Take})
+	c, e := s.Claims.Claim(h, req.Step, claims.RunSpec{Actor: req.Agent, Harness: hs.Name, Model: req.Model, Cwd: req.Cwd, Seat: harness.SeatFromEnv(), Take: req.Take})
 	if e != nil {
 		return c, e
 	}

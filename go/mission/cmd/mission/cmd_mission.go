@@ -38,7 +38,7 @@ func cmdBoard(a Args, s *app) (any, error) {
 	if !a.Has("record") {
 		return s.views().Board(a.At(1), a.Get("state"))
 	}
-	return s.views().BoardRecord(a.At(1))
+	return s.views().BoardRecord(a.At(1), a.Get("attempt"))
 }
 
 func cmdDefine(a Args, s *app) (any, error) {

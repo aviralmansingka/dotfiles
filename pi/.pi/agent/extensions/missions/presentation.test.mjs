@@ -33,6 +33,21 @@ test("active ownership, unmet checks, multiple missions, and filters stay visibl
   assert.match(view("steps", { handle, state: { status: "ready", steps: { S01: { status: "pending" } } } }).text, /S01 ready/);
 });
 
+test("parallel steps each show their own holder and progress", () => {
+  const attempts = [{ id: "a2", step: "S02", agent: "trooper-2", status: "running", progress: [{ status: "working", summary: "Left half" }] },
+    { id: "a3", step: "S03", agent: "trooper-3", status: "running", progress: [{ status: "blocked", summary: "Right half", blocker: "Quota reached" }] }];
+  const parallel = { handle, mission: { steps }, state: { status: "running", active_attempt: "a3", attempts,
+    steps: { S01: { status: "passed" }, S02: { status: "running" }, S03: { status: "running" }, S04: { status: "pending" } } } };
+  const v = view("status", parallel);
+  assert.equal(v.mark, "×");
+  assert.match(v.text, /1\/4 passed · S03 running · trooper-3 · Quota reached · S02 running · trooper-2/);
+  const shown = missionResult({ action: "status" }, { content: [text(JSON.stringify(parallel))] }, false, true).details.map(d => d.body).join("\n");
+  assert.match(shown, /S02 · trooper-2 · a2/);
+  assert.match(shown, /S03 · trooper-3 · a3/);
+  assert.match(shown, /working · Left half/);
+  assert.match(view("run", parallel, { step: "S02" }).text, /running · trooper-2/);
+});
+
 test("control and dispatch distinguish starting a run from finishing a step", () => {
   assert.match(view("define", { handle, state: { revision: 21 } }).text, /revision 21/);
   assert.match(view("cancel", { handle, already: true, status: "succeeded" }).text, /already closed · no change/);

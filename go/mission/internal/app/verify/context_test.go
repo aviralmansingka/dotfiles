@@ -15,7 +15,7 @@ func TestContextNamesTheNewAttemptAfterReClaim(t *testing.T) {
 	first := claimTest(t, s, h)
 	_, e := s.Finish(h, first.Attempt.ID, true, "owner tab closed")
 	must(t, e)
-	between := emittedContext(claims.ContextOf(load(t, s, h)))
+	between := emittedContext(claims.ContextOf(load(t, s, h), ""))
 	if ids := named(between); len(ids) != 0 {
 		t.Fatalf("the idle ledger's context named %v", ids)
 	}
@@ -33,7 +33,7 @@ func TestContextNamesTheNewAttemptAfterReClaim(t *testing.T) {
 	if strings.Contains(after, first.Attempt.ID) {
 		t.Fatalf("the emitted claim still names the previous attempt %s:\n%s", first.Attempt.ID, after)
 	}
-	live := emittedContext(claims.ContextOf(load(t, s, h)))
+	live := emittedContext(claims.ContextOf(load(t, s, h), ""))
 	if !strings.Contains(live, second.Attempt.ID) || strings.Contains(live, first.Attempt.ID) {
 		t.Fatalf("`show` rendered the wrong attempt for %s:\n%s", h, live)
 	}
