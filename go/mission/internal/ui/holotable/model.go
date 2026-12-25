@@ -421,6 +421,7 @@ type Model struct {
 	pendingTap           *pendingTap
 	actions              *actionSheet
 	longIDs              map[int64]bool
+	raw                  map[int64]bool
 	freeMain, freeThread *int
 	dragBase             *int
 	keepBottom           bool
@@ -488,7 +489,7 @@ func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model 
 	m := &Model{ctx: ctx, store: s, actor: actor, live: true, width: 80, height: 24, dark: true,
 		focus: PaneSidebar, folded: map[string]bool{}, mainRowLines: 3, seenSet: map[int64]bool{}, tick: tea.Tick,
 		threadInbox: map[int64]bool{}, arrivedMain: map[int64]bool{}, arrivedThread: map[int64]bool{},
-		drafts: map[string]*draft{}, motion: newMotion(), gest: newRecognizer(), longIDs: map[int64]bool{}}
+		drafts: map[string]*draft{}, motion: newMotion(), gest: newRecognizer(), longIDs: map[int64]bool{}, raw: map[int64]bool{}}
 	m.filter = textinput.New()
 	m.filter.Prompt = "/ "
 	m.gfx = graphics{truecolor: true}
@@ -1755,6 +1756,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.toggleArchived()
 	case actOpenAgent:
 		return m.startOpenAgent()
+	case actYankRaw:
+		return m.yankRaw()
+	case actRaw:
+		m.toggleRaw()
 	case actPin:
 		m.togglePin()
 	case actRun:
@@ -1817,6 +1822,10 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case actToggleThread:
 		return m.toggleThread()
 	case actFold:
+		if m.focus != PaneSidebar && m.selectedID() != 0 {
+			m.togglePin()
+			return nil
+		}
 		return m.fold()
 	case actNextUnread:
 		return m.jumpUnread(1)

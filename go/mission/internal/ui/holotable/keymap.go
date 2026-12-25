@@ -73,8 +73,10 @@ const (
 	actYankCmd
 	actOpenFile
 	actYankFile
+	actYankRaw
 	actViewFile
 	actPin
+	actRaw
 	actRun
 	actEdit
 	actDelete
@@ -142,7 +144,7 @@ var Keymap = []Binding{
 	bind("Move", actBottom, "G", "bottom", "G"),
 	bind("Move", actHalfDown, "ctrl+d", "half a page down", "ctrl+d"),
 	bind("Move", actHalfUp, "ctrl+u", "half a page up", "ctrl+u"),
-	bind("Channels", actFold, "za", "fold or unfold the sidebar section", "z a"),
+	bind("Channels", actFold, "za", "fold or unfold the sidebar section, or a long message", "z a"),
 	bind("Channels", actNextUnread, "]", "open the next channel with unread", "]"),
 	bind("Channels", actPrevUnread, "[", "open the previous channel with unread", "["),
 	bind("Channels", actArchived, ".", "show or hide archived channels", "."),
@@ -154,9 +156,11 @@ var Keymap = []Binding{
 	bind("Views", actYank, "y", "yank the selected message id (OSC 52)", "y"),
 	bind("Views", actYankCmd, "yy", "yank its mission read ID command", "y y"),
 	bind("Views", actYankFile, "ya", "yank its attachment's stored path (1–9 picks)", "y a"),
+	bind("Views", actYankRaw, "Y", "yank its raw text", "Y"),
 	bind("Views", actViewFile, "gv", "view its attachment here (1–9 picks); a tap on 📎 too", "g v"),
 	bind("Views", actOpenFile, "gf", "open its attachment in the default app (1–9 picks)", "g f"),
 	bind("Views", actPin, "space", "expand or collapse a long message, and pin it so", "space"),
+	bind("Views", actRaw, "zr", "show its raw text, or render it again", "z r"),
 	bind("Messages", actRun, "e", "run its shell commands: pick, then enter", "e"),
 	bind("Messages", actReact, "+", "react: 1–6, or ←/→ and enter; click a pill too", "+"),
 	bind("Messages", actEdit, "E", "edit your message; enter saves, esc cancels", "E"),

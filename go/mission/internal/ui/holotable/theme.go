@@ -77,6 +77,7 @@ type palette struct {
 	badge    color.Color // the unread count pill: red, an alert
 	link     color.Color // "N replies", and links in a message
 	code     color.Color // inline code in a message
+	syntax   syntaxColors
 	newLine  color.Color // the New divider and "N new": red, an alert
 	alert    color.Color // failed, an error: red
 	warn     color.Color // a destructive action: orange, not an alert
@@ -100,24 +101,32 @@ func newPalette(dark bool) palette {
 	ld := lg.LightDark(dark)
 	c := func(light, darkHex string) color.Color { return ld(lg.Color(light), lg.Color(darkHex)) }
 	return palette{
-		text:          c(gbLFg0, gbFg0),
-		bright:        c(gbLFg, gbFg),
-		muted:         c(gbLGrey1, gbGrey1),
-		faint:         c(gbLGrey0, gbGrey0),
-		grey2:         c(gbLGrey2, gbGrey2),
-		title:         c(gbLFg, gbFg),
-		accent:        c(gbLGreen, gbGreen),
-		insert:        c(gbLYelw, gbYelw),
-		frame:         c(gbLBg5, gbBg5),
-		frameFocus:    c(gbLAqua, gbAqua),
-		line:          c(gbLLine, gbLine),
-		pillText:      c(gbLBg0, gbBg0),
-		selBg:         c(gbLBg5, gbBg5),
-		selDim:        c(gbLBg3, gbBg3),
-		solid:         c(lSolidFil, solidFill),
-		badge:         c(gbLRed, gbRed),
-		link:          c(gbLBlue, gbBlue),
-		code:          c(gbLGreen, gbGreen),
+		text:       c(gbLFg0, gbFg0),
+		bright:     c(gbLFg, gbFg),
+		muted:      c(gbLGrey1, gbGrey1),
+		faint:      c(gbLGrey0, gbGrey0),
+		grey2:      c(gbLGrey2, gbGrey2),
+		title:      c(gbLFg, gbFg),
+		accent:     c(gbLGreen, gbGreen),
+		insert:     c(gbLYelw, gbYelw),
+		frame:      c(gbLBg5, gbBg5),
+		frameFocus: c(gbLAqua, gbAqua),
+		line:       c(gbLLine, gbLine),
+		pillText:   c(gbLBg0, gbBg0),
+		selBg:      c(gbLBg5, gbBg5),
+		selDim:     c(gbLBg3, gbBg3),
+		solid:      c(lSolidFil, solidFill),
+		badge:      c(gbLRed, gbRed),
+		link:       c(gbLBlue, gbBlue),
+		code:       c(gbLGreen, gbGreen),
+		syntax: syntaxColors{
+			keyword:  c(gbLOrng, gbOrng),
+			str:      c(gbLAqua, gbAqua),
+			number:   c(gbLPurp, gbPurp),
+			function: c(gbLGreen, gbGreen),
+			typ:      c(gbLYelw, gbYelw),
+			removed:  c(gbLRed, gbRed),
+		},
 		newLine:       c(gbLRed, gbRed),
 		alert:         c(gbLRed, gbRed),
 		warn:          c(gbLOrng, gbOrng),

@@ -17,3 +17,8 @@ for (const [left, right] of [["\u25d6", "\u25d7"], ["\ue0b6", "\ue0b4"]]) {
   assert.doesNotMatch(html, /[\u25d6\u25d7\ue0b4\ue0b6]/u, "a cap glyph reached the font");
 }
 console.log("ok holo-shot pill caps");
+
+const link = toHTML("\x1b]8;;https://example.com\x1b\\docs\x1b]8;;\x1b\\ \x1b]8;;https://example.com\x07more\x1b]8;;\x07\n");
+assert.doesNotMatch(link, /example\.com|\]8;/, "a hyperlink's address reached the picture");
+assert.match(link, /docs/);
+console.log("ok holo-shot hyperlinks");
