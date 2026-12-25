@@ -55,7 +55,7 @@ const dispatchHelp = `Cold wake (the same bus store):
       After that it watches the captains this machine seated in Rex. One with no
       heartbeat for 2 minutes is seated again with its session, once; if it is
       lost again within 10 minutes, one post in the mission's channel tags
-      @commander. A machine never revives another machine's captain.
+      @commander and lands in your inbox. A machine never revives another machine's captain.
       Each turn's token usage is read from the harness transcript and
       recorded, as are those of crew and commander tabs on this machine, every
       minute: see mission usage.
@@ -170,7 +170,7 @@ func watchCaptains(ctx context.Context, s *app) {
 	for {
 		back, err := lookout.Look(time.Now(), osproc.BootedAt())
 		for _, v := range back {
-			fmt.Fprintf(os.Stderr, "mission dispatch: %s went silent; %s is back with %d runs\n", v.Handle, v.Captain, len(v.Runs))
+			fmt.Fprintf(os.Stderr, "mission dispatch: %s went silent; %s is back, %d lost runs restarted\n", v.Handle, v.Captain, len(v.Runs))
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "mission dispatch: captains:", err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,8 +78,8 @@ func (d *lookoutDesk) seated() []string {
 func assertCaptainLost(t *testing.T, d *lookoutDesk, cause string) {
 	t.Helper()
 	ms := d.lost()
-	if len(ms) != 1 || ms[0].Channel != "m/"+d.h || ms[0].Author != watchUser+"/captain-test-mission" || len(ms[0].Mentions) != 1 || ms[0].Mentions[0] != watchCommander || !strings.Contains(ms[0].Text, cause) {
-		t.Fatalf("want one post tagging the commander with %q: %+v", cause, ms)
+	if len(ms) != 1 || ms[0].Channel != "m/"+d.h || ms[0].Author != watchUser+"/captain-test-mission" || !slices.Equal(ms[0].Mentions, []string{watchUser, watchCommander}) || !strings.Contains(ms[0].Text, cause) {
+		t.Fatalf("want one post tagging the commander and the general with %q: %+v", cause, ms)
 	}
 }
 
