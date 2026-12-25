@@ -8,7 +8,7 @@ import (
 )
 
 func TestDecisionReplyBriefingUsesHarnessDelivery(t *testing.T) {
-	for _, name := range []string{"pi", "claude", ""} {
+	for _, name := range []string{"pi", "claude", "agy", ""} {
 		t.Run(name, func(t *testing.T) {
 			r := mission.Record{
 				Handle: "dotfiles/decision-delivery",

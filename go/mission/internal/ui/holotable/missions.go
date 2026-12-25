@@ -116,7 +116,7 @@ func WithMissionModels(models map[string][]string) Option {
 }
 
 var (
-	trooperHarnesses = []string{"pi", "claude", "codex"}
+	trooperHarnesses = []string{"pi", "claude", "codex", "agy"}
 	judgeHarnesses   = []string{"pi"}
 )
 
