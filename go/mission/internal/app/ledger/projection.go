@@ -119,7 +119,7 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 	if pr := r.State.PullRequest; pr != nil {
 		switch {
 		case pr.URL != "" && pr.URL != s.pullRequest.URL:
-			add("", "", pullRequestEvent, "pull-request/"+pr.URL, r.Mission.Title+" succeeded. Its pull request is open: "+pr.URL)
+			add("", "", pullRequestEvent, "pull-request/"+pr.URL, "The mission succeeded. Its pull request is open: "+pr.URL)
 		case r.State.PullRequestFailed() && pr.Error != s.pullRequest.Error:
 			add("", "", pullRequestFailedEvent, fmt.Sprintf("%d/pull-request-failed", r.State.Revision+1), "The mission succeeded, but its pull request did not open.\n\n```\n"+pr.Error+"\n```\n\nRetry with `"+mission.PullRequestCommand(r.Handle)+"`.")
 		}

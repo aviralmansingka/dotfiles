@@ -47,7 +47,7 @@ func humanLines(v any, e error) []string {
 		if x.Already {
 			return []string{x.Handle + " already has " + x.URL}
 		}
-		return []string{x.Handle + " opened " + x.URL}
+		return []string{x.Handle + " now has " + x.URL}
 	case mission.Claim:
 		return []string{fmt.Sprintf("%s %s claimed by %s (run %s); brief %s; finish with: mission complete %s %s", x.Handle, x.Step.ID, x.Attempt.Agent, x.Attempt.ID, x.Environment["MISSION_BRIEF"], x.Handle, x.Step.ID)}
 	case runs.OpenView:
