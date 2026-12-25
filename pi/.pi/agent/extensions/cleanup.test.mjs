@@ -256,6 +256,27 @@ try {
 	};
 
 	{
+		const entries = ext.parseWorktreeList([
+			"worktree /wt/fix-x\nbranch refs/heads/fix-x",
+			"worktree /wt/fix-x-S01\ndetached",
+			"worktree /wt/fix-x-S02\nbranch refs/heads/fix-x-S02",
+			"worktree /wt/fix-x-S01-S01-revive\ndetached",
+			"worktree /wt/fix-x-sortie-2-S01\ndetached",
+			"worktree /wt/fix-x-other\ndetached",
+		].join("\n\n"));
+		const stepPaths = ext.mergedStepPaths(entries, "/wt/fix-x");
+		assert.deepEqual(stepPaths, ["/wt/fix-x-S01", "/wt/fix-x-S01-S01-revive", "/wt/fix-x-sortie-2-S01"]);
+		const calls = [];
+		const report = ext.executeCleanup({ ...stepOrderFacts, stepPaths }, (cwd, args) => {
+			calls.push(args.join(" "));
+			if (args.includes("/wt/fix-x-S01")) throw new Error("contains modified or untracked files");
+		});
+		assert.deepEqual(calls.slice(1, 5), [...stepPaths, "/wt/fix-x"].map((path) => `worktree remove ${path}`));
+		assert.equal(report.worktreeRemoved, true);
+		assert.match(ext.buildConfirmMessage({ ...stepOrderFacts, stepPaths }), /3 merged step worktree/);
+	}
+
+	{
 		const calls = [];
 		const report = ext.executeCleanup(
 			stepOrderFacts,

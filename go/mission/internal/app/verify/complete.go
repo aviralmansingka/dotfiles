@@ -173,6 +173,11 @@ func (s *Verifier) Complete(h, stepID string, req CompleteReq) (Completion, erro
 		return out, e
 	}
 	if req.Briefing != nil {
+		if a, e := mission.FindAttempt(&r.State, out.Attempt); e != nil {
+			return out, e
+		} else if _, e = s.Worktree.Sync(r, *a); e != nil {
+			return out, e
+		}
 		if r, e = prep.Verify(h, out.Attempt); e != nil {
 			return out, e
 		}

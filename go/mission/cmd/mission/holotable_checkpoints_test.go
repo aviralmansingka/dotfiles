@@ -39,6 +39,7 @@ func TestHolotableApprovesThroughTheAcceptUseCase(t *testing.T) {
 }
 
 func TestHolotableSendsBackThroughTheRetryUseCase(t *testing.T) {
+	t.Setenv(cliMode, "1")
 	f := newLedgerCLI(t, 2, true)
 	f.claim("S01")
 	f.ok(ledgerTrooper, "complete", f.handle, "S01", "--brief", f.brief)

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/harness"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/seat"
@@ -423,7 +424,7 @@ func (s *Agents) detach(r mission.Record, a mission.Attempt) (cwd, commit string
 }
 
 func (s *Agents) Isolate(r mission.Record, a mission.Attempt, session string, shared bool) (cwd, moved string, err error) {
-	if mission.Active(a) || r.State.Runtime == nil || r.State.Runtime.Cwd != a.Cwd {
+	if mission.Active(a) || r.State.Runtime == nil || r.State.Runtime.Cwd != a.Cwd && !claims.ManagedStep(r, a) {
 		return a.Cwd, session, nil
 	}
 	cwd = reviveDir(a)

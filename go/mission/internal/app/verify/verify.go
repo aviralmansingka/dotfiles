@@ -66,6 +66,7 @@ func (s *Verifier) Verify(h, id string) (mission.Record, error) {
 		return current, e
 	}
 	logs := run.Execute(s.Checks, attempt.Cwd, before)
+	after := s.Subject(current, attempt, st)
 	return s.Ledger.Update(h, func(r *mission.Record) error {
 		a, e := r.State.HeldRun(id)
 		if e != nil {
@@ -74,12 +75,11 @@ func (s *Verifier) Verify(h, id string) (mission.Record, error) {
 		if a.Verifying != run.ID {
 			return mission.Problem("stale_attempt", "a newer check run replaced this one")
 		}
-		return s.recordVerification(r, a, st, &run, before, logs)
+		return s.recordVerification(r, a, st, &run, before, after, logs)
 	})
 }
 
-func (s *Verifier) recordVerification(r *mission.Record, a *mission.Attempt, st mission.Step, run *mission.Verification, before mission.Snapshot, logs [][]byte) error {
-	after := s.Subject(*r, *a, st)
+func (s *Verifier) recordVerification(r *mission.Record, a *mission.Attempt, st mission.Step, run *mission.Verification, before, after mission.Snapshot, logs [][]byte) error {
 	if after.Hash != before.Hash || after.ArtifactHash != before.ArtifactHash {
 		run.InputChanged()
 	} else if a.Briefing && before.ArtifactErr == nil {
@@ -162,6 +162,27 @@ func (s *Verifier) CheckRun(h, id string) (any, error) {
 	return v, nil
 }
 
+func (s *Verifier) Refresh(h, checkpoint string) (bool, error) {
+	r, e := s.Ledger.Load(h)
+	if e != nil {
+		return false, e
+	}
+	id, e := ledger.ReviewTarget(r, checkpoint)
+	if e != nil {
+		return false, nil
+	}
+	a, e := mission.FindAttempt(&r.State, r.State.Checkpoints[id].Attempt)
+	if e != nil || !s.Verified(r, *a) {
+		return false, nil
+	}
+	moved, e := s.Worktree.Sync(r, *a)
+	if e != nil || !moved {
+		return moved, e
+	}
+	_, e = s.reopen(h, id, "the mission branch moved since the checks ran")
+	return true, e
+}
+
 func (s *Verifier) reopen(h, id, note string) (mission.Record, error) {
 	var current mission.Record
 	var attempt mission.Attempt
@@ -203,6 +224,7 @@ func (s *Verifier) reopen(h, id, note string) (mission.Record, error) {
 		return current, e
 	}
 	logs := run.Execute(s.Checks, attempt.Cwd, before)
+	after := s.Subject(current, attempt, st)
 	var failed error
 	rec, e := s.Ledger.Update(h, func(r *mission.Record) error {
 		a, e := mission.FindAttempt(&r.State, attempt.ID)
@@ -212,7 +234,7 @@ func (s *Verifier) reopen(h, id, note string) (mission.Record, error) {
 		if a.Verifying != run.ID {
 			return mission.Problem("stale_attempt", "verification no longer owns this attempt")
 		}
-		if e = s.recordVerification(r, a, st, &run, before, logs); e != nil {
+		if e = s.recordVerification(r, a, st, &run, before, after, logs); e != nil {
 			return e
 		}
 		if mission.AllPassed(run, st) {
