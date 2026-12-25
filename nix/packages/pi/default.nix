@@ -52,7 +52,7 @@ buildNpmPackage rec {
   + (
     if baoExecPaths == [ ] then
       ''
-        makeWrapper ${nodejs}/bin/node $out/bin/pi --add-flags "$out/${cli}"${
+        makeWrapper ${nodejs}/bin/node $out/bin/pi --add-flags "--import ${./withhold-key.mjs}" --add-flags "$out/${cli}"${
           lib.optionalString (localEnvFile != "") " --run ${lib.escapeShellArg loadLocalKey}"
         }
       ''
@@ -63,6 +63,7 @@ buildNpmPackage rec {
           --add-flags ${lib.escapeShellArg (builtins.head baoExecPaths)} \
           --add-flags -- ${innerLayers} \
           --add-flags ${nodejs}/bin/node \
+          --add-flags "--import ${./withhold-key.mjs}" \
           --add-flags "$out/${cli}"
       ''
   )

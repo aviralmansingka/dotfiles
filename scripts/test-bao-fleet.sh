@@ -222,7 +222,7 @@ else
   check "after: reading any policy is refused (403)" \
     [ "$(svc GET sys/policies/acl/fleet-host)" = 403 ]
 
-  body='{"token_policies":"fleet-host","token_ttl":600,"token_max_ttl":900,"token_explicit_max_ttl":900,"token_no_default_policy":true,"bind_secret_id":true,"secret_id_ttl":43200,"secret_id_num_uses":8}'
+  body='{"token_policies":"fleet-host","token_ttl":600,"token_max_ttl":900,"token_explicit_max_ttl":900,"token_no_default_policy":true,"bind_secret_id":true,"secret_id_ttl":43200,"secret_id_num_uses":0}'
   check "legit: create fleet-host-test01 with exactly \"fleet-host\" (the provisioner's body) (204)" \
     [ "$(svc POST auth/approle/role/fleet-host-test01 "$body")" = 204 ]
   check "legit: create fleet-host-test02 the same way (204)" \
@@ -301,6 +301,9 @@ else
   else
     fail "legit: bao-exec with the credential file: $(cat "$tmp/bao-exec.err")"
   fi
+  check "legit: the host's one credential survives 12 starts" \
+    bash -c 'for _ in $(seq 12); do env HOME="$0" BAO_EXEC_ADDR="$1" bash "$2" shared/opengateway -- true || exit 1; done' \
+    "$tmp/host" "$BAO_ADDR" "$REPO/nix/packages/bao-exec/bao-exec.sh"
   check "legit: bao-exec on another host's tree exits 72 (read denied)" \
     bash -c 'env HOME="$0" BAO_EXEC_ADDR="$1" bash "$2" hosts/fleet-host-test02/canary -- true 2>/dev/null; [ "$?" = 72 ]' \
     "$tmp/host" "$BAO_ADDR" "$REPO/nix/packages/bao-exec/bao-exec.sh"
