@@ -214,3 +214,20 @@ func TestDispatchNeedsTheLinearTeamsAgentsMayUse(t *testing.T) {
 		t.Fatal("asked for a token with no team limit")
 	}
 }
+
+func TestLoginsForAnOpenPaneFollowTheChannelAndExpireWithTheFirstToken(t *testing.T) {
+	f := newDispatchFixture(t)
+	f.cfg.GitHub = GitHubPolicy{Repos: []string{"dotfiles"}, Channels: map[string][]string{"m/vault/*": {"vault"}}}
+	f.cfg.Linear.Teams = []string{"MTEST"}
+	gh := &fakeIssuer{env: map[string]string{"GH_TOKEN": "ghs_pane"}, lifetime: time.Hour}
+	d := New(f.store, f.cfg, fakeHarnesses, nil, nil)
+	d.GitHub, d.Linear = gh, &fakeIssuer{env: map[string]string{"LINEAR_API_KEY": "lin_pane"}, lifetime: 24 * time.Hour}
+	env, expires, err := d.Logins(context.Background(), "commander", "m/vault/x")
+	must(t, err)
+	if env["GH_TOKEN"] != "ghs_pane" || env["LINEAR_API_KEY"] != "lin_pane" || !slices.Equal(gh.requests[0].Repos, []string{"vault"}) {
+		t.Fatalf("env %v, request %+v", env, gh.requests[0])
+	}
+	if left := time.Until(expires); left < 59*time.Minute || left > time.Hour {
+		t.Fatalf("expires in %s", left)
+	}
+}

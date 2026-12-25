@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"mission.local/prototype/internal/adapters/loginsock"
 	"mission.local/prototype/internal/adapters/osproc"
 	"mission.local/prototype/internal/adapters/sqlitebus"
 	dispatchapp "mission.local/prototype/internal/app/dispatch"
@@ -45,7 +46,10 @@ const dispatchHelp = `Cold wake (the same bus store):
       a Linear access token (LINEAR_API_KEY); the rotating refresh token stays
       sealed in the bus database. The config's linear: section lists the team
       keys agents may use (teams: [KEY...]); a turn gets no token while the
-      Linear app can reach any other team.
+      Linear app can reach any other team. A pi session answering a tag from its
+      Rex pane gets the same tokens for its shell commands from this process,
+      over a private socket in the state directory, and new ones before they
+      expire. They stay in memory and go when the turn ends.
       The bus may be a file, a database or the lab's server over https, and
       several dispatchers may share it. A repo's machine (mission repo machine)
       or a mission's machine:NAME label says which one answers in that mission's
@@ -124,6 +128,11 @@ func cmdDispatch(a Args, parseErr error) int {
 		if _, err := s.Procs.LookPath("rex"); err == nil {
 			d.Panes = crew
 			s.Dispatches = func() bool { return true }
+			if !a.Has("once") {
+				if err := offerLogins(ctx, d, s.Store.Root()); err != nil {
+					return emit(nil, err)
+				}
+			}
 			d.Cody = &dispatchapp.Tabs{Ledger: s.ledger(), Repos: s.Store.Repos, Seats: s.seats(), Commander: s.commander(), Machine: s.Git.Machine()}
 		}
 		if !a.Has("once") {
@@ -146,6 +155,19 @@ func cmdDispatch(a Args, parseErr error) int {
 	err = d.Run(ctx, a.Has("once"))
 	jobs, jerr := d.Jobs(context.Background())
 	return emit(map[string]any{"jobs": jsonList(jobs)}, errors.Join(err, jerr))
+}
+
+func offerLogins(ctx context.Context, d *dispatchapp.Dispatcher, state string) error {
+	if d.GitHub == nil && d.Linear == nil {
+		return loginsock.Withdraw(state)
+	}
+	return loginsock.Serve(ctx, state, func(ctx context.Context, a loginsock.Ask) (loginsock.Login, error) {
+		env, expires, err := d.Logins(ctx, a.Actor, a.Channel)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "mission dispatch: logins for %s in %s: %v\n", a.Actor, a.Channel, err)
+		}
+		return loginsock.Login{Env: env, Expires: expires}, err
+	})
 }
 
 func recoverMissions(ctx context.Context, s *app) {
