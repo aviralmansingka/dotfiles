@@ -39,3 +39,25 @@ func Span(d time.Duration) string {
 	}
 	return s
 }
+
+const haltLookEvery = time.Second
+
+func Halted(l *Ledger, h string, done <-chan struct{}) <-chan mission.Record {
+	out := make(chan mission.Record, 1)
+	go func() {
+		tick := time.NewTicker(haltLookEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				if r, e := l.Load(h); e == nil && (r.State.Status == mission.StatusStopped || r.State.Status == mission.StatusCanceled) {
+					out <- r
+					return
+				}
+			}
+		}
+	}()
+	return out
+}

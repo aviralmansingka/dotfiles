@@ -249,9 +249,18 @@ func (s *Captains) SuperviseCaptain(h string, n int, headless, resume bool) (any
 		return nil, mission.Problem("process_start_failed", "%v", e)
 	}
 	done := make(chan struct{})
+	halt := ledger.Halted(s.Ledger, h, done)
 	go func() {
 		tick := time.NewTicker(s.BeatEvery)
 		defer tick.Stop()
+		stop := func() {
+			_ = p.Signal(syscall.SIGTERM)
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				_ = p.Signal(syscall.SIGKILL)
+			}
+		}
 		pulse := captainPulse{Captains: s, record: r}
 		pulse.beat(time.Now())
 		for {
@@ -259,14 +268,12 @@ func (s *Captains) SuperviseCaptain(h string, n int, headless, resume bool) (any
 			case <-done:
 				return
 			case <-sigs:
+			case <-halt:
+				stop()
+				return
 			case <-tick.C:
 				if r, e := s.Ledger.Load(h); e == nil && ledger.Relieved(r, n) {
-					_ = p.Signal(syscall.SIGTERM)
-					select {
-					case <-done:
-					case <-time.After(2 * time.Second):
-						_ = p.Signal(syscall.SIGKILL)
-					}
+					stop()
 					return
 				}
 				pulse.beat(time.Now())
