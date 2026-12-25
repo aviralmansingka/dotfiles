@@ -211,7 +211,7 @@ func cmdHolotable(a Args, parseErr error) int {
 		opts = append(opts, holotable.WithTasks(tasks), holotable.WithProjects(holotable.NewDemoProjects()), holotable.WithMissions(holotable.NewDemoMissions(time.Now())), holotable.WithMissionRepo("dotfiles"))
 	}
 	if !a.Has("demo") {
-		go followTrackers(ctx, statePath(a), s, 10*time.Second, func(context.Context, error) {})
+		go followTrackers(ctx, statePath(a), s, 10*time.Second, false, func(context.Context, error) {})
 		opts = append(opts, holotable.WithCheckpoints(holotableCheckpoints{vault: statePath(a)}), holotable.WithTaskRunner(holotableTaskRunner{vault: statePath(a)}), holotable.WithAgents(newHolotableAgents(statePath(a))), holotableTasks(statePath(a), s))
 		if projects, ok := holotableProjectSource(statePath(a), s); ok {
 			opts = append(opts, projects)

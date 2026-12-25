@@ -2,10 +2,13 @@ package missions
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
 )
+
+var ErrNoLogin = errors.New("no tracker login here")
 
 type Doc struct {
 	Handle     string          `json:"handle"`

@@ -162,7 +162,9 @@ func (s *Sync) Push(ctx context.Context, handle string) error {
 	if err != nil || len(q) == 0 {
 		return err
 	}
-	if err := s.push(ctx, handle); err != nil {
+	if err := s.push(ctx, handle); errors.Is(err, missions.ErrNoLogin) {
+		return nil
+	} else if err != nil {
 		return errors.Join(err, s.Outbox.RetryOutbox(ctx, handle, q[0].Event.ID, time.Now().Add(backoff(q[0].Tries+1)), err.Error()))
 	}
 	return nil
