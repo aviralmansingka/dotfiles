@@ -29,7 +29,8 @@ func (s *Claims) AttachHarness(h, stepID string, req HarnessAttach) (mission.Cla
 	if req.SessionID == "" {
 		return mission.Claim{}, mission.Problem("usage", "attach needs --session-id: mission attach REPO/SLUG --harness %s --session-id ID", hs.Name)
 	}
-	if req.SessionFile == "" {
+	given := req.SessionFile
+	if given == "" {
 		if r, e := s.Ledger.Load(h); e == nil && r.State.Runtime != nil {
 			req.SessionFile = hs.TranscriptFile(r.State.Runtime.Cwd, req.SessionID)
 		}
@@ -50,7 +51,7 @@ func (s *Claims) AttachHarness(h, stepID string, req HarnessAttach) (mission.Cla
 		if e != nil {
 			return e
 		}
-		a.AttachHarness(hs.Name, req.SessionID, req.SessionFile, req.PID, harness.SeatFromEnv())
+		a.AttachHarness(hs.Name, req.SessionID, cmp.Or(given, hs.TranscriptFile(a.Cwd, req.SessionID)), req.PID, harness.SeatFromEnv())
 		found = true
 		out, e = s.EmitClaim(*r, *a)
 		return e

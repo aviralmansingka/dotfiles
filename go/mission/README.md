@@ -143,7 +143,8 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   recorded base, in the same worktree. `mission cancel REPO/SLUG --note TEXT`
   cancels a mission without deleting its history.
 - `mission accept REPO/SLUG [C02] --note TEXT` accepts a checkpoint and
-  squash-merges its checked step. Omit the id only when one waits. It never reruns checks.
+  squash-merges its checked step. Omit the id only when one waits. It reruns
+  checks only when a parallel step has merged since they ran.
 - `mission open STEP [RUN]` focuses the run's live rex block, opens a window with
   its resume command (`--go` runs it), opens its transcript, or prints the
   command for another machine.

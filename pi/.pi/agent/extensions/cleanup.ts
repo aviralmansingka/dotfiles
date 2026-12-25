@@ -423,11 +423,21 @@ export interface CleanupFacts {
 	dirtyCount: number;
 	aheadCount: number | null;
 	upstreamGone: boolean;
+	stepPaths?: string[];
 }
 
 export type CleanupFactsResult =
 	| { ok: true; facts: CleanupFacts }
 	| { ok: false; reason: string };
+
+const STEP_SUFFIX = /^(-sortie-\d+)?-S\d+(-S\d+-revive)?$/;
+
+export function mergedStepPaths(entries: WorktreeEntry[], worktreePath: string): string[] {
+	return entries
+		.filter(({ path, detached }) =>
+			detached && path.startsWith(worktreePath) && STEP_SUFFIX.test(path.slice(worktreePath.length)))
+		.map(({ path }) => path);
+}
 
 export function collectCleanupFacts(
 	cwd: string,
@@ -567,6 +577,7 @@ export function collectCleanupFacts(
 			dirtyCount,
 			aheadCount,
 			upstreamGone,
+			stepPaths: mergedStepPaths(entries, currentEntry.path),
 		},
 	};
 }
@@ -583,6 +594,9 @@ export function buildConfirmMessage(
 			? `Remote:    ${facts.remote} branch ${facts.remoteBranch}`
 			: "Remote:    none (local only, never pushed)",
 	];
+	if (facts.stepPaths?.length) {
+		lines.push(`Steps:     ${facts.stepPaths.length} merged step worktree(s) close too`);
+	}
 	if (rex) {
 		const target = rex.session
 			? rexTarget(facts, mission)
@@ -808,6 +822,10 @@ export function executeCleanup(
 			ALREADY_GONE.remote,
 		);
 		report.remoteDeleted = report.steps.remote.ok;
+	}
+
+	for (const path of facts.stepPaths ?? []) {
+		attemptStep(run, facts.mainPath, ["worktree", "remove", path], ALREADY_GONE.worktree);
 	}
 
 	report.steps.worktree = attemptStep(
