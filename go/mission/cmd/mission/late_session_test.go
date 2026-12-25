@@ -96,9 +96,13 @@ func TestLateSessionSurvivesStopAndResume(t *testing.T) {
 			t.Fatalf("stop keeps the claim and session: %+v", stopped)
 		}
 		t.Setenv("FAKE_CAPTAIN", "")
-		t.Setenv("FAKE_TROOPER", "")
 		general(t, s, "resume", h)
-		wantLateResume(t, late, c.waitCalls(t, late.name, 2)[1], before.SessionID)
+		resumed := c.waitCalls(t, late.name, 2)[1]
+		wantLateResume(t, late, resumed, before.SessionID)
+		waitFor(t, "the resumed process on the record", func() bool {
+			a := latestRun(t, s, h)
+			return a.PID == resumed.PID && !a.ProcessExited && a.ExitCode == 0
+		})
 	})
 }
 

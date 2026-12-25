@@ -210,7 +210,7 @@ func (s State) Replayed(eventID, run, finger string) (found, conflict bool) {
 }
 
 func (a *Attempt) ProcessStarted(pid int, program string) {
-	a.PID = pid
+	a.PID, a.ProcessExited, a.ExitCode = pid, false, 0
 	a.event("process-start", fmt.Sprintf("Tracked process %d started: %s", pid, program))
 }
 
