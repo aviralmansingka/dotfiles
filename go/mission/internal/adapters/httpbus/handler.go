@@ -57,8 +57,9 @@ const Admin = "*"
 // user principal (ana) acts as ana and ana/*, an agent principal (ana/captain)
 // only as itself, and Admin as anyone.
 type Handler struct {
-	Backend Backend
-	Tokens  map[string]string
+	Backend  Backend
+	Tokens   map[string]string
+	Trackers missions.TrackerProjects
 	// MaxWait caps a long-poll; zero means MaxWait.
 	MaxWait time.Duration
 }

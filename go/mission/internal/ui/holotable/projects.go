@@ -3,6 +3,7 @@ package holotable
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -14,12 +15,15 @@ import (
 
 type ProjectBook struct {
 	Projects []mission.Project
+	Repos    []string
 	Labels   map[string]mission.Labels
 	Status   map[string]string
 }
 
 type ProjectSource interface {
 	Book(ctx context.Context) (ProjectBook, error)
+	Create(ctx context.Context, p mission.Project) error
+	TrackerProjects(ctx context.Context) ([]mission.TrackerProject, error)
 }
 
 func WithProjects(p ProjectSource) Option { return func(m *Model) { m.projects = p } }
@@ -30,14 +34,15 @@ type bookMsg struct {
 }
 
 type archivedMsg struct {
-	path     string
+	paths    []string
+	asked    int
 	archived bool
 	err      error
 }
 
 type archiveAsk struct {
-	path   string
-	status string
+	paths []string
+	name  string
 }
 
 func (m *Model) loadBook() tea.Cmd {
@@ -74,6 +79,7 @@ func (m *Model) applyBook(v bookMsg) tea.Cmd {
 	}
 	m.book = v.book
 	m.clampProjects()
+	m.showMade()
 	return tea.Batch(m.rebuildSide(), m.saveIfPruned())
 }
 
@@ -99,30 +105,57 @@ func (m *Model) archiveTarget() (string, bool) {
 }
 
 func (m *Model) startArchive() tea.Cmd {
-	path, ok := m.archiveTarget()
-	if !ok {
+	paths, name := m.archiveTargets()
+	if len(paths) == 0 {
 		m.flash = "select a channel in the sidebar or the Projects view to archive it"
 		return nil
 	}
-	ch, _ := m.channel(path)
-	if ch.ArchivedAt != nil {
-		return m.setArchived(path, false)
+	var live []string
+	for _, p := range paths {
+		if ch, _ := m.channel(p); ch.ArchivedAt == nil {
+			live = append(live, p)
+		}
 	}
-	m.archiving = &archiveAsk{path: path, status: m.book.Status[path]}
+	if len(live) == 0 {
+		return m.setArchived(paths, false)
+	}
+	m.archiving = &archiveAsk{paths: live, name: name}
 	return nil
+}
+
+func (m *Model) archiveTargets() (paths []string, name string) {
+	if m.focus == PaneMain && m.view.kind == entryProjects {
+		if marked := m.markedPaths(); len(marked) > 0 {
+			return marked, ""
+		}
+		if r, ok := m.projRow(); ok && r.path == "" {
+			return m.sectionPaths(r.section), r.name
+		}
+	}
+	if path, ok := m.archiveTarget(); ok {
+		return []string{path}, ""
+	}
+	return nil, ""
 }
 
 func (m *Model) archiveKey(msg tea.KeyPressMsg) tea.Cmd {
 	ask := m.archiving
 	m.archiving = nil
 	if msg.String() != "y" && msg.String() != "Y" {
-		m.flash = "#" + channelName(ask.path) + " kept"
+		m.flash = channelsNamed(ask.paths) + " kept"
 		return nil
 	}
-	return m.setArchived(ask.path, true)
+	return m.setArchived(ask.paths, true)
 }
 
-func (m *Model) setArchived(path string, archived bool) tea.Cmd {
+func channelsNamed(paths []string) string {
+	if len(paths) == 1 {
+		return "#" + channelName(paths[0])
+	}
+	return fmt.Sprintf("%d channels", len(paths))
+}
+
+func (m *Model) setArchived(paths []string, archived bool) tea.Cmd {
 	a, ok := m.store.(bus.Archiver)
 	if !ok {
 		m.flash = "this bus cannot archive channels"
@@ -130,30 +163,45 @@ func (m *Model) setArchived(path string, archived bool) tea.Cmd {
 	}
 	ctx, actor := m.ctx, m.actor
 	return func() tea.Msg {
-		return archivedMsg{path: path, archived: archived, err: a.ArchiveChannel(ctx, actor, path, archived)}
+		out := archivedMsg{archived: archived, asked: len(paths)}
+		for _, path := range paths {
+			if out.err = a.ArchiveChannel(ctx, actor, path, archived); out.err != nil {
+				break
+			}
+			out.paths = append(out.paths, path)
+		}
+		return out
 	}
 }
 
 func (m *Model) applyArchived(v archivedMsg) tea.Cmd {
-	if v.err != nil {
-		m.flash = "archive failed: " + v.err.Error()
-		return nil
-	}
 	for i := range m.channels {
-		if m.channels[i].Path == v.path {
-			if v.archived {
-				at := m.at
-				m.channels[i].ArchivedAt, m.channels[i].ArchivedBy = &at, m.actor
-			} else {
-				m.channels[i].ArchivedAt, m.channels[i].ArchivedBy = nil, ""
-			}
+		if !slices.Contains(v.paths, m.channels[i].Path) {
+			continue
+		}
+		delete(m.projMarks, m.channels[i].Path)
+		if v.archived {
+			at := m.at
+			m.channels[i].ArchivedAt, m.channels[i].ArchivedBy = &at, m.actor
+		} else {
+			m.channels[i].ArchivedAt, m.channels[i].ArchivedBy = nil, ""
 		}
 	}
+	did, failed := "restored ", "restore"
 	if v.archived {
-		m.flash = "archived #" + channelName(v.path) + " · . shows archived, A restores"
-	} else {
-		m.flash = "restored #" + channelName(v.path)
+		did, failed = "archived ", "archive"
 	}
+	switch {
+	case v.err != nil && len(v.paths) > 0:
+		m.flash = fmt.Sprintf("%s%d of %d, then: %s", did, len(v.paths), v.asked, v.err)
+	case v.err != nil:
+		m.flash = failed + " failed: " + v.err.Error()
+	case v.archived:
+		m.flash = did + channelsNamed(v.paths) + " · . shows archived, A restores"
+	default:
+		m.flash = did + channelsNamed(v.paths)
+	}
+	m.clampProjects()
 	return tea.Batch(m.rebuildSide(), m.loadSidebar())
 }
 
@@ -199,24 +247,59 @@ func (m *Model) statusColor(status string) lg.Style {
 func (m *Model) archiveBox() string {
 	ask := m.archiving
 	muted, text := m.pal.fg(m.pal.muted), m.pal.fg(m.pal.text)
-	where := "Channels"
-	if sec := m.sectionOf(ask.path); sec != channelsSection {
-		where = strings.TrimPrefix(strings.TrimPrefix(sec, "p/"), "m/")
+	title := "Archive " + channelsNamed(ask.paths)
+	if ask.name != "" {
+		title += " of " + ask.name
 	}
-	body := []string{m.pal.fg(m.pal.title).Bold(true).Render("Archive #" + channelName(ask.path) + "?"), "",
-		m.pal.fg(m.pal.link).Render(where) + muted.Render(" · "+ask.path)}
-	if ask.status != "" {
-		body = append(body, m.statusColor(ask.status).Render(missionStatusGlyph(ask.status)+" ")+text.Render("mission "+ask.status))
+	body := []string{m.pal.fg(m.pal.title).Bold(true).Render(title + "?"), ""}
+	shown := ask.paths
+	if room := max(1, m.height-16); len(shown) > room {
+		shown = shown[:room]
+	}
+	running := 0
+	for _, path := range ask.paths {
+		if s := m.book.Status[path]; s != "" && !mission.MissionStatus(s).Finished() {
+			running++
+		}
+	}
+	for _, path := range shown {
+		status := m.book.Status[path]
+		if len(ask.paths) == 1 {
+			where := "Channels"
+			if sec := m.sectionOf(path); sec != channelsSection {
+				where = strings.TrimPrefix(strings.TrimPrefix(sec, "p/"), "m/")
+			}
+			body = append(body, m.pal.fg(m.pal.link).Render(where)+muted.Render(" · "+path))
+			if status != "" {
+				body = append(body, m.statusColor(status).Render(missionStatusGlyph(status)+" ")+text.Render("mission "+status))
+			}
+			continue
+		}
+		line := text.Render("# " + channelName(path))
+		if status != "" {
+			line += "  " + m.statusColor(status).Render(missionStatusGlyph(status)+" ") + muted.Render(status)
+		}
+		body = append(body, line)
+	}
+	if more := len(ask.paths) - len(shown); more > 0 {
+		body = append(body, muted.Render(fmt.Sprintf("and %d more", more)))
 	}
 	body = append(body, "",
 		muted.Render("• ")+text.Render("hidden from the sidebar and the Projects view"),
-		muted.Render("• ")+text.Render("its history is kept and stays searchable"),
+		muted.Render("• ")+text.Render("history is kept and stays searchable"),
 		muted.Render("• ")+text.Render(". shows archived channels; A on one restores it"))
-	if s := mission.MissionStatus(ask.status); ask.status != "" && !s.Finished() {
-		body = append(body, "", m.pal.fg(m.pal.warn).Render("! the mission is "+ask.status+"; archiving does not stop it"))
+	switch {
+	case running > 0 && len(ask.paths) == 1:
+		body = append(body, "", m.pal.fg(m.pal.warn).Render("! the mission is "+m.book.Status[ask.paths[0]]+"; archiving does not stop it"))
+	case running > 0:
+		body = append(body, "", m.pal.fg(m.pal.warn).Render(fmt.Sprintf("! %s not finished; archiving stops nothing", plural(running, "mission is", "missions are"))))
 	}
 	body = append(body, "", m.tag(m.pal.warn, m.pal.pillText, true, " y ")+text.Render(" archive   ")+
-		m.tag(m.pal.solid, m.pal.insert, true, " any key ")+text.Render(" keep it"))
+		m.tag(m.pal.solid, m.pal.insert, true, " any key ")+text.Render(" keep "+map[bool]string{true: "it", false: "them"}[len(ask.paths) == 1]))
+	return m.dialog(body)
+}
+
+func (m *Model) dialog(body []string) string {
 	w := 0
 	for _, l := range body {
 		w = max(w, lg.Width(l))
@@ -227,15 +310,4 @@ func (m *Model) archiveBox() string {
 
 func archivedLabel(ch sectionChannel) string {
 	return fmt.Sprintf("◌ %s", ch.Name)
-}
-
-type DemoProjects struct{}
-
-func (DemoProjects) Book(context.Context) (ProjectBook, error) {
-	missions := mission.Labels{"project": "missions"}
-	return ProjectBook{
-		Projects: []mission.Project{{Name: "Missions", Repo: "dotfiles", Label: "project:missions"}, {Name: "dotfiles", Repo: "dotfiles"}},
-		Labels:   map[string]mission.Labels{"m/dotfiles/bus-store": missions, "m/dotfiles/holotable-comms": missions},
-		Status:   map[string]string{"m/dotfiles/bus-store": string(mission.StatusRunning), "m/dotfiles/holotable-comms": string(mission.StatusSucceeded)},
-	}, nil
 }

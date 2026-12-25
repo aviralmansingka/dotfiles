@@ -2,18 +2,21 @@ package httpbus
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/missions"
 )
 
 var (
-	_ missions.Missions = (*Client)(nil)
-	_ missions.Outbox   = (*Client)(nil)
-	_ missions.Repos    = (*Client)(nil)
-	_ missions.Projects = (*Client)(nil)
+	_ missions.Missions        = (*Client)(nil)
+	_ missions.Outbox          = (*Client)(nil)
+	_ missions.Repos           = (*Client)(nil)
+	_ missions.Projects        = (*Client)(nil)
+	_ missions.TrackerProjects = (*Client)(nil)
 )
 
 const missionCallLimit = 16 << 20
@@ -108,6 +111,12 @@ func missionMethods() map[string]method {
 		"mission_projects": call(false, func(ctx context.Context, h *Handler, p string, _ struct{}) (any, error) {
 			return h.Backend.MissionProjects(ctx)
 		}),
+		"mission_tracker_projects": call(false, func(ctx context.Context, h *Handler, p string, _ struct{}) (any, error) {
+			if h.Trackers == nil {
+				return nil, fmt.Errorf("%w: this bus server reads no trackers", bus.ErrInvalid)
+			}
+			return h.Trackers.TrackerProjects(ctx)
+		}),
 		"mission_project_put": call(false, func(ctx context.Context, h *Handler, p string, pr mission.Project) (any, error) {
 			return nil, h.Backend.PutMissionProject(ctx, pr)
 		}),
@@ -167,6 +176,10 @@ func (c *Client) PutMissionRepo(ctx context.Context, r mission.Repo) (mission.Re
 
 func (c *Client) MissionProjects(ctx context.Context) ([]mission.Project, error) {
 	return get[[]mission.Project](c, ctx, "mission_projects", struct{}{})
+}
+
+func (c *Client) TrackerProjects(ctx context.Context) ([]mission.TrackerProject, error) {
+	return get[[]mission.TrackerProject](c, ctx, "mission_tracker_projects", struct{}{})
 }
 
 func (c *Client) PutMissionProject(ctx context.Context, p mission.Project) error {

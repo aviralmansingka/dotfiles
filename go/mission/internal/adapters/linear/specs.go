@@ -56,7 +56,7 @@ type linIssue struct {
 	UpdatedAt                               time.Time
 	SubIssueSortOrder                       float64
 	State                                   workflowState
-	Assignee                                *node
+	Assignee, Project                       *node
 	Labels                                  connection[issueLabel]
 	Parent                                  *struct {
 		ID     string
@@ -86,6 +86,7 @@ const missionTeamQuery = `query MissionTeam($filter: TeamFilter!, $after: String
 const missionIssueQuery = `query MissionIssue($team: String!, $id: ID!) {
   team(id: $team) { issues(first: 1, includeArchived: true, filter: {id: {eq: $id}}) { nodes {
     ` + issueFields + `
+    project { id }
     children(first: 250, includeArchived: true) { nodes { ` + issueFields + ` } }
   } } }
 }`
@@ -142,6 +143,14 @@ type session struct {
 	spec *Specs
 }
 
+func (g *Specs) teamFilter() fields {
+	key := "key"
+	if teamUUID.MatchString(g.Team) {
+		key = "id"
+	}
+	return fields{key: fields{"eq": g.Team}}
+}
+
 func (g *Specs) open(ctx context.Context) (*session, error) {
 	if strings.TrimSpace(g.Team) == "" {
 		return nil, errors.New("linear: expected a team")
@@ -150,11 +159,7 @@ func (g *Specs) open(ctx context.Context) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	keyField := "key"
-	if teamUUID.MatchString(g.Team) {
-		keyField = "id"
-	}
-	vars := fields{"filter": fields{keyField: fields{"eq": g.Team}}}
+	vars := fields{"filter": g.teamFilter()}
 	var t specTeam
 	for {
 		var data struct{ Teams connection[specTeam] }
@@ -496,6 +501,9 @@ func (g *Specs) Fetch(ctx context.Context, t mission.Ticket, since time.Time) (m
 		return snap, err
 	}
 	snap.Name = parent.Identifier
+	if parent.Project != nil {
+		snap.Project = parent.Project.ID
+	}
 	var m mission.Mission
 	specmd.ParseMission(specmd.Page{Title: parent.Title, Body: parent.Description, Labels: facetsOf(*parent)}, &m)
 	snap.Items = append(snap.Items, s.item("", *parent))

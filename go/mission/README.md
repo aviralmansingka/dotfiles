@@ -765,6 +765,10 @@ Missions, decisions and agents:
   today, 7 days and all. Turns appear within a minute (see Usage and cost).
 - **Projects** group mission channels in the sidebar; the Projects row lists each one's scope
   and channels. `A` on a channel row archives or restores it, and `.` shows archived channels.
+  There `+` makes a project from a repo and, if you want, a label. `I` imports projects from
+  Linear: tickets in one sit under it here, and nothing is written to Linear. `space` marks a
+  channel or a whole project, `X` marks every finished mission, and `A` archives or restores
+  the marks together.
 - `O` opens the agent behind the selected message in Rex: it focuses or maximizes a live pane,
   or revives a finished session, an ended captain's included. A Clones lane for a dispatch turn opens its thread instead.
   Outside Rex it copies the `mission open --actor` command.
