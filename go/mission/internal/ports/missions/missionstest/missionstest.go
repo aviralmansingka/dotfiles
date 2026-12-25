@@ -389,6 +389,14 @@ func Run(t *testing.T, f Factory) {
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("merged = %+v, %v", got, err)
 		}
+		for _, c := range []struct{ put, want string }{{"mac", "mac"}, {"", "mac"}, {"any", ""}} {
+			if _, err := a.Repos.PutMissionRepo(ctx(), mission.Repo{Slug: "sandbox", Machine: c.put}); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := b.Repos.MissionRepo(ctx(), "sandbox"); err != nil || got.Machine != c.want || got.GitHubRepo != "o/sandbox" {
+				t.Fatalf("machine %q left %+v, %v", c.put, got, err)
+			}
+		}
 		linear := mission.TrackerSettings{Tracker: "linear", LinearTeam: "LAB", LinearProject: "Missions", LinearStates: map[string]string{"waiting": "In Review"}}
 		if _, err := a.Repos.PutMissionRepo(ctx(), mission.Repo{Slug: "sandbox", TrackerSettings: linear}); err != nil {
 			t.Fatal(err)

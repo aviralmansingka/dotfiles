@@ -1,6 +1,7 @@
 package mission
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -125,8 +126,20 @@ type Repo struct {
 	ID              string            `yaml:"id" json:"id"`
 	Slug            string            `yaml:"repo_slug" json:"slug"`
 	Remote          string            `yaml:"remote,omitempty" json:"remote,omitempty"`
+	Machine         string            `yaml:"machine,omitempty" json:"machine,omitempty"`
 	Bindings        map[string]string `yaml:"checkouts" json:"checkouts"`
 }
+
+const AnyMachine = "any"
+
+func Home(m Mission, repo Repo) string {
+	home := cmp.Or(m.Labels["machine"], repo.Machine)
+	if home == AnyMachine {
+		return ""
+	}
+	return home
+}
+
 type StepState struct {
 	ThreadID int64      `yaml:"thread_id,omitempty" json:"thread_id,omitempty"`
 	Status   StepStatus `yaml:"status" json:"status"`

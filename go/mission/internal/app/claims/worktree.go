@@ -2,6 +2,7 @@ package claims
 
 import (
 	"cmp"
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -255,6 +256,15 @@ func (s *Worktree) Bind(r *mission.Record, p mission.PiAttachment, cwd, branch s
 	}
 	b.Attach(p)
 	return nil
+}
+
+func (s *Worktree) Home(r mission.Record) (string, error) {
+	repo, e := s.Repos.Repo(r.Mission.Repo)
+	var problem *mission.DomainError
+	if errors.As(e, &problem) && problem.Code == "repo_not_registered" {
+		e = nil
+	}
+	return mission.Home(r.Mission, repo), e
 }
 
 func (s *Worktree) CheckoutDir(repo mission.Repo, cwd string) (string, error) {

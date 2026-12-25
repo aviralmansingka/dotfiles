@@ -43,6 +43,7 @@ type Config struct {
 	Timeout     time.Duration    `yaml:"timeout"`
 	Actors      map[string]Actor `yaml:"actors"`
 	Claim       []string         `yaml:"claim"`
+	HomedOnly   bool             `yaml:"homed_only"`
 	GitHub      GitHubPolicy     `yaml:"github"`
 	dir         string
 	personas    map[string]string
@@ -245,24 +246,19 @@ type Dispatcher struct {
 	running   atomic.Int32
 	mu        sync.Mutex
 	seen      map[int64]bool
-	wakes     map[string]cachedWake
-}
-
-type cachedWake struct {
-	wake  Wake
-	found bool
-	at    time.Time
+	busy      map[int64]bool
+	wakes     map[string]cached[Wake]
+	homes     map[string]cached[string]
 }
 
 const (
-	wakeTTL   = 10 * time.Second
 	maxPause  = 15 * time.Second
 	insistFor = 90 * time.Second
 	pickupFor = time.Minute
 )
 
 func New(store Bus, cfg Config, harnesses Harnesses, procs proc.Starter, log io.Writer) *Dispatcher {
-	return &Dispatcher{store: store, cfg: cfg, harnesses: harnesses, procs: procs, log: log, tick: 200 * time.Millisecond, pause: time.Second, pickup: pickupFor, wake: make(chan struct{}, 1), seen: map[int64]bool{}, wakes: map[string]cachedWake{}}
+	return &Dispatcher{store: store, cfg: cfg, harnesses: harnesses, procs: procs, log: log, tick: 200 * time.Millisecond, pause: time.Second, pickup: pickupFor, wake: make(chan struct{}, 1), seen: map[int64]bool{}, busy: map[int64]bool{}, wakes: map[string]cached[Wake]{}, homes: map[string]cached[string]{}}
 }
 
 func (d *Dispatcher) Settle(tick time.Duration) { d.tick = tick }
@@ -271,51 +267,23 @@ func (d *Dispatcher) logf(format string, args ...any) {
 	fmt.Fprintf(d.log, "mission dispatch: "+format+"\n", args...)
 }
 
-func (d *Dispatcher) claims(actor string) bool {
-	if !d.cfg.Claims(actor) {
-		return false
-	}
-	if d.Crew == nil || !IsCrew(actor) {
-		return true
-	}
-	w, found := d.crew(actor, false)
-	return found && w.Machine == d.Crew.Machine()
-}
-
-func (d *Dispatcher) crew(actor string, fresh bool) (Wake, bool) {
-	d.mu.Lock()
-	c, ok := d.wakes[actor]
-	d.mu.Unlock()
-	if ok && !fresh && time.Since(c.at) < wakeTTL {
-		return c.wake, c.found
-	}
-	w, found, err := d.Crew.Latest(actor)
-	if err != nil {
-		d.logf("%s: ledger: %v", actor, err)
-		return Wake{}, false
-	}
-	d.mu.Lock()
-	d.wakes[actor] = cachedWake{wake: w, found: found, at: time.Now()}
-	d.mu.Unlock()
-	return w, found
-}
-
 func (d *Dispatcher) Run(ctx context.Context, once bool) error {
-	floor, err := d.store.DispatchFloor(ctx)
-	if err != nil {
-		return err
-	}
+	floor, floored := int64(0), false
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	outage := time.Duration(0)
 	for {
 		rev, err := d.store.Rev(ctx)
+		if err == nil && !floored {
+			floor, err = d.store.DispatchFloor(ctx)
+			floored = err == nil
+		}
 		if err == nil {
 			_, err = d.store.QueueDispatch(ctx, floor)
 		}
 		var jobs []bus.DispatchJob
 		if err == nil {
-			jobs, err = d.store.ClaimDispatch(ctx, d.cfg.Concurrency-int(d.running.Load()), d.cfg.Lease, d.claims)
+			jobs, err = bus.ClaimDispatch(ctx, d.store, d.cfg.Concurrency-int(d.running.Load()), d.cfg.Lease, (turf{d}).claims)
 		}
 		if err != nil {
 			if ctx.Err() != nil {
@@ -332,13 +300,16 @@ func (d *Dispatcher) Run(ctx context.Context, once bool) error {
 		outage = 0
 		for _, j := range jobs {
 			d.mu.Lock()
-			d.seen[j.ID] = true
+			d.seen[j.ID], d.busy[j.ID] = true, true
 			d.mu.Unlock()
 			d.running.Add(1)
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
 				d.handle(ctx, j)
+				d.mu.Lock()
+				delete(d.busy, j.ID)
+				d.mu.Unlock()
 				d.running.Add(-1)
 				select {
 				case d.wake <- struct{}{}:
@@ -347,7 +318,7 @@ func (d *Dispatcher) Run(ctx context.Context, once bool) error {
 			}()
 		}
 		if once && len(jobs) == 0 && d.running.Load() == 0 {
-			if open, err := d.store.DispatchOpen(ctx, d.claims); err != nil || open == 0 {
+			if open, err := bus.CountDispatch(ctx, d.store, (turf{d}).claims); err != nil || open == 0 {
 				return err
 			}
 		}
@@ -393,8 +364,8 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 	}
 	var crew Wake
 	if d.Crew != nil && IsCrew(j.Actor) {
-		w, found := d.crew(j.Actor, true)
-		if !found || w.Machine != d.Crew.Machine() {
+		w, found := (turf{d}).crew(j.Actor, true)
+		if !found || !(turf{d}).here(w.Machine) {
 			d.store.RetryDispatch(context.Background(), j.ID, time.Now().Add(wakeTTL), "no attempt of this actor on this machine")
 			return
 		}

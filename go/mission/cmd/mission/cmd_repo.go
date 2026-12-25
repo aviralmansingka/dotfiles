@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -31,10 +33,27 @@ func cmdRepo(a Args, s *app) (any, error) {
 			return nil, err
 		}
 		return s.Store.AddRepo(a.At(2), a.Get("checkout"), a.Get("remote"), settings)
+	case "machine":
+		return homeRepo(a, s)
 	case "list":
 		return s.Store.Repos()
 	}
-	return nil, mission.Problem("usage", "use repo add or repo list")
+	return nil, mission.Problem("usage", "use repo add, repo machine or repo list")
+}
+
+func homeRepo(a Args, s *app) (any, error) {
+	slug, machine := a.At(2), a.At(3)
+	if slug == "" || machine == "" {
+		return nil, mission.Problem("usage", "use repo machine REPO MACHINE, or any to unset it")
+	}
+	repo, err := s.Store.Repo(slug)
+	if err != nil {
+		return nil, err
+	}
+	if machine != mission.AnyMachine && repo.Bindings[machine] == "" {
+		return nil, mission.Problem("no_checkout", "%s has no checkout on %s; run mission repo add %s --checkout DIR there first (checkouts: %s)", slug, machine, slug, strings.Join(slices.Sorted(maps.Keys(repo.Bindings)), ", "))
+	}
+	return s.Store.Registry.PutMissionRepo(context.Background(), mission.Repo{Slug: slug, Machine: machine})
 }
 
 func readOnly(a Args, next, current mission.TrackerSettings) (mission.TrackerSettings, error) {

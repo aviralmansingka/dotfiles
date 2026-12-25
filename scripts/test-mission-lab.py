@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Paths: nix/services/mission.nix nix/services/mission-backup.sh nix/lib/bao-exec.nix nix/modules/control-plane/default.nix pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md scripts/mission-lab scripts/test-mission-lab.py
+# Paths: nix/services/mission.nix nix/services/mission-backup.sh nix/lib/bao-exec.nix nix/lib/mission-dispatcher.nix nix/hosts/devbox.nix nix/modules/control-plane/default.nix pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md scripts/mission-lab scripts/test-mission-lab.py
 
 from __future__ import annotations
 

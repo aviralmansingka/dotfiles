@@ -17,10 +17,13 @@ import (
 type fakeCrew struct {
 	here  string
 	wakes map[string]Wake
+	homes map[string]string
 	enter func(session string, w Wake) (Room, error)
 }
 
 func (c fakeCrew) Machine() string { return c.here }
+
+func (c fakeCrew) Home(channel string) (string, error) { return c.homes[channel], nil }
 
 func (c fakeCrew) Latest(actor string) (Wake, bool, error) {
 	w, ok := c.wakes[actor]

@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/adapters/osproc"
-	"mission.local/prototype/internal/adapters/pgbus"
+	"mission.local/prototype/internal/adapters/sqlitebus"
 	dispatchapp "mission.local/prototype/internal/app/dispatch"
 	"mission.local/prototype/internal/app/harness"
 	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/sortie"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/grant"
 )
@@ -43,6 +44,14 @@ const dispatchHelp = `Cold wake (the same bus store):
       MISSION_LINEAR_REFRESH_TOKEN mission linear login printed, each turn gets
       a Linear access token (LINEAR_API_KEY); the rotating refresh token stays
       sealed in the bus database.
+      The bus may be a file, a database or the lab's server over https, and
+      several dispatchers may share it. A repo's machine (mission repo machine)
+      or a mission's machine:NAME label says which one answers in that mission's
+      channel and starts its captain. Work with no machine goes to every
+      dispatcher that claims it, except one whose config says homed_only: true;
+      give all but one that line.
+      On start it seats again, with their sessions, the captains and running
+      steps of this machine's open missions that a restart cut off in Rex.
       Each turn's token usage is read from the harness transcript and
       recorded, as are those of crew and commander tabs on this machine, every
       minute: see mission usage.
@@ -84,7 +93,7 @@ func cmdDispatch(a Args, parseErr error) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	store, err := openDirectBus(ctx, "dispatch")
+	store, err := openBus(ctx)
 	if err != nil {
 		return emit(nil, ledger.BusError(err))
 	}
@@ -111,6 +120,9 @@ func cmdDispatch(a Args, parseErr error) int {
 			d.Cody = &dispatchapp.Tabs{Ledger: s.ledger(), Repos: s.Store.Repos, Seats: s.seats(), Commander: s.commander(), Machine: s.Git.Machine()}
 		}
 		if !a.Has("once") {
+			if d.Panes != nil {
+				go recoverMissions(ctx, s)
+			}
 			go followUsage(ctx, s, store, func(err error) { fmt.Fprintln(os.Stderr, "mission dispatch:", err) })
 		}
 	} else {
@@ -118,12 +130,30 @@ func cmdDispatch(a Args, parseErr error) int {
 	}
 	machine, _ := os.Hostname()
 	d.Ran = recordDispatched(store, machine)
-	if _, remote := store.(*pgbus.Store); remote {
+	if _, local := store.(*sqlitebus.Store); !local {
 		d.Settle(2 * time.Second)
 	}
 	err = d.Run(ctx, a.Has("once"))
 	jobs, jerr := d.Jobs(context.Background())
 	return emit(map[string]any{"jobs": jsonList(jobs)}, errors.Join(err, jerr))
+}
+
+func recoverMissions(ctx context.Context, s *app) {
+	for wait := 5 * time.Second; wait < 10*time.Minute; wait *= 2 {
+		back, err := sortie.Recovery{Sorties: s.sorties()}.Recover(osproc.BootedAt())
+		for _, v := range back {
+			fmt.Fprintf(os.Stderr, "mission dispatch: %s lost its captain; %s is back with %d runs\n", v.Handle, v.Captain, len(v.Runs))
+		}
+		if err == nil {
+			return
+		}
+		fmt.Fprintf(os.Stderr, "mission dispatch: recover: %v; trying again in %s\n", err, wait)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
 }
 
 type dispatchHarness struct{ h harness.Harness }
