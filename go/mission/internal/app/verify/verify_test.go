@@ -186,6 +186,20 @@ func TestCommandCheck(t *testing.T) {
 		}
 	})
 
+	t.Run("longer than a file name", func(t *testing.T) {
+		s, h, dir := cmdCheckCheckout(t)
+		long := "cmd:true " + strings.Repeat("x", 300)
+		c := cmdCheckStep(t, s, h, dir, long+"1", long+"2")
+		r, e := s.Verify(h, c.Attempt.ID)
+		must(t, e)
+		res := lastVerification(t, r).Results
+		wantCommandResult(t, s, r, res[1], "passed", long+"1 passed")
+		wantCommandResult(t, s, r, res[2], "passed", long+"2 passed")
+		if !s.Verified(r, *lastRun(t, r)) {
+			t.Fatal("long cmd: checks that passed did not verify")
+		}
+	})
+
 	t.Run("inconclusive at the deadline", func(t *testing.T) {
 		if os.Getenv("MISSION_SLOW_CHECK") == "" {
 			t.Skip("set MISSION_SLOW_CHECK=1 to wait out the two-minute deadline")
