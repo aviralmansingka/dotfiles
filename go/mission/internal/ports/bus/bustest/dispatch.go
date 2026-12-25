@@ -2,6 +2,7 @@ package bustest
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -132,4 +133,33 @@ func RunCommanderConversation(t *testing.T, s bus.Store, q bus.DispatchQueue) {
 	if got := ok(q.DispatchSession(ctx, "ana/commander", 0)).get(t); got.Session != "s1" || got.LastMessage != top.ID {
 		t.Fatalf("top-level session = %+v", got)
 	}
+}
+
+func RunThreadReplies(t *testing.T, s bus.Store, q bus.DispatchQueue) {
+	ctx := context.Background()
+	floor := ok(q.DispatchFloor(ctx)).get(t)
+	root := post(t, s, bus.PostInput{Channel: "m/dotfiles/x", Author: "ana/captain-x", Text: "S01 Build", Unfollowed: true})
+	post(t, s, bus.PostInput{Re: root.ID, Author: "ana/trooper-x-1", Text: "on it"})
+	wakes := func(name string, m bus.Message, want ...string) {
+		t.Helper()
+		ok(q.QueueDispatch(ctx, floor)).get(t)
+		var got []string
+		for _, j := range ok(q.DispatchJobs(ctx)).get(t) {
+			if j.Message == m.ID {
+				got = append(got, j.Actor)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s woke %v, want %v", name, got, want)
+		}
+	}
+	reply := func(text string, mentions ...string) bus.Message {
+		t.Helper()
+		return post(t, s, bus.PostInput{Re: root.ID, Author: "ana", Text: text, Mentions: mentions})
+	}
+	wakes("an untagged reply", reply("why this way?"), "ana/trooper-x-1")
+	wakes("a reply that tags the captain", reply("@captain your call?", "ana/captain-x"), "ana/captain-x")
+	wakes("an untagged reply after the captain was tagged", reply("and now?"), "ana/captain-x", "ana/trooper-x-1")
+	wakes("a reply that tags the trooper", reply("@trooper-1 go on", "ana/trooper-x-1"), "ana/trooper-x-1")
 }

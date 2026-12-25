@@ -104,7 +104,7 @@ func (s *Watcher) Watch(h string, n int, now time.Time) error {
 				continue
 			}
 		}
-		_, e := ledger.PostOnce(ctx, b, bus.PostInput{Re: roots[a.Step], Author: author, Reserved: true,
+		_, e := ledger.PostOnce(ctx, b, bus.PostInput{Re: roots[a.Step], Author: author, Reserved: true, Unfollowed: ledger.Held(r, a.Step),
 			Text:           fmt.Sprintf("%s attempt %s (%s) is stuck: %s for %s. Recovery is manual; inspect it with: mission open %s %s", a.Step, a.ID, a.Agent, in.Cause, ledger.Span(in.For), r.Handle, a.Step),
 			IdempotencyKey: "stuck/" + a.ID + "/" + in.Since.UTC().Format(time.RFC3339Nano),
 			Labels:         map[string]string{"kind": "event", "step": a.Step, "mission.event": "stuck", "attempt": a.ID}})

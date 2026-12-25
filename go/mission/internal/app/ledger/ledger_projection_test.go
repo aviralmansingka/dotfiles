@@ -213,3 +213,59 @@ func TestLedgerProjectionMissionRoots(t *testing.T) {
 		})
 	}
 }
+
+func TestLedgerProjectionStepThreadBelongsToItsTrooper(t *testing.T) {
+	s, h, b := projectionFixture(t)
+	ctx := context.Background()
+	claim := func(id, agent string) {
+		t.Helper()
+		_, e := s.Update(h, func(r *mission.Record) error {
+			r.State.Status, r.State.Sortie = mission.StatusRunning, 1
+			r.State.Attempts = append(r.State.Attempts, mission.Attempt{ID: id, Sequence: len(r.State.Attempts) + 1, Step: "S01", Status: "running", Agent: agent})
+			st := r.State.Steps["S01"]
+			st.Status, st.Attempt = mission.StepRunning, id
+			r.State.Steps["S01"] = st
+			return nil
+		})
+		must(t, e)
+	}
+	hears := func(actor string) bool {
+		t.Helper()
+		root := load(t, s, h).State.Steps["S01"].ThreadID
+		m, e := b.Post(ctx, bus.PostInput{Re: root, Author: "projection-test", Text: "why this way?"})
+		must(t, e)
+		entries, e := b.Inbox(ctx, bus.InboxQuery{Actor: "projection-test/" + actor, Limit: 100})
+		must(t, e)
+		return slices.ContainsFunc(entries, func(en bus.InboxEntry) bool { return en.Message.ID == m.Message.ID })
+	}
+	want := func(when string, heard map[string]bool) {
+		t.Helper()
+		for actor, w := range heard {
+			if got := hears(actor); got != w {
+				t.Fatalf("%s, %s hears an untagged reply: %v, want %v", when, actor, got, w)
+			}
+		}
+	}
+	claim("run-1", "trooper-test-mission-1")
+	want("after the claim", map[string]bool{"captain-test-mission": false, "trooper-test-mission-1": true})
+	claim("run-2", "trooper-test-mission-2")
+	want("after the retry", map[string]bool{"captain-test-mission": false, "trooper-test-mission-1": false, "trooper-test-mission-2": true})
+	_, e := b.Post(ctx, bus.PostInput{Re: load(t, s, h).State.Steps["S01"].ThreadID, Author: "projection-test/captain-test-mission", Text: "I'd keep it"})
+	must(t, e)
+	want("after the captain posts", map[string]bool{"captain-test-mission": true, "trooper-test-mission-2": true})
+}
+
+func TestLedgerProjectionCaptainHearsAStepNoCrewHolds(t *testing.T) {
+	s, h, b := projectionFixture(t)
+	_, e := s.Update(h, func(r *mission.Record) error {
+		r.State.Attempts = append(r.State.Attempts, mission.Attempt{ID: "run-1", Sequence: 1, Step: "S01", Status: "running", Agent: "someone"})
+		r.State.Steps["S01"] = mission.StepState{Status: mission.StepRunning, Attempt: "run-1"}
+		return nil
+	})
+	must(t, e)
+	follows, e := b.Follows(context.Background(), "projection-test/captain-test-mission")
+	must(t, e)
+	if want := (bus.FollowTarget{Thread: load(t, s, h).State.Steps["S01"].ThreadID}); !slices.Contains(follows, want) {
+		t.Fatalf("captain follows %+v, want %+v", follows, want)
+	}
+}
