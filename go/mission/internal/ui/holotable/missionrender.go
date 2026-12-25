@@ -156,14 +156,24 @@ func (m *Model) cardLines(c MissionCard, in int) []string {
 			live = append(live, cur)
 		}
 		for _, s := range live {
-			l = append(l, m.stepIcon(s)+" "+muted.Render(s.ID+" ")+m.runsOn(s)+muted.Render(fmt.Sprintf(" %d/%d", len(s.Attempts), s.Budget)))
+			line := m.stepIcon(s) + " " + muted.Render(s.ID+" ") + m.runsOn(s)
+			fields := []string{muted.Render(fmt.Sprintf("%d/%d", len(s.Attempts), s.Budget))}
 			if len(s.Checks) > 0 {
 				var dots string
 				for _, ch := range s.Checks {
 					dots += m.verdictMark(ch.Verdict)
 				}
-				l = append(l, dots+muted.Render(" verifiers"))
+				fields = append(fields, dots+muted.Render(" verifiers"))
 			}
+			for _, field := range fields {
+				if lg.Width(line)+1+lg.Width(field) > in {
+					l = append(l, line)
+					line = field
+				} else {
+					line += " " + field
+				}
+			}
+			l = append(l, line)
 		}
 	case LaneReady:
 		if mission.MissionStatus(c.Status) == mission.StatusStopped {
