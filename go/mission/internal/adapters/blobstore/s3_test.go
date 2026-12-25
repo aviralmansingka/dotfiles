@@ -45,11 +45,16 @@ func TestR2PresignsAPutBoundToTheHash(t *testing.T) {
 	}
 	if !strings.HasPrefix(u, "https://acct.r2.cloudflarestorage.com/mission/"+sha+"?") ||
 		!strings.Contains(u, "%2F20260102%2Fauto%2Fs3%2Faws4_request") ||
-		!strings.Contains(u, "X-Amz-SignedHeaders=host%3Bx-amz-content-sha256") || !strings.Contains(u, "X-Amz-Expires=900") {
+		!strings.Contains(u, "X-Amz-SignedHeaders=host%3Bx-amz-checksum-sha256") || !strings.Contains(u, "X-Amz-Expires=900") {
 		t.Fatalf("url = %s", u)
 	}
-	if header.Get("X-Amz-Content-Sha256") != sha {
+	if len(header) != 1 || header.Get("X-Amz-Checksum-Sha256") != "j0NDRmSPa5bfid2pAcUXaxCm2Dlh3TwayItZstwyeqQ=" {
 		t.Fatalf("header = %v", header)
+	}
+	bare, sig, _ := strings.Cut(u, "&X-Amz-Signature=")
+	again, err := Presign(http.MethodPut, strings.SplitN(bare, "?", 2)[0], header, "UNSIGNED-PAYLOAD", "auto", "key", "secret", s.Now(), blob.PresignTTL)
+	if err != nil || !strings.HasSuffix(again, "&X-Amz-Signature="+sig) {
+		t.Fatalf("R2 checks a presigned upload as UNSIGNED-PAYLOAD; got %s", u)
 	}
 	if _, _, err := s.Presign(http.MethodGet, "../etc", blob.PresignTTL); !errors.Is(err, bus.ErrInvalid) {
 		t.Fatalf("a non-hash key: %v", err)

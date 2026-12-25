@@ -34,7 +34,7 @@ it at `https://<lab>.ts.net:7443` through Tailscale Serve, which holds the TLS c
 `mission-lab-init` again rotates the tokens, so skip it on an update; rerun step 2 on each device after it.
 The restart puts the services on the new `mission`; `just switch` leaves them on the old one.
 
-## 2. Point each device at the bus (Mac, devbox)
+## 2. Point each device at the bus (Mac, devbox, lab)
 
 ```sh
 cd ~/dotfiles && git pull --ff-only && ./scripts/install-missions
@@ -86,9 +86,11 @@ With that setting the bus services need `shared/mission-cloud`, so on a new lab 
 
 **Move existing files off the lab.** After `fleet.mission.files` first becomes `"r2"`, run section 1's
 `install-missions`, `just switch` and restart together. The old `mission-serve` cannot read a file once it has
-left the lab. Then `systemctl --user start mission-backup-files` sends what is left and deletes local copies
+left the lab. Then run `just mission-remote` on the lab as well: only its bus services hold the R2 key, so its
+own `mission` commands and agents have to go through `mission-serve`. Last, `systemctl --user start mission-backup-files` sends what is left and deletes local copies
 older than an hour, each only after R2's checksum matches. To go back, set `"local"`, switch, and copy the
-files down before the restart: `bao-exec shared/mission-cloud -- mission-backup fetch`.
+files down before the restart: `bao-exec shared/mission-cloud -- mission-backup fetch`. Delete the lab's
+`~/.config/mission/remote.env` after it.
 
 Check it again at any time: `bao-exec shared/mission-cloud -- mission-backup check`. A message posted in
 the last few seconds can make it say `the backup is behind`; run it again.
