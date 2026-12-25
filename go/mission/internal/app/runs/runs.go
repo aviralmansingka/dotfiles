@@ -341,6 +341,11 @@ func (s *Runs) runProcess(c mission.Claim, argv []string, interactive, completeO
 	go func() {
 		tick := time.NewTicker(s.BeatEvery)
 		defer tick.Stop()
+		look := time.NewTicker(sessionLookEvery)
+		defer look.Stop()
+		if c.Attempt.SessionID != "" {
+			look.Stop()
+		}
 		stop := func() {
 			_ = p.Signal(syscall.SIGTERM)
 			select {
@@ -368,6 +373,10 @@ func (s *Runs) runProcess(c mission.Claim, argv []string, interactive, completeO
 						stop()
 						return
 					}
+				}
+			case <-look.C:
+				if s.recordSession(c, launched) {
+					look.Stop()
 				}
 			case <-done:
 				return
@@ -438,6 +447,27 @@ func (s *Runs) runProcess(c mission.Claim, argv []string, interactive, completeO
 		return rel, mission.Problem("process_failed", "agent process exited with code %d; the claim is released", code)
 	}
 	return rel, nil
+}
+
+const sessionLookEvery = time.Second
+
+func (s *Runs) recordSession(c mission.Claim, launched time.Time) bool {
+	hs, e := harness.Named(c.Attempt.Harness)
+	if e != nil || hs.PresetSession != "" {
+		return true
+	}
+	id, file := hs.DiscoverSession(c.Attempt.Cwd, launched)
+	if id == "" {
+		return false
+	}
+	_, e = s.Ledger.Update(c.Handle, func(r *mission.Record) error {
+		a, e := mission.FindAttempt(&r.State, c.Attempt.ID)
+		if e == nil && a.SessionID == "" {
+			a.UseSession(id, file)
+		}
+		return e
+	})
+	return e == nil
 }
 
 func (s *Runs) runStopped(h, id string) bool {
