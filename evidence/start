@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+agent=$(mktemp -d)
+cp -RL "$here/../pi/.pi/agent/." "$agent"
+rm -rf "$agent/extensions/web-fetch"
+node -e 'const fs=require("fs"),p=process.argv[1]+"/settings.json",s=JSON.parse(fs.readFileSync(p));s.packages=[];delete s.defaultProvider;delete s.defaultModel;delete s.enabledModels;fs.writeFileSync(p,JSON.stringify(s))' "$agent"
+cd "$here/.."
+export PI_CODING_AGENT_DIR=$agent PI_OFFLINE=1 COLORTERM=truecolor PROMPT_LOG=${PROMPT_LOG:-/tmp/nvim-prompt.log}
+: >"$PROMPT_LOG"
+exec pi -e "$here/mock-model.ts" --model mock/mock "$@"
