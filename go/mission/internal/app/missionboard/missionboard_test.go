@@ -108,6 +108,18 @@ func TestCardsSortIntoLanes(t *testing.T) {
 	}
 }
 
+func TestFinishedMissionLanes(t *testing.T) {
+	for status, want := range map[mission.MissionStatus]Lane{
+		mission.StatusFailed: LaneCall, mission.StatusSucceeded: LaneDone, mission.StatusCanceled: LaneDone,
+	} {
+		var r mission.Record
+		r.State.Status = status
+		if got := laneOf(r); got != want {
+			t.Errorf("%s is in %s, want %s", status, got, want)
+		}
+	}
+}
+
 func TestARunningStepShowsItsModelNowAndNext(t *testing.T) {
 	l := newLab(t)
 	l.seed(t)

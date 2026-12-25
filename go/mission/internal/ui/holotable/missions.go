@@ -128,26 +128,27 @@ func (p modelPick) harnesses() []string {
 }
 
 type missionsState struct {
-	src     MissionSource
-	repo    string
-	all     bool
-	models  map[string][]string
-	cards   []MissionCard
-	loaded  bool
-	version int64
-	seq     int
-	seqDone int
-	sel     string
-	open    string
-	step    int
-	pick    *modelPick
-	edits   bool
-	edit    int64
-	scroll  int
-	free    *int
-	note    *missionNote
-	busy    bool
-	drafts  map[string]string
+	src      MissionSource
+	repo     string
+	all      bool
+	showDone bool
+	models   map[string][]string
+	cards    []MissionCard
+	loaded   bool
+	version  int64
+	seq      int
+	seqDone  int
+	sel      string
+	open     string
+	step     int
+	pick     *modelPick
+	edits    bool
+	edit     int64
+	scroll   int
+	free     *int
+	note     *missionNote
+	busy     bool
+	drafts   map[string]string
 }
 
 type modelPick struct {
@@ -278,9 +279,16 @@ func (m *Model) laneCards(l MissionLane) []MissionCard {
 	return out
 }
 
+func (m *Model) visibleLanes() []MissionLane {
+	if m.msn.showDone {
+		return missionLanes
+	}
+	return missionLanes[:len(missionLanes)-1]
+}
+
 func (m *Model) boardOrder() []MissionCard {
 	var out []MissionCard
-	for _, l := range missionLanes {
+	for _, l := range m.visibleLanes() {
 		out = append(out, m.laneCards(l)...)
 	}
 	return out
@@ -300,9 +308,7 @@ func (m *Model) keepMissionSel() {
 	cards := m.boardOrder()
 	if len(cards) == 0 {
 		m.msn.sel = ""
-		return
-	}
-	if !slices.ContainsFunc(cards, func(c MissionCard) bool { return c.Handle == m.msn.sel }) {
+	} else if !slices.ContainsFunc(cards, func(c MissionCard) bool { return c.Handle == m.msn.sel }) {
 		m.msn.sel = cards[0].Handle
 	}
 	if c, ok := m.openMission(); ok {
@@ -322,7 +328,7 @@ func (m *Model) openMission() (MissionCard, bool) {
 }
 
 func (m *Model) selectedCard() (MissionCard, int, int) {
-	for li, l := range missionLanes {
+	for li, l := range m.visibleLanes() {
 		for ri, c := range m.laneCards(l) {
 			if c.Handle == m.msn.sel {
 				return c, li, ri
@@ -344,14 +350,15 @@ func (m *Model) moveCard(dLane, dRow int) {
 		m.msn.sel = cards[max(0, min(len(cards)-1, i+dRow))].Handle
 		return
 	}
+	lanes := m.visibleLanes()
 	if dRow != 0 {
-		lane := m.laneCards(missionLanes[li])
+		lane := m.laneCards(lanes[li])
 		ri = max(0, min(len(lane)-1, ri+dRow))
 		m.msn.sel = lane[ri].Handle
 		return
 	}
-	for l := li + dLane; l >= 0 && l < len(missionLanes); l += dLane {
-		if lane := m.laneCards(missionLanes[l]); len(lane) > 0 {
+	for l := li + dLane; l >= 0 && l < len(lanes); l += dLane {
+		if lane := m.laneCards(lanes[l]); len(lane) > 0 {
 			m.msn.sel = lane[min(ri, len(lane)-1)].Handle
 			return
 		}
@@ -525,6 +532,11 @@ func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 	case "a":
 		m.toggleRepos()
+	case "d":
+		if m.pending != "" || m.help {
+			return nil, false
+		}
+		m.toggleDone()
 	default:
 		return nil, false
 	}

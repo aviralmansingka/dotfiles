@@ -62,7 +62,7 @@ func (m *Model) lifecycleHints(c MissionCard) []string {
 			out = append(out, mv.key, mv.hint)
 		}
 	}
-	if c.Lane != LaneDone {
+	if !mission.MissionStatus(c.Status).Finished() {
 		out = append(out, "D", "brief")
 	}
 	return out
@@ -80,7 +80,7 @@ func (m *Model) lifecycleKey(k string) (tea.Cmd, bool) {
 		}
 		return m.newMission(), true
 	case "D":
-		if c.Lane == LaneDone {
+		if mission.MissionStatus(c.Status).Finished() {
 			m.flash = c.Handle + " is " + c.Status + "; its brief is closed"
 			return nil, true
 		}

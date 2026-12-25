@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	tea "charm.land/bubbletea/v2"
 )
 
 type manyMissions struct {
@@ -83,6 +85,7 @@ func TestPhoneDragScrollsTheMissions(t *testing.T) {
 
 func TestClickSelectsThenOpensAMissionOnAWideScreen(t *testing.T) {
 	m := missionsModel(t, 160, 45, NewDemoMissions(time.Now()))
+	press(m, "d")
 	x, y := cellOf(t, m, "The ledger lives")
 	clickAt(m, x, y)
 	if m.msn.sel != "dotfiles/bus-cutover" || m.msn.open != "" {
@@ -91,6 +94,91 @@ func TestClickSelectsThenOpensAMissionOnAWideScreen(t *testing.T) {
 	clickAt(m, x, y)
 	if m.msn.open != "dotfiles/bus-cutover" {
 		t.Fatalf("the second click opened %q", m.msn.open)
+	}
+}
+
+func TestDoneKeyAndTallyToggleOnlyBoardCards(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {48, 40}} {
+		src := NewDemoMissions(time.Now())
+		src.cards = []MissionCard{
+			{Handle: "dotfiles/ok", Repo: "dotfiles", Title: "Shipped", Lane: LaneDone, Status: "succeeded"},
+			{Handle: "dotfiles/drop", Repo: "dotfiles", Title: "Dropped", Lane: LaneDone, Status: "canceled"},
+			{Handle: "dotfiles/work", Repo: "dotfiles", Title: "Work", Lane: LaneReady, Status: "ready", Target: "GitHub", Waiting: 1},
+			{Handle: "other/old", Repo: "other", Title: "Archived", Lane: LaneDone, Status: "succeeded"},
+		}
+		m := missionsModel(t, size[0], size[1], src)
+		hidden := func(tally string) {
+			t.Helper()
+			assertFrame(t, m, size[0], size[1])
+			seesAll(t, m, tally, "d show done", "Work")
+			for _, text := range []string{"DONE", "Shipped", "Dropped", "Archived"} {
+				if strings.Contains(screenText(m), text) {
+					t.Fatalf("%v shows %s:\n%s", size, text, screenText(m))
+				}
+			}
+			if m.msn.sel != "dotfiles/work" {
+				t.Fatalf("%v selected %q", size, m.msn.sel)
+			}
+		}
+		hidden("✓ done 2")
+		press(m, "d")
+		seesAll(t, m, "d hide done", "DONE", "Shipped", "Dropped", "✓ done 2")
+		press(m, "l")
+		if m.msn.sel != "dotfiles/ok" {
+			t.Fatalf("%v selected %q instead of a done mission", size, m.msn.sel)
+		}
+		press(m, "d")
+		hidden("✓ done 2")
+		press(m, "a")
+		hidden("✓ done 3")
+		x, y := cellOf(t, m, "your call")
+		toggle := func() {
+			if m.phone() {
+				touch(t, m, tapSteps(x, y)...)
+			} else {
+				clickAt(m, x, y)
+			}
+		}
+		toggle()
+		seesAll(t, m, "d hide done", "DONE", "Shipped", "Dropped", "Archived")
+		toggle()
+		hidden("✓ done 3")
+	}
+}
+
+func TestBoardMovementAndHitsSkipHiddenMissions(t *testing.T) {
+	for _, size := range [][2]int{{160, 45}, {48, 40}} {
+		m := missionsModel(t, size[0], size[1], NewDemoMissions(time.Now()))
+		check := func(want string) {
+			t.Helper()
+			if m.msn.sel != "dotfiles/"+want {
+				t.Fatalf("%v selected %s, want %s", size, m.msn.sel, want)
+			}
+		}
+		check("judge-panel")
+		press(m, "lj")
+		check("rex-tabs")
+		press(m, "k")
+		check("tracker-sync")
+		x, y := cellOf(t, m, "Worktree tabs")
+		mouse(m, tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown})
+		check("rex-tabs")
+		press(m, "llj")
+		mouse(m, tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelDown})
+		check("missions-view")
+		press(m, "h")
+		check("tracker-sync")
+		x, y = cellOf(t, m, "A Missions page")
+		if m.phone() {
+			touch(t, m, tapSteps(x, y)...)
+		} else {
+			clickAt(m, x, y)
+			check("missions-view")
+			clickAt(m, x, y)
+		}
+		if m.msn.open != "dotfiles/missions-view" {
+			t.Fatalf("%v opened %q", size, m.msn.open)
+		}
 	}
 }
 
