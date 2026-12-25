@@ -333,3 +333,40 @@ func mustList(t *testing.T, store *jsonstore.Store) []domain.Host {
 	}
 	return hosts
 }
+
+func TestReadsSeeAnotherProcessWrites(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "store.json")
+	api, err := jsonstore.Open(path)
+	if err != nil {
+		t.Fatalf("open api store: %v", err)
+	}
+	worker, err := jsonstore.Open(path)
+	if err != nil {
+		t.Fatalf("open worker store: %v", err)
+	}
+	if _, _, err := api.CreateHost(ctx, domain.Host{ID: "host-1", State: domain.HostStateProvisioning}); err != nil {
+		t.Fatalf("CreateHost: %v", err)
+	}
+	if _, err := worker.UpdateHost(ctx, "host-1", func(h *domain.Host) error {
+		h.State = domain.HostStateReady
+		return nil
+	}); err != nil {
+		t.Fatalf("UpdateHost: %v", err)
+	}
+	if _, _, err := worker.Reserve(ctx, ports.IdempotencyRecord{Key: "key-1"}); err != nil {
+		t.Fatalf("Reserve: %v", err)
+	}
+
+	host, err := api.GetHost(ctx, "host-1")
+	if err != nil || host.State != domain.HostStateReady {
+		t.Errorf("GetHost = %q, %v; want ready", host.State, err)
+	}
+	hosts, err := api.ListHosts(ctx)
+	if err != nil || len(hosts) != 1 || hosts[0].State != domain.HostStateReady {
+		t.Errorf("ListHosts = %+v, %v; want one ready host", hosts, err)
+	}
+	if _, ok, err := api.Lookup(ctx, "key-1"); err != nil || !ok {
+		t.Errorf("Lookup = %v, %v; want the worker's record", ok, err)
+	}
+}
