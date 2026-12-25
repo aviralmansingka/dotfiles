@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/grant"
 )
 
@@ -73,9 +72,9 @@ func Withheld(key string) bool {
 		key == "MISSION_BUS_TOKENS"
 }
 
-func (d *Dispatcher) grants(ctx context.Context, j bus.DispatchJob, channel string) (map[string]string, error) {
+func (d *Dispatcher) Logins(ctx context.Context, actor, channel string) (env map[string]string, expires time.Time, err error) {
 	until := time.Now().Add(d.cfg.Timeout)
-	env := map[string]string{}
+	env = map[string]string{}
 	issue := func(name string, iss grant.Issuer, r grant.Request) error {
 		g, err := iss.Issue(ctx, r)
 		if err != nil {
@@ -85,18 +84,21 @@ func (d *Dispatcher) grants(ctx context.Context, j bus.DispatchJob, channel stri
 			return fmt.Errorf("%s token expires at %s, before this turn's %s timeout ends", name, g.Expires.UTC().Format(time.RFC3339), d.cfg.Timeout)
 		}
 		maps.Copy(env, g.Env)
+		if expires.IsZero() || g.Expires.Before(expires) {
+			expires = g.Expires
+		}
 		return nil
 	}
 	var errs []error
 	if repos := d.cfg.GitHub.ReposFor(channel); d.GitHub != nil && len(repos) > 0 {
-		errs = append(errs, issue("github", d.GitHub, grant.Request{Actor: j.Actor, Channel: channel, Repos: repos, Permissions: d.cfg.GitHub.Perms(), Until: until}))
+		errs = append(errs, issue("github", d.GitHub, grant.Request{Actor: actor, Channel: channel, Repos: repos, Permissions: d.cfg.GitHub.Perms(), Until: until}))
 	}
 	if d.Linear != nil && len(d.cfg.Linear.Teams) == 0 {
 		errs = append(errs, ErrNoLinearTeams)
 	} else if d.Linear != nil {
-		errs = append(errs, issue("linear", d.Linear, grant.Request{Actor: j.Actor, Channel: channel, Teams: d.cfg.Linear.Teams, Until: until}))
+		errs = append(errs, issue("linear", d.Linear, grant.Request{Actor: actor, Channel: channel, Teams: d.cfg.Linear.Teams, Until: until}))
 	}
-	return env, errors.Join(errs...)
+	return env, expires, errors.Join(errs...)
 }
 
 func withGrants(env []string, granted map[string]string) []string {

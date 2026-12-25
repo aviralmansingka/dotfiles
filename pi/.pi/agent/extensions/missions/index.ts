@@ -2,8 +2,9 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { MissionBridge, missionToolBlock, trackingFailureBlock } from "./core.mjs";
 import { missionResult } from "./presentation.mjs";
+import { bashWithLogins } from "./logins.mjs";
 
-export default function missions(pi: ExtensionAPI, options = {}) {
+export default function missions(pi: ExtensionAPI, options: any = {}) {
   const bridge = new MissionBridge(options);
   const guarded = (fn: Function) => async (event: any, ctx: any) => {
     try { await fn(event, ctx); }
@@ -52,7 +53,12 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   };
   pi.on("session_start", guarded(async (_e: any, ctx: any) => {
     await stopBus();
+    bridge.logins.end();
     bridge.resetBus();
+    if (bridge.busSession && bridge.logins.offered() && pi.getActiveTools().includes("bash")) {
+      const createBash = options.createBash || (await import("@earendil-works/pi-coding-agent")).createBashToolDefinition;
+      pi.registerTool(bashWithLogins(bridge.logins, createBash, ctx.cwd));
+    }
     await bridge.registerBus(ctx);
     await bridge.startPresence();
     watchBus(ctx);
@@ -63,7 +69,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
     await badge(ctx);
   }));
   pi.on("session_before_switch", guarded(async (_e: any, ctx: any) => { await bridge.record(ctx, { type: "session-end", summary: "Session switch; ownership preserved for resume" }); }));
-  pi.on("session_shutdown", guarded(async (_e: any, ctx: any) => { stay(); await stopBus(); await bridge.record(ctx, { type: "session-end", summary: "Session shutdown; preserve transcript and owner" }); }));
+  pi.on("session_shutdown", guarded(async (_e: any, ctx: any) => { stay(); bridge.logins.end(); await stopBus(); await bridge.record(ctx, { type: "session-end", summary: "Session shutdown; preserve transcript and owner" }); }));
   let told = false;
   pi.on("before_agent_start", async (_e, ctx) => {
     bridge.lastOutcome = undefined;
@@ -111,6 +117,7 @@ export default function missions(pi: ExtensionAPI, options = {}) {
   pi.on("agent_start", () => { stay(); pauseBus(); });
   pi.on("agent_before_settle", (event) => { bridge.lastOutcome = event.outcome; });
   pi.on("agent_settled", guarded(async (event: any, ctx: any) => {
+    bridge.logins.end();
     bridge.stopTyping();
     watchBus(ctx);
     closeWhenQuiet(ctx);
