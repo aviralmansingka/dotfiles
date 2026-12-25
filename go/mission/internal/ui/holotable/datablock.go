@@ -78,7 +78,7 @@ func (r *mdRender) data(n *ast.FencedCodeBlock, w int) ([]string, bool) {
 	if r.open {
 		var pretty bytes.Buffer
 		_ = json.Indent(&pretty, src, "", "  ")
-		return append(out, r.codeLines(strings.Split(strings.TrimSpace(pretty.String()), "\n"), w)...), true
+		return append(out, r.codeLines(strings.Split(strings.TrimSpace(pretty.String()), "\n"), "json", w)...), true
 	}
 	return append(out, r.m.fieldRows(fields, w)...), true
 }

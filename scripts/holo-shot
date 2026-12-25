@@ -56,7 +56,7 @@ function toHTML(text) {
   const pen = { fg: null, bg: null };
   const rows = text.replace(/\n$/, '').split('\n').map((line) => {
     let html = '';
-    const re = /\x1b\[([0-9;:]*)m|\x1b\[[0-9;:?]*[A-Za-z]|\x1b[()][0-9A-Za-z]|([^\x1b]+)/gu;
+    const re = /\x1b\[([0-9;:]*)m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;:?]*[A-Za-z]|\x1b[()][0-9A-Za-z]|([^\x1b]+)/gu;
     for (const m of line.matchAll(re)) {
       if (m[1] !== undefined) { sgr(pen, m[1]); continue; }
       if (m[2] === undefined) continue;

@@ -1,0 +1,50 @@
+# Messages render as Markdown: tables, task lists, coloured code and links.
+# zr shows the raw text, za folds, Y copies. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/markdown.drive
+size 130x44
+env MISSION_HOLOTABLE_MOTION=off
+
+run mission post general "morning" --as captain-docs
+run mission post general $'## Release briefing\n\nThe **renderer** is ready; read [the issue](https://github.com/aviralmansingka/dotfiles/issues/734) first.\n\n| Step | What changed | Tests | Minutes |\n|:--|:--|:-:|--:|\n| **S01** | Tables, task lists and `code` colours, in Holotable\'s own theme, with long cells wrapped inside their column | pass | 42 |\n| **S02** | Raw view and copy | pass | 7 |\n\n- [x] tables\n- [ ] merge\n\n```go\n// Greet says hello.\nfunc Greet(name string) (string, error) {\n\tif name == "" {\n\t\treturn "", errors.New("no name")\n\t}\n\treturn fmt.Sprintf("hello %s, %d", name, 42), nil\n}\n```\n\n> Fold it with za.' --as captain-docs
+run mission post general $'log: \x1b[31mred\x1b[m \x1b[2Jafter the clear' --as captain-docs
+
+start holotable --as commander --no-unfurl
+wait /Message #general/
+key Enter
+sleep 0.3
+key G
+wait /log: red after the clear/
+expect /▸ [0-9]+ more lines/
+capture folded
+
+key k
+wait /▾ collapse/
+expect /Step +What changed +Tests +Minutes/
+expect /☐ merge/
+expect /✓ tables/
+expect /│ func Greet/
+expect-not /\*\*S01\*\*/
+expect-not /\|:--\|/
+capture rendered
+
+key z r
+wait /raw text; zr renders it again/
+expect /\| \*\*S02\*\* \| Raw view and copy \| pass \| 7 \|/
+expect /- \[ \] merge/
+capture raw
+
+key z r
+wait /rendered text/
+key z a
+wait /▸ [0-9]+ more lines/
+key z a
+wait /▾ collapse/
+
+key Y
+wait /yanked the raw text of 2/
+
+size 60x44
+wait /What changed/
+capture narrow
+key q
+wait-exit
