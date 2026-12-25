@@ -96,6 +96,9 @@ are assigned pending checkpoints. With the GitHub App or Linear OAuth app
 configured, sync uses their tokens; otherwise `GITHUB_TOKEN` or `gh auth token`
 and `LINEAR_API_KEY`.
 
+A program without a tracker login leaves its writes to `mission serve`, which sends
+them within the minute. Holotable reads trackers itself when nothing has for two minutes.
+
 A tracker outage does not fail the command: the write commits on the bus, its
 events wait in the bus outbox, and the next write or refresh retries
 them. Holotable's Missions page and `mission doctor` say how many writes are

@@ -224,7 +224,7 @@ func TestTheServerFollowsTheTracker(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		followTrackers(ctx, t.TempDir(), b, 10*time.Millisecond, func(ctx context.Context, e error) {
+		followTrackers(ctx, t.TempDir(), b, 10*time.Millisecond, true, func(ctx context.Context, e error) {
 			if e != nil && ctx.Err() == nil {
 				t.Error(e)
 			}
@@ -541,5 +541,40 @@ func TestAReadOnlyRepoNeverWritesToItsTracker(t *testing.T) {
 	}
 	if n := writes(lin) - before; n != 0 {
 		t.Fatalf("%d writes to a read-only tracker", n)
+	}
+}
+
+func TestWritesWaitForAProgramThatHasALogin(t *testing.T) {
+	t.Setenv("MISSION_ACTOR", "")
+	lin := linearfake.New(t)
+	t.Setenv("MISSION_LINEAR_API_URL", lin.URL)
+	t.Setenv("LINEAR_API_KEY", "")
+	s, e := openApp(t, t.TempDir())
+	must(t, e)
+	_, e = generalCLI(t, s, "repo", "add", "dotfiles", "--checkout", t.TempDir(), "--tracker", "linear", "--linear-team", linearfake.TeamKey)
+	must(t, e)
+	b, e := openBus(t.Context())
+	must(t, e)
+	defer b.Close()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	must(t, b.SetSyncCursor(t.Context(), trackerSystem, trackerTried, now))
+	general(t, s, "define", "dotfiles/tracked", "--file", testBrief(t, trackedBrief))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	followTrackers(ctx, t.TempDir(), b, 10*time.Millisecond, false, func(context.Context, error) {})
+	if tried, e := b.SyncCursor(t.Context(), trackerSystem, trackerTried); e != nil || tried != now {
+		t.Fatalf("holotable took the server's turn: %s, %v", tried, e)
+	}
+	q, e := s.Store.Queue.Outbox(t.Context(), "dotfiles/tracked")
+	must(t, e)
+	if len(q) == 0 || q[0].Error != "" || q[0].Tries != 0 || q[0].NextAt.After(time.Now()) {
+		t.Fatalf("the write is not simply waiting: %+v", q)
+	}
+
+	t.Setenv("LINEAR_API_KEY", "lin_api_test")
+	syncOnce(t, s)
+	if q, e = s.Store.Queue.Outbox(t.Context(), "dotfiles/tracked"); e != nil || len(q) != 0 {
+		t.Fatalf("a program with a login left %+v, %v", q, e)
 	}
 }

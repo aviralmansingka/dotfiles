@@ -127,7 +127,7 @@ func (g *Specs) api(ctx context.Context) (api, error) {
 			if k := strings.TrimSpace(os.Getenv("LINEAR_API_KEY")); k != "" {
 				return k, nil
 			}
-			return "", errors.New("linear: set LINEAR_API_KEY")
+			return "", fmt.Errorf("linear: set LINEAR_API_KEY: %w", missions.ErrNoLogin)
 		}
 	}
 	k, err := key(ctx)
