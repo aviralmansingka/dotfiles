@@ -79,7 +79,7 @@ func cmdDoctor(a Args, parseErr error) int {
 	checks = append(checks, doctor.Grants(ctx, w, grants)...)
 	closeGrants()
 	if b, err := openBus(ctx); err == nil {
-		checks = append(checks, doctor.Trackers(ctx, w, b, time.Now())...)
+		checks = append(checks, doctor.Trackers(ctx, w, b, b, time.Now())...)
 		b.Close()
 	}
 	failed := 0
