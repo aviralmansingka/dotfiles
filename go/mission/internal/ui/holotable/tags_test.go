@@ -30,7 +30,8 @@ func TestTagsGroupsUnreadRootsAndRepliesForEveryActor(t *testing.T) {
 			if !strings.Contains(mainColumn(m), "2 unread messages") {
 				t.Fatal("tagged roots must count as unread messages")
 			}
-			press(m, "enter", "t")
+			press(m, "enter")
+			flip(m)
 			entries, err := s.Inbox(context.Background(), bus.InboxQuery{Actor: actor, Tags: true, UnreadOnly: true})
 			if err != nil || len(entries) != 2 || m.threadsUnread != 1 || len(m.items) != 1 || m.items[0].msg.ID != urgent.ID {
 				t.Fatalf("drawing tagged root and reply: entries %+v, rows %+v, error %v", entries, m.items, err)

@@ -97,24 +97,6 @@ func (m *Model) selectSeg(i int) tea.Cmd {
 	return m.goView(view{kind: segKinds[m.seg]})
 }
 
-func (m *Model) segKey(act action, msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	if !m.drawer() || m.focus != PaneSidebar {
-		return nil, false
-	}
-	switch act {
-	case actTabPrev:
-		return m.selectSeg(m.seg - 1), true
-	case actTabNext:
-		return m.selectSeg(m.seg + 1), true
-	case actTabN:
-		if msg.Code >= '1' && msg.Code <= '4' {
-			return m.selectSeg(int(msg.Code - '1')), true
-		}
-		return nil, true
-	}
-	return nil, false
-}
-
 func (m *Model) drawerHead(w int, row func(string) string) []string {
 	inner := w - 2
 	lines := []string{

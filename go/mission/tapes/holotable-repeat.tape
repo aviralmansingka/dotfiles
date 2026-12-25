@@ -52,7 +52,7 @@ Sleep 800ms
 Escape
 Sleep 500ms
 
-Ctrl+K
+Type "/"
 Sleep 500ms
 Type "Scheduled"
 Sleep 500ms
@@ -60,7 +60,7 @@ Enter
 Sleep 1500ms
 Screenshot tapes/out/holotable-repeat-list.png
 Sleep 1s
-Type "r"
+Type " r"
 Sleep 800ms
 Ctrl+U
 Type "day 17:00"

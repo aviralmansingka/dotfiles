@@ -20,13 +20,13 @@ capture archive-sidebar
 
 key j j
 wait /# bus-store.*Merged after the tape/
-key A
+key Space A
 wait /Archive #bus-store\?/
 expect /hidden from the sidebar/
 key n
 wait /#bus-store kept/
 expect /# bus-store/
-key A
+key Space A
 wait /Archive #bus-store\?/
 capture archive-confirm
 key y
@@ -43,18 +43,16 @@ wait /# general.*Welcome to the bridge/
 expect-not /bus-store/
 key ]
 wait /# nix-profiles.*Profiles rebuilt/
-key .
+key C-h
+key Space .
 wait /◌ bus-store/
 expect-not /◌ bus-store +[0-9]/
 capture archive-shown
-key A
-wait /A and V act on a checkpoint post/
-key C-h
 key k
-key A
+key Space A
 wait /restored #bus-store/
 expect /│   # bus-store/
-key .
+key Space .
 wait /archived channels hidden/
 
 run mission channels archive m/dotfiles/zsh-startup
@@ -63,12 +61,12 @@ expect /▾ dotfiles.*# nix-profiles/
 expect-not /zsh-startup/
 capture archive-remote
 
-key C-k
+key /
 type Projects
 key Enter
 wait /every mission in dotfiles +2 live · 1 archived/
 key j j
-key A
+key Space A
 wait /Archive #nix-profiles\?/
 key y
 wait /1 live · 2 archived/

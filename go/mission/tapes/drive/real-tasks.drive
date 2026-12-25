@@ -17,20 +17,20 @@ expect /S01 Pick the next harness/
 expect-not /reconnecting|--demo/
 capture real-tasks-open
 
-key 6
+key l l l l l
 wait /tasks · completed|S01 Probe each harness binary/
 expect /S02 Claim and heartbeat a step/
 capture real-tasks-completed
 
-key 4
+key h h
 wait /S03 Run a step end to end with Codex/
 key Enter
 wait /claimed by trooper-harness-smoke-3|trooper-harness-smoke-3/
 capture real-tasks-card
-key q
+key Escape
 sleep 0.3
 
-key 5
+key l
 wait /S01 Draft the change/
 key Enter
 wait /\[review\] C01: Is the draft ready to/

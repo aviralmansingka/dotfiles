@@ -3,7 +3,6 @@ package holotable
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -39,9 +38,18 @@ func ledgerMissions(at time.Time) *DemoTasks {
 	}, events: map[string][]TaskEvent{}, version: 1, changed: make(chan struct{})}
 }
 
+func toTab(m *Model, tab string) {
+	for range taskTabs {
+		if m.Location() == "tasks · "+tab {
+			return
+		}
+		press(m, "l")
+	}
+}
+
 func missionTab(t *testing.T, m *Model, tab string) ([]string, []int, string) {
 	t.Helper()
-	press(m, string(rune('1'+slices.Index(taskTabs, tab))))
+	toTab(m, tab)
 	if m.Location() != "tasks · "+tab {
 		t.Fatalf("opened %s, want tab %s", m.Location(), tab)
 	}

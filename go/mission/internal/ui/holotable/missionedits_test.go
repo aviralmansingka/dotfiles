@@ -36,7 +36,7 @@ func editsModel(t *testing.T, w, h int, src MissionSource, handle string) *Model
 	t.Helper()
 	m := missionsModel(t, w, h, src)
 	m.msn.open = handle
-	press(m, "E")
+	press(m, "e")
 	return m
 }
 
@@ -56,15 +56,15 @@ func TestEditsAreSentBackRevisedAndAccepted(t *testing.T) {
 		m := editsModel(t, size[0], size[1], src, "dotfiles/tracker-sync")
 		assertFrame(t, m, size[0], size[1])
 		seesAll(t, m, "edits ●1", "▸ edit #2 v1", "● pending", "@@ S04", "- The revert comment says why.", "+ The issue body is restored")
-		press(m, "R", "s", "h", "o", "r", "t", "e", "r", "enter")
+		press(m, "a", "r", "s", "h", "o", "r", "t", "e", "r", "enter")
 		assertFrame(t, m, size[0], size[1])
 		seesAll(t, m, "✗ sent back edit #2 v1", "shorter", "▸ edit #2 v2")
-		press(m, "A")
+		press(m, "aa")
 		seesAll(t, m, "edit #2 v2 accepted")
 		if len(src.did) != 2 || src.did[0] != "send back dotfiles/tracker-sync shorter" || src.did[1] != "accept dotfiles/tracker-sync aviral" {
 			t.Fatalf("did %q", src.did)
 		}
-		press(m, "A")
+		press(m, "aa")
 		if len(src.did) != 2 {
 			t.Fatalf("A decided an accepted edit again: %q", src.did)
 		}
@@ -75,11 +75,11 @@ func TestEditsAskCodyAndNeedANote(t *testing.T) {
 	src := &recordingEdits{DemoMissions: NewDemoMissions(time.Now())}
 	m := editsModel(t, 160, 45, src, "dotfiles/missions-view")
 	seesAll(t, m, "No edits yet")
-	press(m, "A", "E", "enter", "E", "x", "esc")
+	press(m, "a", "e", "enter", "e", "x", "esc")
 	if len(src.did) != 0 {
 		t.Fatalf("did %q", src.did)
 	}
-	press(m, "E", "s", "p", "l", "i", "t", "enter")
+	press(m, "e", "s", "p", "l", "i", "t", "enter")
 	seesAll(t, m, "split", "asked Cody")
 	if len(src.did) != 1 || src.did[0] != "ask dotfiles/missions-view split" {
 		t.Fatalf("did %q", src.did)
@@ -91,7 +91,7 @@ func TestEditsAskCodyAndNeedANote(t *testing.T) {
 func TestAnEditThatFailsStaysPending(t *testing.T) {
 	src := &recordingEdits{DemoMissions: NewDemoMissions(time.Now()), err: errors.New("S04 is running")}
 	m := editsModel(t, 160, 45, src, "dotfiles/tracker-sync")
-	press(m, "A")
+	press(m, "aa")
 	seesAll(t, m, "S04 is running", "● pending")
 }
 
@@ -99,7 +99,7 @@ func TestOnlyTheGeneralDecidesAnEdit(t *testing.T) {
 	src := &recordingEdits{DemoMissions: NewDemoMissions(time.Now())}
 	m := editsModel(t, 160, 45, src, "dotfiles/tracker-sync")
 	m.actor = "aviral/commander"
-	press(m, "A", "R")
+	press(m, "aa", "ar")
 	if len(src.did) != 0 {
 		t.Fatalf("the commander did %q", src.did)
 	}

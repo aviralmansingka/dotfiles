@@ -107,7 +107,7 @@ func TestFailedSendLeavesAnOpenEditAlone(t *testing.T) {
 	press(m, "i", "one")
 	cmd := enter(m)
 	selectRoot(t, m, mine.ID)
-	press(m, "E")
+	press(m, " E")
 	drain(m, cmd)
 	if m.editing == nil || m.composer.Value() != mine.Text {
 		t.Fatalf("editing %v, composer %q", m.editing, m.composer.Value())

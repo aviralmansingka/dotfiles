@@ -50,13 +50,7 @@ func actingProfile(actor string) string {
 	return profile
 }
 
-func (m *Model) startDecide(accept bool) tea.Cmd {
-	msg, ok := m.selectedMsg()
-	handle, id, isCheckpoint := checkpointOf(msg)
-	if !ok || !isCheckpoint {
-		m.flash = "A and V act on a checkpoint post: select one in the inbox or its mission channel"
-		return nil
-	}
+func (m *Model) startDecide(handle, id string, accept bool) tea.Cmd {
 	if m.checkpoints == nil {
 		m.flash = "this holotable has no mission ledger to decide " + id
 		return nil

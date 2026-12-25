@@ -32,21 +32,21 @@ capture rich-card
 # gv asks which file; 1 views the image as half blocks under tmux.
 key k
 sleep 0.3
-key g v
+key Space v
 wait /view: +1 sunset\.png  2 main\.go/
 key 1
 wait /32×16 · 227 B/
 capture rich-image
-key q
+key Escape
 wait /Message #general/
 
 # 2 views the code, highlighted with line numbers.
-key g v
+key Space v
 key 2
 wait /1  package main/
 expect /6      fmt\.Println\("holotable"\)/
 capture rich-code
-key q
+key Escape
 wait /Message #general/
-key q
+key C-c
 wait-exit

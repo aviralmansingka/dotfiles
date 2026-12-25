@@ -51,11 +51,11 @@ func TestWatchedThreadsListWithUnreadCounts(t *testing.T) {
 	for m.items[m.mainCur].msg.ID != posted.ID {
 		press(m, "j")
 	}
-	press(m, "f")
+	press(m, " f")
 	if w, _ := s.Watches(ctx, "aviral"); !slices.Contains(w, bus.FollowTarget{Thread: posted.ID}) {
 		t.Fatalf("f did not watch a thread followed by posting: %+v", w)
 	}
-	press(m, "f")
+	press(m, " f")
 	if w, _ := s.Watches(ctx, "aviral"); slices.Contains(w, bus.FollowTarget{Thread: posted.ID}) {
 		t.Fatalf("f did not unwatch: %+v", w)
 	}
@@ -67,7 +67,7 @@ func TestWatchFromThePhoneSheetAndThreadsDrawer(t *testing.T) {
 	root := post(t, s, bus.PostInput{Channel: "general", Author: "other", Text: "deploy plan"})
 	m := open(t, s, "aviral", 44, 32)
 	m.focus = PaneMain
-	m.openActions()
+	m.openMenu()
 	var watch sheetItem
 	for _, it := range m.actions.items {
 		if strings.HasSuffix(it.label, "thread") && strings.Contains(it.label, "atch") {
@@ -81,12 +81,11 @@ func TestWatchFromThePhoneSheetAndThreadsDrawer(t *testing.T) {
 	drain(m, watch.act())
 	post(t, s, bus.PostInput{Re: root.ID, Author: "other", Text: "ready"})
 	drain(m, m.loadSidebar())
-	press(m, "\\")
-	press(m, "3")
+	press(m, "g@")
 	if m.view.kind != entryThreads || len(m.items) != 1 || !m.items[0].watched || m.items[0].unseen != 1 {
 		t.Fatalf("Threads drawer = %s %+v", m.Location(), m.items)
 	}
-	m.openActions()
+	m.openMenu()
 	if !slices.ContainsFunc(m.actions.items, func(it sheetItem) bool { return it.label == "Unwatch thread" }) {
 		t.Fatalf("sheet after watching = %+v", m.actions.items)
 	}

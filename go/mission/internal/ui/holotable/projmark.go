@@ -1,34 +1,8 @@
 package holotable
 
 import (
-	tea "charm.land/bubbletea/v2"
-
 	"mission.local/prototype/internal/domain/mission"
 )
-
-func (m *Model) projectKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	if m.view.kind != entryProjects || m.focus != PaneMain || m.pending != "" || m.help || m.projects == nil {
-		return nil, false
-	}
-	switch msg.String() {
-	case "+":
-		return m.startProjForm(), true
-	case "I":
-		return m.startProjImport(), true
-	case "space":
-		m.toggleMark()
-	case "X":
-		m.markFinished()
-	case "esc":
-		if len(m.projMarks) == 0 {
-			return nil, false
-		}
-		m.projMarks = nil
-	default:
-		return nil, false
-	}
-	return nil, true
-}
 
 func (m *Model) markedPaths() []string {
 	var out []string
@@ -104,5 +78,5 @@ func (m *Model) markFinished() {
 		return
 	}
 	m.setMarks(done, true)
-	m.flash = "marked " + plural(len(done), "finished mission", "finished missions") + " · A archives"
+	m.flash = "marked " + plural(len(done), "finished mission", "finished missions") + " · space A archives"
 }

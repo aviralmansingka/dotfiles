@@ -16,13 +16,13 @@ sleep 0.3
 key k
 sleep 0.2
 capture watch-before
-key f
+key Space f
 wait /★ thread #1/
 run mission reply 1 "The canary is green." --as commander
 wait /★ thread #1 +1 /
 capture watch-sidebar
 
-key C-k
+key /
 type Tags
 key Enter
 wait /↳ Tags.*1 unread message  ★.*Deploy plan for tonight/
@@ -33,11 +33,9 @@ expect-run /"thread": 1/
 
 size 50x30
 sleep 0.4
-key \\
-sleep 0.3
-key 3
+key g @
 wait /Deploy plan for tonight/
 capture watch-phone-threads
 
-key q
+key C-c
 wait-exit

@@ -32,7 +32,7 @@ func TestInboxTriageKeys(t *testing.T) {
 		t.Fatalf("inbox = %v", got)
 	}
 
-	press(m, "s")
+	press(m, "ss")
 	if m.mode != ModeLabel || !strings.Contains(m.filter.Placeholder, "tomorrow 9:00") {
 		t.Fatalf("s opened %v %q", m.mode, m.filter.Placeholder)
 	}
@@ -55,11 +55,11 @@ func TestInboxTriageKeys(t *testing.T) {
 		t.Fatalf("done entries = %+v %v", done, err)
 	}
 
-	press(m, "2")
+	press(m, " F2")
 	if got := itemIDs(m); len(got) != 1 || got[0] != mention.ID {
 		t.Fatalf("mentions only = %v", got)
 	}
-	press(m, "1")
+	press(m, " F1")
 
 	if _, err := s.Snooze(context.Background(), "aviral", []int64{first.ID}, time.Now().Add(-time.Second)); err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestInboxTriagePhoneSheet(t *testing.T) {
 		}
 		t.Fatalf("no %q in %+v", label, m.actions)
 	}
-	m.openActions()
+	m.openMenu()
 	pick("Snooze…")
 	if m.actions == nil || m.actions.title != fmt.Sprintf("Snooze %d", first.ID) {
 		t.Fatalf("snooze sheet = %+v", m.actions)
@@ -99,16 +99,16 @@ func TestInboxTriagePhoneSheet(t *testing.T) {
 	if got := itemIDs(m); len(got) != 1 || got[0] != second.ID {
 		t.Fatalf("after phone snooze = %v", got)
 	}
-	m.openActions()
+	m.openMenu()
 	pick("Filters…")
 	pick("Mentions only")
 	if m.inboxReason != bus.ReasonMention || len(m.items) != 1 {
 		t.Fatalf("phone mentions filter = %q %v", m.inboxReason, itemIDs(m))
 	}
-	m.openActions()
+	m.openMenu()
 	pick("Filters…")
 	pick("Mentions only ✓")
-	m.openActions()
+	m.openMenu()
 	pick("Done")
 	if len(m.items) != 0 {
 		t.Fatalf("after phone done = %v", itemIDs(m))

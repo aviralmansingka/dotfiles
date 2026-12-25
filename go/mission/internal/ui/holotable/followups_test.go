@@ -106,7 +106,7 @@ func TestNarrowThreadKeepsMentionsAndCount(t *testing.T) {
 		t.Fatalf("wrapWords: %q", got)
 	}
 	// The main header keeps its counts and cuts the path first.
-	press(m, "q")
+	press(m, "esc")
 	m.Update(tea.WindowSizeMsg{Width: 50, Height: 24})
 	if p := plain(m)[3]; !strings.Contains(p, "1 thread · 2 messages") || !strings.Contains(p, "…") {
 		t.Fatalf("main header %q", p)

@@ -71,7 +71,7 @@ func TestSidebarBorderColumnIsTheSameOnEveryRow(t *testing.T) {
 
 func TestEveryDrawnGlyphHasOneWidthInEveryTable(t *testing.T) {
 	for _, size := range [][2]int{{160, 45}, {120, 40}, {50, 30}} {
-		for _, keys := range [][]string{nil, {"enter"}, {"?"}, {"ctrl+b"}, {"tab", "j"}} {
+		for _, keys := range [][]string{nil, {"enter"}, {"?"}, {"gc"}, {"tab", "j"}} {
 			m := seeded(t, size[0], size[1])
 			press(m, keys...)
 			seen := map[rune]bool{}

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -341,33 +340,24 @@ var filterKeys = []string{"channel", "label", "owner", "for"}
 
 // startFilter opens the / input on the composer row.
 func (m *Model) startFilter() tea.Cmd {
-	keys := filterKeys
-	if m.view.kind != entryTasks {
-		keys = m.msgFilterKeys()
-	}
 	m.showMain()
 	m.mode, m.focus = ModeFilter, PaneMain
 	m.filter.Reset()
-	m.filter.Placeholder = strings.Join(keys, ": ") + ":"
+	m.filter.Placeholder = strings.Join(filterKeys, ": ") + ":"
 	return m.filter.Focus()
 }
 
 func (m *Model) filterKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
-	case key.Matches(msg, binding(actQuit).Binding):
+	case msg.String() == "ctrl+c":
 		return tea.Quit
-	case key.Matches(msg, binding(actEscape).Binding):
+	case msg.Code == tea.KeyEscape:
 		m.mode = ModeNormal
 		m.filter.Blur()
-		return m.clearMsgFilter()
-	case msg.String() == "ctrl+f":
-		return m.startSearch(m.filter.Value())
+		return nil
 	case msg.Code == tea.KeyEnter:
 		m.mode = ModeNormal
 		m.filter.Blur()
-		if m.view.kind != entryTasks {
-			return m.applyMsgFilter(m.filter.Value())
-		}
 		return m.applyFilter(m.filter.Value())
 	}
 	var cmd tea.Cmd
@@ -405,28 +395,6 @@ func addChip(chips []chip, c chip) []chip {
 		return chips
 	}
 	return append(slices.Clone(chips), c)
-}
-
-// removeChip drops the view's last chip.
-func (m *Model) removeChip() tea.Cmd {
-	if m.view.kind != entryTasks && len(m.msgChips) > 0 {
-		m.msgChips = m.msgChips[:len(m.msgChips)-1]
-		return m.loadItems(false)
-	}
-	if m.view.kind != entryTasks && m.dropFile() {
-		return nil
-	}
-	if m.view.kind != entryTasks {
-		return m.removePreview()
-	}
-	if m.view.kind != entryTasks || len(m.taskChips) == 0 {
-		return nil
-	}
-	m.taskChips = m.taskChips[:len(m.taskChips)-1]
-	m.keepCardSelected("not in this filter")
-	load := m.loadItems(false)
-	m.noteSeq = m.seq
-	return load
 }
 
 // chipText is how a chip reads, in board's words.

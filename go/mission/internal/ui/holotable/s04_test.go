@@ -51,48 +51,49 @@ func TestS04InboxReasonsFiltersAndMarks(t *testing.T) {
 			t.Fatalf("reason %s missing: %+v", reason, m.items)
 		}
 	}
-	press(m, "m")
+	press(m, " m")
 	if inboxEntry(t, s, mention.ID).ReadAt == nil || inboxEntry(t, s, reply.ID).ReadAt != nil {
 		t.Fatal("single read changed wrong entries")
 	}
 	if m.items[0].msg.ID != reply.ID || m.items[2].msg.ID != mention.ID || m.items[m.mainCur].msg.ID != mention.ID {
 		t.Fatal("unread-first sort lost selection")
 	}
-	press(m, "u")
+	press(m, " u")
 	if inboxEntry(t, s, mention.ID).ReadAt != nil {
 		t.Fatal("u did not clear the read mark")
 	}
-	press(m, "6")
+	press(m, " F6")
 	if len(m.items) != 1 || m.items[0].msg.ID != reply.ID {
 		t.Fatal("failure reason filter")
 	}
-	press(m, "M") // through is by id across reasons, not just visible rows
+	press(m, " M") // through is by id across reasons, not just visible rows
 	if inboxEntry(t, s, mention.ID).ReadAt == nil || inboxEntry(t, s, reply.ID).ReadAt == nil || inboxEntry(t, s, channel.ID).ReadAt != nil {
 		t.Fatal("through read did not obey the selected id")
 	}
 	// A deliberate unread mark closes a drawn flyout rather than immediately
 	// marking the reply read again through read-on-draw.
-	press(m, "t", "u")
+	flip(m)
+	press(m, " u")
 	if m.threadOpen || inboxEntry(t, s, reply.ID).ReadAt != nil {
 		t.Fatal("flyout undid explicit unread")
 	}
-	press(m, "m", "U")
+	press(m, " m", " Fu")
 	if len(m.items) != 0 {
 		t.Fatal("unread-only did not exclude read thread")
 	}
-	press(m, "7")
+	press(m, " F7")
 	if len(m.items) != 1 || m.items[0].msg.ID != channel.ID {
 		t.Fatal("checkpoint reason filter")
 	}
-	press(m, "5")
+	press(m, " F5")
 	if len(m.items) != 0 {
 		t.Fatal("mention reason filter ignored unread-only")
 	}
-	press(m, "U")
+	press(m, " Fu")
 	if len(m.items) != 1 || m.items[0].msg.ID != mention.ID {
 		t.Fatal("mention reason filter")
 	}
-	press(m, "1")
+	press(m, " F1")
 	if len(m.items) != 3 || m.items[0].msg.ID != channel.ID {
 		t.Fatal("all-reasons unread-first")
 	}
@@ -125,7 +126,7 @@ func TestS04InboxOpensExactReplyAndThreadsGroup(t *testing.T) {
 	if inboxEntry(t, s, first.ID).ReadAt != nil {
 		t.Fatal("preview marked replies")
 	}
-	press(m, "gi", "3", "j", "enter")
+	press(m, "gi", " F3", "j", "enter")
 	if m.view != (view{kind: entryChannel, path: "ops"}) || !m.threadOpen || m.threadID != root.ID || m.thread[m.threadCur].ID != second.ID {
 		t.Fatalf("entry did not open exact channel/thread/reply: %s %d %d", m.Location(), m.threadID, m.threadCur)
 	}
@@ -146,14 +147,14 @@ func TestS04FollowToggleAndSidebar(t *testing.T) {
 			t.Fatalf("follows %+v: %v", follows, err)
 		}
 	}
-	press(m, "f")
+	press(m, " f")
 	check(bus.FollowTarget{Channel: "general"}, true)
 	if !m.side[m.sideCur].followed || !strings.Contains(strings.Join(sidebarRows(m), "\n"), "★ # general") {
 		t.Fatal("sidebar lacks followed channel")
 	}
-	press(m, "f")
+	press(m, " f")
 	check(bus.FollowTarget{Channel: "general"}, false)
-	press(m, "enter", "f")
+	press(m, "enter", " f")
 	check(bus.FollowTarget{Thread: root.ID}, true)
 	if !strings.Contains(strings.Join(sidebarRows(m), "\n"), "★ thread #1") {
 		t.Fatal("sidebar lacks followed thread")
@@ -162,7 +163,7 @@ func TestS04FollowToggleAndSidebar(t *testing.T) {
 	if m.view.path != "general" || m.threadID != root.ID || !m.threadOpen {
 		t.Fatal("followed sidebar thread did not open")
 	}
-	press(m, "f")
+	press(m, " f")
 	check(bus.FollowTarget{Thread: root.ID}, false)
 	// An explicit private-channel follow must also be findable.
 	post(t, s, bus.PostInput{Channel: "private-room", Private: true, Author: "other", Text: "private"})
@@ -180,6 +181,11 @@ func TestS04FollowToggleAndSidebar(t *testing.T) {
 }
 
 // Collect the renderer's RawMsg without launching a terminal or a live Pi.
+func typed(m *Model, k string) string {
+	_, cmd := m.Update(keyMsgs(k)[0])
+	return collectRaw(m, cmd)
+}
+
 func collectRaw(m *Model, cmd tea.Cmd) string {
 	out := ""
 	queue := []tea.Cmd{cmd}
@@ -305,11 +311,11 @@ func TestS04MutationErrorsStayVisible(t *testing.T) {
 	post(t, s, bus.PostInput{Channel: "general", Author: "aviral", Text: "here"})
 	post(t, s, bus.PostInput{Channel: "general", Author: "other", Text: "decision", Mentions: []string{"aviral"}, Reserved: true, Labels: map[string]string{"mission.reason": bus.ReasonDecision}})
 	m := open(t, s04FailStore{s}, "aviral", 120, 35)
-	press(m, "gi", "m")
+	press(m, "gi", " m")
 	if m.errs[srcRead] == nil || !m.items[0].unread {
 		t.Fatal("failed mark hidden or applied")
 	}
-	press(m, "f")
+	press(m, " f")
 	if m.errs[srcFollow] == nil {
 		t.Fatal("failed follow hidden")
 	}

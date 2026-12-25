@@ -15,10 +15,12 @@ start holotable
 wait /Message #general/
 key g i
 wait /@ Inbox/
-key 2
+key Space F 2
 wait /all · mention.*review the deploy plan.*canary is green.*sign off/
 capture inbox-before
 
+key s
+wait /Until…/
 key s
 wait /snooze/
 type 3s
@@ -32,7 +34,7 @@ wait /1 snoozed · 1 message /
 expect-not /canary is green/
 capture inbox-done
 
-wait /mention \(U \/ 1–7\) · 2 messages/ 8
+wait /mention · 2 messages/ 8
 expect /review the deploy plan/
 capture inbox-woke
 
@@ -40,9 +42,9 @@ size 50x30
 sleep 0.4
 capture inbox-phone
 click 44 27
-wait /Message [0-9]+.*Snooze….*Done.*Filters…/
+wait /Message [0-9]+.*Done.*Snooze….*Filters…/
 capture inbox-phone-sheet
-click 20 21
+click 20 18
 wait /Snooze 4.*Snooze 1 h.*Snooze 3 h.*tomorrow 9:00.*Until…/
 capture inbox-phone-snooze
 click 20 12
@@ -50,5 +52,5 @@ wait /1 snoozed · 1 message/
 expect-not /sign off/
 capture inbox-phone-after
 
-key q
+key C-c
 wait-exit

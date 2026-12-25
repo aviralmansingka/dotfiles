@@ -23,7 +23,7 @@ expect /enter sends 1/
 capture decisions-single
 
 key 2
-type #
+key Space \#
 type Keep the text fallback.
 wait /❯ 2 # Keep the text fallback\./
 expect /2 = A JSON body/
@@ -48,14 +48,13 @@ wait /answered S01/
 expect-not /Decisions ·/
 
 key g d
-key A
+key Space A
 wait /answered shown/
-key ]
-key ]
+key Space H
 wait /❯ 1 2/
 expect /# Keep the text fallback\./
 capture decisions-history
-key o
+key Space o
 wait /✓ decided/
 expect-not /◆ decision/
 capture decisions-thread

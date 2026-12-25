@@ -17,7 +17,9 @@ start holotable
 wait /C01 needs your review/
 capture checkpoint-inbox
 
-key A
+key Enter
+sleep 0.3
+key a a
 wait /approve C01/
 type Reviewed both files
 wait /approve C01 Reviewed both files/
@@ -27,12 +29,12 @@ wait /C01 approved: S03 is next/
 wait /0 messages/
 capture checkpoint-approved
 
-key C-k
+key /
 type harness-smoke
 key Enter
 wait /C01 accepted by aviral: Reviewed both files/
 expect-not /needs your review/
 capture checkpoint-resolved
-key q
+key C-c
 wait-exit
 run rm -rf "${TMPDIR:-/tmp}/mission-cli-locks"

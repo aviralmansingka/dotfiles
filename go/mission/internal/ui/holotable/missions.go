@@ -487,86 +487,71 @@ func (m *Model) startMissionJump() tea.Cmd {
 	return m.filter.Focus()
 }
 
-func (m *Model) missionKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	if m.help {
-		return nil, false
-	}
-	k := msg.String()
-	if k == "f" && m.msn.pick == nil && m.pending == "" {
-		return m.startMissionJump(), true
-	}
-	m.msn.free = nil
-	if p := m.msn.pick; p != nil {
-		opts := m.modelOptions(p.harnesses()[p.harness])
-		switch k {
-		case "j", "down":
-			p.model = min(len(opts)-1, p.model+1)
-		case "k", "up":
-			p.model = max(0, p.model-1)
-		case "h", "left":
-			p.harness, p.model = max(0, p.harness-1), 0
-		case "l", "right":
-			p.harness, p.model = min(len(p.harnesses())-1, p.harness+1), 0
-		case "tab", "shift+tab":
-			if c, ok := m.openMission(); ok {
-				m.switchPick(c.Steps[m.msn.step])
-			}
-		case "enter":
-			return m.savePick(), true
-		case "esc":
-			m.msn.pick = nil
-		}
-		return nil, true
-	}
-	if c, ok := m.openMission(); ok && m.msn.edits {
-		return m.editsKey(c, k)
-	}
-	if cmd, ok := m.lifecycleKey(k); ok {
-		return cmd, true
-	}
-	if c, ok := m.openMission(); ok {
-		switch k {
-		case "E":
-			m.msn.edits, m.msn.edit, m.msn.scroll = true, 0, 0
-		case "j", "down":
-			m.msn.step = min(len(c.Steps)-1, m.msn.step+1)
-		case "k", "up":
-			m.msn.step = max(0, m.msn.step-1)
-		case "g":
-			m.msn.step = 0
-		case "G":
-			m.msn.step = max(0, len(c.Steps)-1)
-		case "m":
-			m.startPick()
-		case "esc", "backspace", "h", "left":
-			m.closeCard()
-		default:
-			return nil, false
-		}
-		return nil, true
-	}
-	switch k {
+func (m *Model) modelKey(msg tea.KeyPressMsg) tea.Cmd {
+	p := m.msn.pick
+	opts := m.modelOptions(p.harnesses()[p.harness])
+	switch msg.String() {
+	case "ctrl+c":
+		return tea.Quit
 	case "j", "down":
-		m.moveCard(0, 1)
+		p.model = min(len(opts)-1, p.model+1)
 	case "k", "up":
-		m.moveCard(0, -1)
-	case "l", "right":
-		m.moveCard(1, 0)
+		p.model = max(0, p.model-1)
 	case "h", "left":
-		m.moveCard(-1, 0)
+		p.harness, p.model = max(0, p.harness-1), 0
+	case "l", "right":
+		p.harness, p.model = min(len(p.harnesses())-1, p.harness+1), 0
+	case "tab", "shift+tab":
+		if c, ok := m.openMission(); ok {
+			m.switchPick(c.Steps[m.msn.step])
+		}
 	case "enter":
-		if c, _, _ := m.selectedCard(); c.Handle != "" {
+		return m.savePick()
+	case "esc":
+		m.msn.pick = nil
+	}
+	return nil
+}
+
+const missionJump = 5
+
+func (m *Model) missionAct(act action) tea.Cmd {
+	m.msn.free = nil
+	delta, moves := map[action]int{actDown: 1, actUp: -1, actHalfDown: missionJump, actHalfUp: -missionJump, actTop: -1 << 30, actBottom: 1 << 30}[act]
+	c, opened := m.openMission()
+	switch {
+	case opened && m.msn.edits:
+		return m.editsAct(c, act, delta)
+	case moves && opened:
+		m.msn.step = clampMove(m.msn.step, delta, len(c.Steps))
+		return nil
+	case moves:
+		m.moveCard(0, delta)
+		return nil
+	case !opened:
+		c, _, _ = m.selectedCard()
+	}
+	switch act {
+	case actAdvance:
+		return m.advanceMission(c)
+	case actLeft:
+		m.moveCard(-1, 0)
+	case actRight:
+		m.moveCard(1, 0)
+	case actOpen:
+		if !opened && c.Handle != "" {
 			m.openCard(c)
 		}
-	case "a":
-		m.toggleRepos()
-	case "d":
-		if m.pending != "" {
-			return nil, false
-		}
+	case actNew:
+		return m.newMission()
+	case actToggleDone:
 		m.toggleDone()
-	default:
-		return nil, false
+	case actModel:
+		m.startPick()
+	case actSpecEdits:
+		m.openEdits()
+	case actAnswer:
+		return m.answerMission()
 	}
-	return nil, true
+	return nil
 }

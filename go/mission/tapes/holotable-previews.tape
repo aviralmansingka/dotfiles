@@ -56,18 +56,18 @@ Type "3"
 Sleep 1500ms
 Screenshot tapes/out/holotable-previews-viewer.png
 Sleep 1500ms
-Type "q"
+Escape
 Sleep 800ms
 
 Type "j"
 Sleep 400ms
-Type "gv"
+Type " v"
 Sleep 1500ms
 Screenshot tapes/out/holotable-previews-code.png
 Sleep 1500ms
-Type "q"
+Escape
 Sleep 800ms
-Type "q"
+Ctrl+C
 Sleep 500ms
 
 Hide

@@ -46,52 +46,57 @@ func (m *Model) selectedEdit(c MissionCard) (proposals.Note, int) {
 	return all[i], i
 }
 
-func (m *Model) editsKey(c MissionCard, k string) (tea.Cmd, bool) {
+func (m *Model) openEdits() { m.msn.edits, m.msn.edit, m.msn.scroll = true, 0, 0 }
+
+func (m *Model) editsAct(c MissionCard, act action, delta int) tea.Cmd {
 	all := editsOf(c)
-	sel, at := m.selectedEdit(c)
-	move := func(i int) {
+	_, at := m.selectedEdit(c)
+	switch act {
+	case actDown, actUp, actTop, actBottom:
 		if len(all) > 0 {
-			m.msn.edit, m.msn.scroll = all[max(0, min(len(all)-1, i))].ID, 0
+			m.msn.edit, m.msn.scroll = all[clampMove(at, delta, len(all))].ID, 0
 		}
-	}
-	switch k {
-	case "j", "down":
-		move(at + 1)
-	case "k", "up":
-		move(at - 1)
-	case "g":
-		move(0)
-	case "G":
-		move(len(all) - 1)
-	case "ctrl+d":
+	case actHalfDown:
 		m.msn.scroll += 10
-	case "ctrl+u":
+	case actHalfUp:
 		m.msn.scroll -= 10
-	case "E":
-		ctx, src, handle, actor := m.ctx, m.msn.src, c.Handle, m.actor
-		return m.askMission("ask cody · ", "what to change in this mission", false, func(text string) tea.Cmd {
-			return m.runMission("asked Cody", func() error { return src.AskEdit(ctx, handle, text, actor) })
-		}), true
-	case "A", "R":
-		return m.answerEdit(c, sel, k == "A"), true
-	case "esc", "backspace", "h", "left":
-		m.msn.edits = false
-	default:
-		return nil, false
+	case actSpecEdits:
+		return m.askCody(c)
+	case actAnswer:
+		return m.answerSelectedEdit(c)
 	}
-	return nil, true
+	return nil
+}
+
+func (m *Model) askCody(c MissionCard) tea.Cmd {
+	ctx, src, handle, actor := m.ctx, m.msn.src, c.Handle, m.actor
+	return m.askMission("ask cody · ", "what to change in this mission", false, func(text string) tea.Cmd {
+		return m.runMission("asked Cody", func() error { return src.AskEdit(ctx, handle, text, actor) })
+	})
+}
+
+func (m *Model) answerSelectedEdit(c MissionCard) tea.Cmd {
+	n, _ := m.selectedEdit(c)
+	if n.Edit == nil || n.Edit.State != proposals.Pending && n.Edit.State != proposals.Outdated {
+		return m.answerEdit(c, n, true)
+	}
+	var items []sheetItem
+	if n.Edit.State == proposals.Pending {
+		items = append(items, sheetItem{"a", "Accept", func() tea.Cmd { return m.answerEdit(c, n, true) }})
+	}
+	return m.choose(editName(n.Edit), append(items, sheetItem{"r", "Send back…", func() tea.Cmd { return m.answerEdit(c, n, false) }})...)
 }
 
 func (m *Model) answerEdit(c MissionCard, n proposals.Note, accept bool) tea.Cmd {
 	if n.Edit == nil {
-		m.flash = "there is no edit to decide; E asks Cody for one"
+		m.flash = "there is no edit to answer; e asks Cody for one"
 		return nil
 	}
 	name := editName(n.Edit)
 	open := n.Edit.State == proposals.Pending || !accept && n.Edit.State == proposals.Outdated
 	switch {
 	case n.Edit.State == proposals.Outdated && accept:
-		m.flash = name + " was written for an older spec; R sends it back so Cody rebases it"
+		m.flash = name + " was written for an older spec; send it back so Cody rebases it"
 		return nil
 	case !open:
 		m.flash = name + " is already " + string(n.Edit.State)
@@ -178,22 +183,19 @@ func (m *Model) editHints(c MissionCard) string {
 	sel, at := m.selectedEdit(c)
 	var keys []string
 	if at >= 0 {
-		switch sel.Edit.State {
-		case proposals.Pending:
-			keys = append(keys, "A", "accept", "R", "send back")
-		case proposals.Outdated:
-			keys = append(keys, "R", "send back")
+		if sel.Edit.State == proposals.Pending || sel.Edit.State == proposals.Outdated {
+			keys = append(keys, "a", "answer")
 		}
-		keys = append(keys, "j/k", "edit")
+		keys = append(keys, "j k", "edit")
 	}
-	return m.keyHints(append(keys, "E", "ask cody", "esc", "steps")...)
+	return m.keyHints(append(keys, "e", "ask cody", "esc", "steps", "space", "more")...)
 }
 
 func (m *Model) editThread(c MissionCard, w, room int) []string {
 	muted, text, bright := m.pal.fg(m.pal.muted), m.pal.fg(m.pal.text), m.pal.fg(m.pal.bright)
 	if len(c.Edits) == 0 {
 		var out []string
-		for _, l := range wrapWords("No edits yet. E asks Cody to change this mission's spec; the change waits here for you to accept it or send it back.", w-2) {
+		for _, l := range wrapWords("No edits yet. e asks Cody to change this mission's spec; the change waits here for you to accept it or send it back.", w-2) {
 			out = append(out, muted.Render(l))
 		}
 		return out

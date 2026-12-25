@@ -59,7 +59,7 @@ func frameText(m *Model) string { return strings.Join(plain(m), "\n") }
 func TestEditOwnMessageInTheComposer(t *testing.T) {
 	m, s, mine, theirs := reviseFixture(t, 120, 32)
 	selectRoot(t, m, mine.ID)
-	press(m, "i", "half a draft", "esc", "E")
+	press(m, "i", "half a draft", "esc", " E")
 	if m.mode != ModeInsert || m.composer.Value() != "ship it tonight" || !strings.Contains(frameText(m), fmt.Sprintf("editing message %d", mine.ID)) {
 		t.Fatalf("E: mode %v, composer %q\n%s", m.mode, m.composer.Value(), frameText(m))
 	}
@@ -67,7 +67,7 @@ func TestEditOwnMessageInTheComposer(t *testing.T) {
 	if m.composer.Value() != "half a draft" || m.editing != nil || stored(t, s, mine.ID).Revision != 0 {
 		t.Fatalf("esc did not restore the draft: %q", m.composer.Value())
 	}
-	press(m, "E", " at nine", "enter")
+	press(m, " E", " at nine", "enter")
 	got := stored(t, s, mine.ID)
 	if got.Text != "ship it tonight at nine" || got.Revision != 1 || m.mode != ModeNormal || m.composer.Value() != "half a draft" {
 		t.Fatalf("after enter: stored %+v, mode %v, composer %q", got, m.mode, m.composer.Value())
@@ -77,13 +77,9 @@ func TestEditOwnMessageInTheComposer(t *testing.T) {
 	}
 
 	selectRoot(t, m, theirs.ID)
-	press(m, "E")
-	if m.mode != ModeNormal || !strings.Contains(statusRow(m), "only bo can edit") {
-		t.Fatalf("E on another's message: %s", statusRow(m))
-	}
-	press(m, "D")
-	if m.confirmDel != 0 || !strings.Contains(statusRow(m), "only bo can delete") {
-		t.Fatalf("D on another's message: %s", statusRow(m))
+	press(m, " ", "E", "D")
+	if m.mode != ModeNormal || m.confirmDel != 0 || m.actions == nil {
+		t.Fatalf("the menu edits or deletes another's message: %s", statusRow(m))
 	}
 }
 
@@ -102,7 +98,7 @@ func TestEditAReplyInTheThreadPane(t *testing.T) {
 			m.threadCur = i
 		}
 	}
-	press(m, "E")
+	press(m, " E")
 	if !m.replying || m.reply.Value() != "first reply" {
 		t.Fatalf("E in the thread: replying %v, reply %q", m.replying, m.reply.Value())
 	}
@@ -115,7 +111,7 @@ func TestEditAReplyInTheThreadPane(t *testing.T) {
 func TestDeleteAsksFirst(t *testing.T) {
 	m, s, mine, _ := reviseFixture(t, 120, 32)
 	selectRoot(t, m, mine.ID)
-	press(m, "D")
+	press(m, " D")
 	if !strings.Contains(statusRow(m), fmt.Sprintf("delete message %d? y/n", mine.ID)) {
 		t.Fatalf("D: %s", statusRow(m))
 	}
@@ -123,7 +119,7 @@ func TestDeleteAsksFirst(t *testing.T) {
 	if stored(t, s, mine.ID).DeletedAt != nil || !strings.Contains(statusRow(m), "kept") {
 		t.Fatalf("n deleted: %s", statusRow(m))
 	}
-	press(m, "D", "y")
+	press(m, " D", "y")
 	if stored(t, s, mine.ID).DeletedAt == nil || !strings.Contains(frameText(m), "message deleted") {
 		t.Fatalf("y did not delete:\n%s", frameText(m))
 	}
@@ -132,24 +128,24 @@ func TestDeleteAsksFirst(t *testing.T) {
 func TestReactPickerTogglesAReaction(t *testing.T) {
 	m, s, _, theirs := reviseFixture(t, 120, 32)
 	selectRoot(t, m, theirs.ID)
-	press(m, "+")
-	if row := statusRow(m); !strings.Contains(row, "react:") || !strings.Contains(row, "1 👍") || !strings.Contains(row, "6 😄") {
-		t.Fatalf("+ shows no picker: %s", row)
+	press(m, " +")
+	if f := frameText(m); m.actions == nil || !strings.Contains(f, "👍") || !strings.Contains(f, "😄") {
+		t.Fatalf("+ shows no picker:\n%s", f)
 	}
 	press(m, "3")
-	if got := stored(t, s, theirs.ID).Reactions; fmt.Sprint(got) != "map[eyes:[ana]]" || m.reacting != nil {
+	if got := stored(t, s, theirs.ID).Reactions; fmt.Sprint(got) != "map[eyes:[ana]]" || m.actions != nil {
 		t.Fatalf("3 reacted %v", got)
 	}
-	press(m, "+", "l", "enter")
+	press(m, " +", "j", "enter")
 	if got := stored(t, s, theirs.ID).Reactions; fmt.Sprint(got) != "map[eyes:[ana] heart:[ana]]" {
-		t.Fatalf("l enter reacted %v", got)
+		t.Fatalf("j enter reacted %v", got)
 	}
-	press(m, "+", "3")
+	press(m, " +", "3")
 	if got := stored(t, s, theirs.ID).Reactions; fmt.Sprint(got) != "map[heart:[ana]]" {
 		t.Fatalf("3 again did not remove: %v", got)
 	}
-	press(m, "+", "esc")
-	if m.reacting != nil || strings.Contains(statusRow(m), "react:") {
+	press(m, " +", "esc")
+	if m.actions != nil {
 		t.Fatal("esc left the picker open")
 	}
 }
@@ -180,12 +176,12 @@ func TestActionSheetEditsAndDeletesOwnMessages(t *testing.T) {
 		return out
 	}
 	selectRoot(t, m, theirs.ID)
-	m.openActions()
+	m.openMenu()
 	if slices.Contains(labels(), "Edit") || slices.Contains(labels(), "Delete") {
 		t.Fatalf("another's message offers %v", labels())
 	}
 	selectRoot(t, m, mine.ID)
-	m.openActions()
+	m.openMenu()
 	if !slices.Contains(labels(), "Edit") || !slices.Contains(labels(), "Delete") {
 		t.Fatalf("own message offers %v", labels())
 	}

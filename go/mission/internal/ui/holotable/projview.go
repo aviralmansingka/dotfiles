@@ -105,7 +105,7 @@ func (m *Model) projectLines(w int) ([]string, []int, int, int) {
 		return []string{fit(" "+muted.Render("No project source: run holotable from mission to see projects."), w)}, nil, 0, 1
 	}
 	if len(rows) == 0 {
-		return []string{fit(" "+muted.Render("No projects yet. + makes one, I imports them from Linear."), w)}, nil, 0, 1
+		return []string{fit(" "+muted.Render("No projects yet. n makes one, space I imports them from Linear."), w)}, nil, 0, 1
 	}
 	focused := m.focus == PaneMain && m.mode == ModeNormal
 	var lines []string
@@ -130,7 +130,7 @@ func (m *Model) projectLines(w int) ([]string, []int, int, int) {
 			if r.project != nil {
 				scope = projectScope(*r.project)
 			} else {
-				glyph, scope = "◌ ", "no project · + makes one"
+				glyph, scope = "◌ ", "no project · n makes one"
 			}
 			counts := fmt.Sprintf("%d live", r.live)
 			if r.hidden > 0 {
@@ -164,11 +164,9 @@ func (m *Model) projectLines(w int) ([]string, []int, int, int) {
 		}
 		lines = append(lines, line)
 	}
-	lines = append(lines, "", fit(" "+muted.Render("+ new project · I import from Linear · enter open"), w))
+	lines = append(lines, "", fit(" "+muted.Render("n new project · x mark · enter open · space more"), w))
 	if n := len(m.markedPaths()); n > 0 {
-		lines = append(lines, fit(" "+m.pal.fg(m.pal.warn).Render(fmt.Sprintf("■ %d marked", n))+muted.Render(" · A archive or restore · esc clear"), w))
-	} else {
-		lines = append(lines, fit(" "+muted.Render("space mark · X mark finished · A archive or restore · . show archived"), w))
+		lines = append(lines, fit(" "+m.pal.fg(m.pal.warn).Render(fmt.Sprintf("■ %d marked", n))+muted.Render(" · space A archives or restores · esc clears"), w))
 	}
 	return lines, starts, start, end
 }

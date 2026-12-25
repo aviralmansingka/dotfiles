@@ -4,7 +4,7 @@ run bash "$JOURNEY_SEED"
 start holotable
 wait /◆ Missions/
 key g m
-wait /missions +mohzi +a every repo/
+wait /missions +mohzi +space a every repo/
 wait /Quarterly access/
 expect-not /Tracker edits flow back|Judges vote/
 capture triage-mohzi

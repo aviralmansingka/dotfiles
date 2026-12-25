@@ -123,6 +123,8 @@ func keyMsgs(k string) []tea.KeyPressMsg {
 		"down":        {Code: tea.KeyDown},
 		"backspace":   {Code: tea.KeyBackspace},
 		"up":          {Code: tea.KeyUp},
+		"left":        {Code: tea.KeyLeft},
+		"right":       {Code: tea.KeyRight},
 		"space":       {Code: ' ', Text: " "},
 	}
 	if msg, ok := named[k]; ok {
@@ -322,22 +324,10 @@ func TestCtrlCQuitsFromAnywhere(t *testing.T) {
 	}
 }
 
-func TestQClosesHelpBeforeQuitting(t *testing.T) {
-	t.Parallel()
-	m := seeded(t, 100, 30)
-	press(m, "?")
-	if press(m, "q") || m.help {
-		t.Fatal("q under help did not just close the help")
-	}
-	if !press(m, "q") {
-		t.Fatal("the second q did not quit")
-	}
-}
-
 func TestThreadPaneToggle(t *testing.T) {
 	t.Parallel()
 	m := seeded(t, 120, 40)
-	press(m, "t")
+	flip(m)
 	frame := strings.Join(assertFrame(t, m, 120, 40), "\n")
 	if !m.threadOpen || !strings.Contains(frame, "Thread") {
 		t.Fatalf("t did not open the thread pane:\n%s", frame)
@@ -347,19 +337,16 @@ func TestThreadPaneToggle(t *testing.T) {
 	if !strings.Contains(frame, " 2 replies ─") || !strings.Contains(frame, "Same for holotable.") {
 		t.Fatalf("thread pane does not follow the selection:\n%s", frame)
 	}
-	press(m, "t")
-	if m.threadOpen || strings.Contains(strings.Join(plain(m), "\n"), "q close") {
-		t.Fatal("t did not close the thread pane")
+	press(m, "tab", "esc")
+	if m.threadOpen || strings.Contains(strings.Join(plain(m), "\n"), "esc close") {
+		t.Fatalf("esc did not close the thread pane:\n%s", strings.Join(plain(m), "\n"))
 	}
 	press(m, "enter")
 	if !m.threadOpen || m.focus != PaneThread {
 		t.Fatal("enter on a message did not open and focus its thread")
 	}
-	if press(m, "q") || m.threadOpen || m.focus != PaneMain {
-		t.Fatal("q did not step back from the thread pane")
-	}
-	if !press(m, "q") {
-		t.Fatal("q with nothing open did not quit")
+	if press(m, "esc") || m.threadOpen || m.focus != PaneMain {
+		t.Fatal("esc did not step back from the thread pane")
 	}
 }
 
@@ -392,7 +379,7 @@ func TestFocusMovement(t *testing.T) {
 		{"tab", PaneMain},
 		{"shift+tab", PaneSidebar},
 		{"ctrl+l", PaneMain},
-		{"t", PaneMain},
+		{"space t shift+tab", PaneMain},
 		{"ctrl+l", PaneThread},
 		{"tab", PaneSidebar},
 		{"ctrl+h", PaneThread},
@@ -400,7 +387,7 @@ func TestFocusMovement(t *testing.T) {
 		{"ctrl+h", PaneSidebar},
 	}
 	for i, s := range steps {
-		press(m, s.key)
+		press(m, strings.Fields(s.key)...)
 		if m.focus != s.want {
 			t.Fatalf("step %d (%s): focus %s, want %s", i+1, s.key, m.focus, s.want)
 		}
@@ -496,57 +483,6 @@ func TestStoreCallsAreCommands(t *testing.T) {
 	m.Update(itemsMsg{loc: "#elsewhere", items: nil})
 	if len(m.items) == 0 {
 		t.Fatal("a stale result replaced the open view")
-	}
-}
-
-func TestHelpOverlayListsEveryBinding(t *testing.T) {
-	t.Parallel()
-	for _, size := range [][2]int{{120, 40}, {100, 24}} {
-		m := seeded(t, size[0], size[1])
-		frame := helpSeen(t, m)
-		for _, b := range Keymap {
-			if !strings.Contains(frame, b.Help().Key) || !strings.Contains(frame, b.Help().Desc) {
-				t.Fatalf("%dx%d: help lacks %q %q:\n%s", size[0], size[1], b.Help().Key, b.Help().Desc, frame)
-			}
-		}
-		for _, g := range keyGroups() {
-			if !strings.Contains(frame, g) {
-				t.Fatalf("help lacks group %s", g)
-			}
-		}
-		if !strings.Contains(frame, "? · q · esc  close this help") {
-			t.Fatalf("help footer is not built from the closing bindings:\n%s", frame)
-		}
-		press(m, "j", "tab") // swallowed while help is open
-		if m.focus != PaneMain || !m.help {
-			t.Fatal("keys acted behind the help overlay")
-		}
-		press(m, "?")
-		if m.help || strings.Contains(strings.Join(plain(m), "\n"), "close this help") {
-			t.Fatal("? did not close the help overlay")
-		}
-		press(m, "?", "esc")
-		if m.help {
-			t.Fatal("esc did not close the help overlay")
-		}
-	}
-}
-
-func TestEveryBindingIsReachable(t *testing.T) {
-	t.Parallel()
-	for _, b := range Keymap {
-		for _, k := range b.Keys() {
-			pending := ""
-			var act action
-			for _, word := range strings.Fields(k) {
-				for _, msg := range keyMsgs(word) {
-					act, pending = resolve(pending, msg)
-				}
-			}
-			if act != b.action {
-				t.Fatalf("key %q resolves to %d, want %d (%s)", k, act, b.action, b.Help().Desc)
-			}
-		}
 	}
 }
 
@@ -662,7 +598,7 @@ func TestHeaderTruncatesTheLocationOnly(t *testing.T) {
 func TestResizeTo100x24(t *testing.T) {
 	t.Parallel()
 	m := seeded(t, 160, 50)
-	press(m, "t")
+	flip(m)
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	for _, script := range [][]string{nil, {"t"}, {"ctrl+h"}, {"G"}, {"t", "enter"}, {"i"}} {
 		press(m, script...)
@@ -708,40 +644,12 @@ func helpSeen(t *testing.T, m *Model) string {
 	return strings.Join(seen, "\n")
 }
 
-func TestHelpScrollsOnShortTerminals(t *testing.T) {
-	t.Parallel()
-	m := seeded(t, 80, 16)
-	press(m, "?")
-	first := strings.Join(assertFrame(t, m, 80, 16), "\n")
-	if !strings.Contains(first, "j/k scroll") || !strings.Contains(first, "close this help") {
-		t.Fatalf("a short help does not say it scrolls, or lost its footer:\n%s", first)
-	}
-	press(m, "esc")
-	cur := m.mainCur
-	seen := helpSeen(t, m)
-	for _, b := range Keymap {
-		if !strings.Contains(seen, b.Help().Key) || !strings.Contains(seen, b.Help().Desc) {
-			t.Fatalf("80x16: scrolling never shows %q %q", b.Help().Key, b.Help().Desc)
-		}
-	}
-	if !strings.Contains(strings.Join(plain(m), "\n"), "close this help") {
-		t.Fatal("the footer scrolled away")
-	}
-	press(m, "gg")
-	if m.helpOff != 0 {
-		t.Fatalf("gg in help: offset %d", m.helpOff)
-	}
-	if m.focus != PaneMain || m.mainCur != cur {
-		t.Fatal("help scrolling moved the panes behind it")
-	}
-}
-
 // TestAnswersClearOnlyTheirOwnError checks that a good thread load does not
 // hide an earlier failed channel read.
 func TestAnswersClearOnlyTheirOwnError(t *testing.T) {
 	t.Parallel()
 	m := seeded(t, 120, 40)
-	press(m, "t")
+	flip(m)
 	m.Update(itemsMsg{seq: 1 << 30, loc: m.Location(), err: errors.New("disk on fire")})
 	if !strings.Contains(statusRow(m), "disk on fire") {
 		t.Fatalf("status %q lacks the items error", statusRow(m))
@@ -770,7 +678,8 @@ func TestHeadersKeepTimeAndRepliesAt80(t *testing.T) {
 	m := open(t, s, DemoUser, 100, 24)
 	press(m, "ctrl+h")
 	selectSide(t, m, "# holotable-comms")
-	press(m, "enter", "t")
+	press(m, "enter")
+	flip(m)
 	rows := assertFrame(t, m, 100, 24)
 	sideW, mainW, _ := m.columns()
 	clock := regexp.MustCompile(`\d\d:\d\d$`)
@@ -804,3 +713,5 @@ func TestHeadersKeepTimeAndRepliesAt80(t *testing.T) {
 		t.Fatalf("want headers, a shortened author, and reply counts:\n%s", strings.Join(rows, "\n"))
 	}
 }
+
+func flip(m *Model) { drain(m, m.toggleThread()) }

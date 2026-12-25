@@ -346,103 +346,113 @@ func (m *Model) clonesAxis(dayAgo int, rows []laneRow) (int, int) {
 	return m.clones.center - clonesSpans[m.clones.zoomIdx]/2, clonesSpans[m.clones.zoomIdx]
 }
 
-func (m *Model) clonesKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	if m.view.kind != entryClones || m.focus != PaneMain || m.pending != "" || m.help || m.mode != ModeNormal {
-		return nil, false
+func (m *Model) laneRow() (laneRow, bool) {
+	day, on := m.clonesDay()
+	if !on {
+		return laneRow{}, false
 	}
-	k := msg.String()
+	r, _, ok := m.selectedLaneRow(m.laneRows(day))
+	return r, ok
+}
+
+func (m *Model) cycleClonesWindow() tea.Cmd {
 	c := &m.clones
-	switch k {
-	case "w":
-		c.window = (c.window + 1) % len(clonesWindows)
-		c.dayOn, c.zoomSet, c.cursor, c.turnSel, c.gx = false, false, 0, -1, clonesDays-1
-		return m.loadClones(), true
-	case "O":
-		return m.openLaneAgent(), true
+	c.window = (c.window + 1) % len(clonesWindows)
+	c.dayOn, c.zoomSet, c.cursor, c.turnSel, c.gx = false, false, 0, -1, clonesDays-1
+	return m.loadClones()
+}
+
+func (m *Model) clonesAct(act action) tea.Cmd {
+	c := &m.clones
+	delta, moves := map[action]int{actDown: 1, actUp: -1, actHalfDown: 10, actHalfUp: -10, actTop: -1 << 30, actBottom: 1 << 30}[act]
+	switch act {
+	case actWindow:
+		return m.cycleClonesWindow()
+	case actOpenAgent:
+		return m.openLaneAgent()
 	}
 	day, on := m.clonesDay()
 	if !on {
-		agents := m.gridAgents()
-		switch k {
-		case "h", "left":
+		switch {
+		case moves:
+			c.gy = clampMove(c.gy, delta, len(m.gridAgents()))
+		case act == actLeft:
 			c.gx = max(0, c.gx-1)
-		case "l", "right":
+		case act == actRight:
 			c.gx = min(clonesDays-1, c.gx+1)
-		case "k", "up":
-			c.gy = max(0, c.gy-1)
-		case "j", "down":
-			c.gy = min(max(0, len(agents)-1), c.gy+1)
-		case "enter":
+		case act == actOpen:
 			c.dayOn, c.dayAgo, c.zoomSet, c.cursor, c.turnSel = true, clonesDays-1-c.gx, false, 0, -1
-		default:
-			return nil, false
 		}
-		return nil, true
+		return nil
 	}
 	rows := m.laneRows(day)
-	initZoom := func() {
+	switch {
+	case moves:
+		c.cursor, c.turnSel = clampMove(c.cursor, delta, len(selectableRows(rows))), -1
+	case act == actLeft:
+		m.stepTurn(day, rows, -1)
+	case act == actRight:
+		m.stepTurn(day, rows, 1)
+	case act == actZoomIn, act == actZoomOut:
 		if !c.zoomSet {
 			c.zoomIdx, c.center = m.clonesFit(day, rows)
 			c.zoomSet = true
 		}
+		step := 1
+		if act == actZoomIn {
+			step = -1
+		}
+		c.zoomIdx = clampMove(c.zoomIdx, step, len(clonesSpans))
+		m.showTurn(day, rows)
+	case act == actOpen:
+		m.toggleFinished(rows)
 	}
-	switch k {
-	case "j", "down":
-		c.cursor, c.turnSel = min(c.cursor+1, max(0, len(selectableRows(rows))-1)), -1
-	case "k", "up":
-		c.cursor, c.turnSel = max(0, c.cursor-1), -1
-	case "h", "left":
-		initZoom()
-		c.center -= clonesSpans[c.zoomIdx] / 4
-	case "l", "right":
-		initZoom()
-		c.center += clonesSpans[c.zoomIdx] / 4
-	case "+", "=":
-		initZoom()
-		c.zoomIdx = max(0, c.zoomIdx-1)
-	case "-":
-		initZoom()
-		c.zoomIdx = min(len(clonesSpans)-1, c.zoomIdx+1)
-	case "0":
-		c.zoomSet = false
-	case "[", "]":
-		r, _, ok := m.selectedLaneRow(rows)
-		if !ok || r.kind != rowLane {
-			return nil, true
-		}
-		n := len(r.lane.turns)
-		if c.turnSel < 0 || c.turnSel >= n {
-			c.turnSel = n - 1
-		}
-		if k == "]" {
-			c.turnSel = min(n-1, c.turnSel+1)
-		} else {
-			c.turnSel = max(0, c.turnSel-1)
-		}
-	case "enter":
-		r, _, ok := m.selectedLaneRow(rows)
-		if ok && r.kind == rowFolded {
-			if c.unfolded == nil {
-				c.unfolded = map[string]bool{}
-			}
-			c.unfolded[r.group.mission] = true
-		}
-	case "c":
-		r, _, ok := m.selectedLaneRow(rows)
-		if ok && r.group != nil && c.unfolded[r.group.mission] {
-			delete(c.unfolded, r.group.mission)
-			c.cursor = 0
-		}
-	case "esc":
-		if c.window != 0 && c.dayOn {
-			c.dayOn, c.zoomSet = false, false
-			return nil, true
-		}
-		return nil, false
-	default:
-		return nil, false
+	return nil
+}
+
+func (m *Model) stepTurn(day int, rows []laneRow, delta int) {
+	r, _, ok := m.selectedLaneRow(rows)
+	if !ok || r.kind != rowLane {
+		return
 	}
-	return nil, true
+	n := len(r.lane.turns)
+	if m.clones.turnSel < 0 || m.clones.turnSel >= n {
+		m.clones.turnSel = n - 1
+	}
+	m.clones.turnSel = clampMove(m.clones.turnSel, delta, n)
+	m.showTurn(day, rows)
+}
+
+func (m *Model) showTurn(day int, rows []laneRow) {
+	c := &m.clones
+	r, _, ok := m.selectedLaneRow(rows)
+	if !c.zoomSet || !ok || r.kind != rowLane || len(r.lane.turns) == 0 {
+		return
+	}
+	i := c.turnSel
+	if i < 0 || i >= len(r.lane.turns) {
+		i = len(r.lane.turns) - 1
+	}
+	at := minuteOf(r.lane.turns[i].Started, dayStart(now()).AddDate(0, 0, -day))
+	if t0, span := m.clonesAxis(day, rows); at < t0 || at >= t0+span {
+		c.center = at
+	}
+}
+
+func (m *Model) toggleFinished(rows []laneRow) {
+	c := &m.clones
+	r, _, ok := m.selectedLaneRow(rows)
+	switch {
+	case !ok || r.group == nil:
+	case r.kind == rowFolded:
+		if c.unfolded == nil {
+			c.unfolded = map[string]bool{}
+		}
+		c.unfolded[r.group.mission] = true
+	case c.unfolded[r.group.mission]:
+		delete(c.unfolded, r.group.mission)
+		c.cursor = 0
+	}
 }
 
 func (m *Model) openLaneAgent() tea.Cmd {
@@ -453,7 +463,7 @@ func (m *Model) openLaneAgent() tea.Cmd {
 	}
 	r, _, ok := m.selectedLaneRow(m.laneRows(day))
 	if !ok || r.kind != rowLane {
-		m.flash = "select a lane; O opens its agent in Rex"
+		m.flash = "select a lane; o opens its agent in Rex"
 		return nil
 	}
 	if l := r.lane; l.mission == "" && l.thread != 0 {
@@ -687,7 +697,7 @@ func (m *Model) laneLines(w, dayAgo int) ([]string, []int, int, int) {
 			}
 			lines = append(lines, fit(mark+padRight(muted.Render(fmt.Sprintf("  ✓ %d done", len(r.done)))+faint.Render(" ⏎"), nameW)+m.pal.fg(m.pal.grey2).Render(string(cells))+right, w))
 			if isSel {
-				lines = append(lines, fit("   "+muted.Render(fmt.Sprintf("%d finished sessions folded · enter unfolds them into lanes, c folds them again", len(r.done))), w))
+				lines = append(lines, fit("   "+muted.Render(fmt.Sprintf("%d finished sessions folded · enter unfolds and folds them", len(r.done))), w))
 				end = len(lines)
 			}
 		}
@@ -909,7 +919,7 @@ func (m *Model) laneDetail(l *lane, w int, phone bool) []string {
 	if l.mission == "" && l.thread != 0 {
 		open = " open its thread"
 	}
-	keys := "   " + m.pal.fg(m.pal.insert).Render("[ ]") + muted.Render(" turns   ") + m.pal.fg(m.pal.insert).Render("O") + muted.Render(open)
+	keys := "   " + m.pal.fg(m.pal.insert).Render("h l") + muted.Render(" turns   ") + m.pal.fg(m.pal.insert).Render("o") + muted.Render(open)
 	return []string{fit(out1, w), fit(out2, w), fit(out3, w), fit(out4, w), fit(keys, w)}
 }
 
@@ -950,7 +960,7 @@ func (m *Model) gridLines(w int) []string {
 		c.n++
 		hi = max(hi, c.usd)
 	}
-	lines := []string{m.clonesSummary(all, w), "", fit(" "+m.pal.fg(m.pal.bright).Bold(true).Render("Spend by agent and day")+muted.Render("  darker is more · h j k l move · enter opens the day"), w), ""}
+	lines := []string{m.clonesSummary(all, w), "", fit(" "+m.pal.fg(m.pal.bright).Bold(true).Render("Spend by agent and day")+muted.Render("  darker is more · h l day · j k agent · enter opens the day"), w), ""}
 	if len(agents) == 0 {
 		return append(lines, fit(" "+muted.Render("No agent turns recorded in this window."), w))
 	}

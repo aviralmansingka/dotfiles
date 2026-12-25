@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -92,43 +93,17 @@ func (m *Model) selectedSchedule() (bus.Schedule, bool) {
 	return bus.Schedule{}, false
 }
 
-func (m *Model) scheduleKey(msg tea.KeyPressMsg) (tea.Cmd, bool) {
-	if m.view.kind != entryScheduled || m.focus != PaneMain || m.pending != "" || m.help {
-		return nil, false
-	}
-	switch msg.String() {
-	case "x":
-		return m.cancelSchedule(), true
-	case "e":
-		return m.startSchedEdit(false), true
-	case "t":
-		return m.startSchedEdit(true), true
-	case "r":
-		return m.startRepeatEdit(), true
-	}
-	return nil, false
-}
-
-func scheduleBlocks(act action) bool {
-	switch act {
-	case actReply, actReplyQuote, actReact, actEdit, actDelete, actLabel, actPin, actRaw, actRun, actYank, actYankRaw, actYankCmd,
-		actOpenFile, actYankFile, actViewFile, actOpenAgent, actFollow, actMarkRead, actMarkUnread, actMarkThrough, actToggleThread, actUnchip:
-		return true
-	}
-	return false
-}
-
-func (m *Model) openScheduleActions() {
+func (m *Model) scheduleMenu() (string, []sheetItem) {
 	s, ok := m.selectedSchedule()
 	if !ok {
-		return
+		return screenNames[screenScheduled], nil
 	}
-	m.actions = &actionSheet{title: fmt.Sprintf("Scheduled s%d", s.ID), items: []sheetItem{
-		{"Cancel", m.cancelSchedule},
-		{"Edit text", func() tea.Cmd { return m.startSchedEdit(false) }},
-		{"Change time", func() tea.Cmd { return m.startSchedEdit(true) }},
-		{"Change repeat", m.startRepeatEdit},
-	}}
+	return fmt.Sprintf("Scheduled s%d", s.ID), []sheetItem{
+		{"x", "Cancel", m.cancelSchedule},
+		{"e", "Edit text", func() tea.Cmd { return m.startSchedEdit(false) }},
+		{"t", "Change time", func() tea.Cmd { return m.startSchedEdit(true) }},
+		{"r", "Change repeat", m.startRepeatEdit},
+	}
 }
 
 func (m *Model) cancelSchedule() tea.Cmd {
@@ -358,8 +333,8 @@ func (m *Model) openLater(thread bool) tea.Cmd {
 		return nil
 	}
 	var items []sheetItem
-	for _, p := range laterPresets {
-		items = append(items, sheetItem{p.label, func() tea.Cmd {
+	for i, p := range laterPresets {
+		items = append(items, sheetItem{strconv.Itoa(i + 1), p.label, func() tea.Cmd {
 			d := m.draft(name)
 			if d.sending {
 				return nil

@@ -61,17 +61,20 @@ func TestMissionKeysRunTheirCommands(t *testing.T) {
 		{"dotfiles/missions-view", false, []string{"s"}, ""},
 		{"dotfiles/missions-view", false, []string{"s", "esc"}, ""},
 		{"dotfiles/missions-view", false, []string{"s", "n", "o", "enter"}, ""},
-		{"dotfiles/tracker-sync", false, []string{"S", "enter"}, "stop dotfiles/tracker-sync"},
-		{"dotfiles/tracker-sync", true, []string{"S", "n", "o", "enter"}, "stop dotfiles/tracker-sync --note no"},
-		{"dotfiles/tracker-sync", false, []string{"R"}, ""},
-		{"dotfiles/tracker-sync", true, []string{"R", "n", "o", "enter"}, "retry dotfiles/tracker-sync S03 --note no"},
-		{"dotfiles/tracker-sync", true, []string{"R", "enter"}, ""},
-		{"dotfiles/tracker-sync", true, []string{"s"}, ""},
-		{"dotfiles/rex-tabs", true, []string{"u"}, "resume dotfiles/rex-tabs"},
-		{"dotfiles/bus-cutover", true, []string{"R", "enter"}, "reopen dotfiles/bus-cutover"},
-		{"dotfiles/bus-cutover", true, []string{"X"}, ""},
-		{"dotfiles/tracker-sync", false, []string{"X", "enter"}, ""},
-		{"dotfiles/tracker-sync", false, []string{"X", "n", "o", "enter"}, "cancel dotfiles/tracker-sync --note no"},
+		{"dotfiles/tracker-sync", false, []string{" S", "enter"}, "stop dotfiles/tracker-sync"},
+		{"dotfiles/tracker-sync", true, []string{" S", "n", "o", "enter"}, "stop dotfiles/tracker-sync --note no"},
+		{"dotfiles/tracker-sync", false, []string{" R"}, ""},
+		{"dotfiles/tracker-sync", true, []string{" r", "n", "o", "enter"}, "retry dotfiles/tracker-sync S03 --note no"},
+		{"dotfiles/tracker-sync", true, []string{" r", "enter"}, ""},
+		{"dotfiles/tracker-sync", true, []string{"s", "n", "o", "enter"}, "retry dotfiles/tracker-sync S03 --note no"},
+		{"dotfiles/tracker-sync", false, []string{"s"}, ""},
+		{"dotfiles/rex-tabs", false, []string{"s"}, "resume dotfiles/rex-tabs"},
+		{"dotfiles/bus-cutover", true, []string{"s", "enter"}, "reopen dotfiles/bus-cutover"},
+		{"dotfiles/rex-tabs", true, []string{" u"}, "resume dotfiles/rex-tabs"},
+		{"dotfiles/bus-cutover", true, []string{" R", "enter"}, "reopen dotfiles/bus-cutover"},
+		{"dotfiles/bus-cutover", true, []string{" X"}, ""},
+		{"dotfiles/tracker-sync", false, []string{" X", "enter"}, ""},
+		{"dotfiles/tracker-sync", false, []string{" X", "n", "o", "enter"}, "cancel dotfiles/tracker-sync --note no"},
 	} {
 		m, r := lifeModel(t, src, c.handle)
 		if c.open {
@@ -92,20 +95,26 @@ func TestMissionKeysRunTheirCommands(t *testing.T) {
 
 func TestAFinishedMissionKeepsItsBrief(t *testing.T) {
 	m, _ := lifeModel(t, NewDemoMissions(time.Now()), "dotfiles/bus-cutover")
-	press(m, "d", "enter", "D")
-	seesAll(t, m, "its brief is closed")
+	press(m, "d", "enter", " ")
+	for _, it := range m.actions.items {
+		if it.key == "D" {
+			t.Fatal("a finished mission offers its brief")
+		}
+	}
 }
 
 func TestFailedMissionNeedsACallButKeepsItsBriefClosed(t *testing.T) {
 	src := NewDemoMissions(time.Now())
 	src.cards = []MissionCard{{Handle: "dotfiles/broken", Repo: "dotfiles", Title: "Broken", Status: "failed", Lane: LaneCall, Allows: []mission.Action{"reopen"}}}
 	m := missionsModel(t, 160, 45, src)
-	seesAll(t, m, "YOUR CALL 1", "✗ failed", "R reopen")
+	seesAll(t, m, "YOUR CALL 1", "✗ failed", "s reopen")
 	if strings.Contains(screenText(m), "D brief") || m.callCount() != 1 {
 		t.Fatalf("failed mission on board:\n%s", screenText(m))
 	}
-	press(m, "D")
-	seesAll(t, m, "is failed; its brief is closed")
+	press(m, " D")
+	if m.actions == nil || m.msn.busy {
+		t.Fatal("a failed mission opens its brief")
+	}
 }
 
 func TestAMissionKeyThatFailsSaysWhy(t *testing.T) {
@@ -119,8 +128,9 @@ func TestOnlyTheGeneralMovesAMission(t *testing.T) {
 	m, r := lifeModel(t, NewDemoMissions(time.Now()), "dotfiles/tracker-sync")
 	m.actor = "aviral/commander"
 	press(m, "enter")
-	if hints := screenText(m); strings.Contains(hints, "S stop") || !strings.Contains(hints, "R retry S03") {
-		t.Fatalf("the commander's keys:\n%s", hints)
+	press(m, " ")
+	if menu := screenText(m); strings.Contains(menu, "S Stop") || !strings.Contains(menu, "r Retry S03") {
+		t.Fatalf("the commander's menu:\n%s", menu)
 	}
 	press(m, "S", "X")
 	if len(r.calls) != 0 {

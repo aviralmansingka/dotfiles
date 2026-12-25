@@ -25,12 +25,12 @@ key Enter
 wait /⏲ 12:00 ↻ · stretch/
 capture repeat-ghost
 
-key C-k
+key /
 type Scheduled
 key Enter
 wait /⏲ Scheduled.*↻ every 2h.*stretch.*↻ every weekday 09:00.*standup.*↻ every 2h until Jan 9 17:00.*hydrate/
 capture repeat-list
-key r
+key Space r
 wait /every 2h/
 key C-u
 type day 17:00
@@ -48,5 +48,5 @@ capture repeat-phone-sheet
 key Escape
 sleep 0.3
 
-key q
+key C-c
 wait-exit

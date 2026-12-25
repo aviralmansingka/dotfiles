@@ -23,14 +23,12 @@ key Enter
 sleep 0.3
 key j
 sleep 0.3
-key t
-wait /Thread.*q close/
+key Enter
+wait /Thread.*esc close/
 wait /Second reply: @aviral can you check\?/
 capture desktop-thread
 
-# Focus the thread pane and reply through its composer.
-key Tab
-sleep 0.3
+# Reply through the thread's composer.
 key i
 sleep 0.3
 type Reply from the drive harness
@@ -55,7 +53,7 @@ capture desktop-live
 # Leave the composer, quit, and see a clean exit.
 key Escape
 sleep 0.3
-key q
+key Escape
 sleep 0.3
-key q
+key C-c
 wait-exit

@@ -5,7 +5,7 @@ key g m
 wait /missions +dotfiles.*⌕/
 wait /d show done/
 expect-not /The ledger lives|Quarterly access/
-key f
+key /
 wait /⌕ find mission by ticket or title/
 expect /◉ #912 Tracker edits flow back to the bus/
 expect /✓ #857 The ledger lives on the bus/
@@ -16,19 +16,19 @@ wait /⌕ 93/
 expect /◉ #934 Worktree tabs/
 key Enter
 wait /dotfiles\/rex-tabs/
-key f
+key /
 type trkedit
 wait /⌕ trkedit/
 expect /◉ #912 Tracker edits/
 key Enter
 wait /dotfiles\/tracker-sync/
-key f
+key /
 type ledger
 wait /⌕ ledger/
 expect /✓ #857 The ledger/
 key Enter
 wait /dotfiles\/bus-cutover/
-key f
+key /
 type MOH-4
 wait /⌕ MOH-4/
 expect /◉ MOH-412 mohzi/

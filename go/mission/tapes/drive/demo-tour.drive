@@ -16,13 +16,11 @@ key k
 sleep 0.3
 key k
 sleep 0.3
-key t
-wait /Thread.*q close/
+key Enter
+wait /Thread.*esc close/
 capture demo-general-thread
 
 # Move focus across the panes: thread, then sidebar.
-key Tab
-sleep 0.3
 key Tab
 sleep 0.3
 # In the sidebar, j and k walk the channels and open each one.
@@ -39,22 +37,23 @@ wait /# commander/
 wait /Merging after the tape renders\./
 capture demo-thread
 
-# The help overlay is generated from the keymap table.
+# The help overlay lists the keys of the thread pane.
 key ?
 wait /Keys/
-expect /toggle this help/
-expect /toggle the thread flyout/
+expect /answer its decision or checkpoint/
+expect /On every screen/
+expect-not /snooze|new mission/
 capture demo-help
 key Escape
 # The overlay covered the thread; its text shows again once help closes.
 wait /Merging after the tape renders\./
-expect-not /toggle this help/
+expect-not /On every screen/
 
 # Close the thread, focus the sidebar, and quit.
-key t
+key Escape
 sleep 0.5
-expect-not /q close/
+expect-not /esc close/
 key C-h
 sleep 0.3
-key q
+key C-c
 wait-exit

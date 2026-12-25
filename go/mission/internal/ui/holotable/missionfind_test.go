@@ -22,8 +22,10 @@ func TestMissionFinderOpensEveryLoadedMission(t *testing.T) {
 				if page {
 					press(m, "enter")
 				}
-				seesAll(t, m, "f find")
-				press(m, "f")
+				if !page {
+					seesAll(t, m, "/ find")
+				}
+				press(m, "/")
 				if m.jump == nil || len(m.jump.shown) != len(m.msn.cards) {
 					t.Fatalf("empty finder does not list every mission:\n%s", screenText(m))
 				}
@@ -47,7 +49,7 @@ func TestMissionFinderOpensEveryLoadedMission(t *testing.T) {
 
 func TestMissionFinderOwnsKeysUntilEscape(t *testing.T) {
 	m, runner := lifeModel(t, NewDemoMissions(time.Now()), "dotfiles/missions-view")
-	press(m, "ad")
+	press(m, " ad")
 	for _, page := range []bool{false, true} {
 		if page {
 			press(m, "enter", "j")
@@ -55,7 +57,7 @@ func TestMissionFinderOwnsKeysUntilEscape(t *testing.T) {
 		offset := 3
 		m.msn.free = &offset
 		before := m.msn
-		press(m, "f", "down")
+		press(m, "/", "down")
 		if press(m, "sXqjk", "enter") || m.mode != ModeJump || m.filter.Value() != "sXqjk" || len(m.jump.shown) != 0 {
 			t.Fatalf("finder did not keep the query:\n%s", screenText(m))
 		}
@@ -77,7 +79,7 @@ func TestMissionFinderCutsNoCard(t *testing.T) {
 				if page {
 					press(m, "enter")
 				}
-				press(m, "f")
+				press(m, "/")
 				for _, b := range frametest.BorderBreaks(screenText(m)) {
 					t.Errorf("%dx%d page=%v: %s", w, h, page, b)
 				}
@@ -90,7 +92,7 @@ func TestMissionFinderCutsNoCard(t *testing.T) {
 func TestMissionFinderRanksAndMoves(t *testing.T) {
 	src := NewDemoMissions(time.Now())
 	m := missionsModel(t, 160, 35, src)
-	press(m, "fBuS")
+	press(m, "/BuS")
 	if got := shownLabels(m); len(got) != 2 || !strings.HasPrefix(got[m.jump.sel], "#857 ") {
 		t.Fatalf("best title match not selected: %v", got)
 	}
@@ -107,24 +109,28 @@ func TestMissionFinderRanksAndMoves(t *testing.T) {
 	seesAll(t, m, "Updated bus title", "dotfiles/tracker-sync")
 }
 
-func TestMissionFinderHelpAndChannelWatch(t *testing.T) {
+func TestTheHelpHidesTheFinder(t *testing.T) {
 	m := missionsModel(t, 160, 45, NewDemoMissions(time.Now()))
-	press(m, "?", "f")
+	press(m, "?", "/")
 	body, _ := m.helpBody()
-	if !m.help || m.jump != nil || !strings.Contains(strings.Join(body, "\n"), "on missions: find by ticket or title") {
-		t.Fatal("help does not show the finder or lets f through")
+	if !m.help || m.jump != nil || !strings.Contains(strings.Join(body, "\n"), "find a mission by ticket or title") {
+		t.Fatal("help does not show the finder or lets / through")
 	}
-	press(m, "esc", "gc")
+}
+
+func TestTheChannelListsMenuWatchesTheChannel(t *testing.T) {
+	m := missionsModel(t, 160, 45, NewDemoMissions(time.Now()))
+	press(m, "gc")
 	if m.view.kind != entryChannel {
 		t.Fatal("gc did not select a channel")
 	}
 	before := m.side[m.sideCur].followed
-	press(m, "f")
-	if m.jump != nil || m.side[m.sideCur].followed == before {
-		t.Fatal("f did not toggle the channel watch")
+	press(m, " f")
+	if m.side[m.sideCur].followed == before {
+		t.Fatal("space f did not toggle the channel watch")
 	}
-	press(m, "f")
+	press(m, " f")
 	if m.side[m.sideCur].followed != before {
-		t.Fatal("f did not restore the channel watch")
+		t.Fatal("space f did not restore the channel watch")
 	}
 }

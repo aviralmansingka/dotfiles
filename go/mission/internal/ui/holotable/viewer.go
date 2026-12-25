@@ -130,15 +130,14 @@ func (m *Model) viewerKey(msg tea.KeyPressMsg) tea.Cmd {
 	if key := msg.String(); key == "ctrl+c" {
 		return tea.Quit
 	}
-	act, pending := resolve(m.pending, msg)
-	m.pending = pending
 	vw := m.viewer
 	rows := m.viewerRows()
-	switch act {
-	case actBack, actEscape:
-		return m.closeViewer()
-	case actGoLink:
+	if msg.String() == "o" {
 		return m.openFile(vw.file)
+	}
+	switch resolve(screenThread, msg) {
+	case actEscape:
+		return m.closeViewer()
 	case actDown:
 		vw.off++
 	case actUp:
@@ -147,7 +146,7 @@ func (m *Model) viewerKey(msg tea.KeyPressMsg) tea.Cmd {
 		vw.off += rows / 2
 	case actHalfUp:
 		vw.off -= rows / 2
-	case actTop:
+	case actGo:
 		vw.off = 0
 	case actBottom:
 		vw.off = 1 << 30
@@ -427,7 +426,7 @@ func (m *Model) viewerFrame() string {
 			body[i] = vw.lines[j]
 		}
 	}
-	note := "q close · o open"
+	note := "esc close · o open"
 	if len(vw.lines) > rows {
 		note = fmt.Sprintf("%d–%d of %d · j/k · ", vw.off+1, min(len(vw.lines), vw.off+rows), len(vw.lines)) + note
 	}

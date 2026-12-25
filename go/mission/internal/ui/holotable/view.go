@@ -323,10 +323,6 @@ func (m *Model) Render() string {
 		}
 	}
 	frame := strings.Join(rows, "\n")
-	if m.actions != nil {
-		_, _, _, box := m.actionsBox()
-		frame = m.overlay(frame, strings.Join(box, "\n"))
-	}
 	if m.runPick != nil {
 		frame = m.overlay(frame, m.runPickBox())
 	}
@@ -336,6 +332,10 @@ func (m *Model) Render() string {
 		} else {
 			frame = m.overlay(frame, box)
 		}
+	}
+	if m.actions != nil {
+		_, _, _, box := m.actionsBox()
+		frame = m.overlay(frame, strings.Join(box, "\n"))
 	}
 	if m.archiving != nil {
 		frame = m.overlay(frame, m.archiveBox())
@@ -497,9 +497,6 @@ func (m *Model) noteUpTo(w int) int {
 // one place it shows: the bottom edge of the main pane's header box, or of
 // the card's when the card covers the main pane.
 func (m *Model) notice() string {
-	if m.reacting != nil {
-		return m.reactPicker()
-	}
 	if err := m.Err(); err != nil {
 		return m.pal.fg(m.pal.alert).Render(errorText(err))
 	}
@@ -738,15 +735,15 @@ func (m *Model) paneHead(w int) (string, string) {
 	case entryInbox:
 		title, sub = "@ Inbox", m.inboxFilterLabel()
 	case entryThreads:
-		title, sub = "↳ Tags", "unread in followed threads, then ★ watched ones (f)"
+		title, sub = "↳ Tags", "unread in followed threads, then ★ watched ones"
 	case entryFollowThread:
 		title, sub = "★ Thread #"+m.view.path, "followed thread"
 	case entryScheduled:
-		title, sub = "⏲ Scheduled", "x cancel · e edit · t time · r repeat"
+		title, sub = "⏲ Scheduled", "enter cancels, edits or repeats one"
 	case entryProjects:
 		return "▣ Projects", m.projectsSub()
 	case entryClones:
-		title, sub = "≋ Clones", clonesWindows[m.clones.window]+" · w window · [ ] turn · h l pan · - + zoom · O open in Rex"
+		title, sub = "≋ Clones", clonesWindows[m.clones.window]+" · w range · h l turn · + - zoom · o open agent · ? keys"
 	default:
 		title = "# " + channelName(m.view.path)
 		if m.view.path != channelName(m.view.path) {
@@ -807,7 +804,7 @@ func (m *Model) mainPane(w, h int) []string {
 }
 
 // threadPane is Slack's thread flyout under the shared header box, w
-// columns: a "Thread" title row with "q close", the root and its replies,
+// columns: a "Thread" title row with "esc close", the root and its replies,
 // and the reply composer.
 func (m *Model) threadPane(w, h int) []string {
 	hint := "m max · "
@@ -824,7 +821,7 @@ func (m *Model) threadPane(w, h int) []string {
 }
 
 // closeTitle is a flyout's title row, w columns: the title, bold, and
-// "q close" muted at the right when it fits, as Slack's "Thread ×".
+// "esc close" muted at the right when it fits, as Slack's "Thread ×".
 func (m *Model) closeTitle(title string, w int, focused bool, note ...string) string {
 	return m.hintedTitle(title, w, focused, "", note...)
 }
@@ -836,7 +833,7 @@ func (m *Model) hintedTitle(title string, w int, focused bool, keys string, note
 			head += m.pal.fg(m.pal.muted).Render(" · " + n)
 		}
 	}
-	for _, h := range []string{keys + "q close ", "q close "} {
+	for _, h := range []string{keys + "esc close ", "esc close "} {
 		if hint := m.pal.fg(m.pal.muted).Render(h); lg.Width(head)+2+lg.Width(hint) <= w {
 			head = fit(head, w-lg.Width(hint)) + hint
 			break
@@ -1510,28 +1507,37 @@ func firstLine(s string) string {
 	return line
 }
 
-// helpBody renders the keymap table: one row per binding, grouped, in two
-// columns when the terminal is wide enough. It returns the rows and the
-// width of the widest one.
 func (m *Model) helpBody() ([]string, int) {
 	keyW, descW := 0, 0
-	for _, b := range Keymap {
-		keyW = max(keyW, lg.Width(b.Help().Key))
-		descW = max(descW, lg.Width(b.Help().Desc))
+	shown := helpGroups(m.screen())
+	for _, g := range shown {
+		for _, b := range g.rows {
+			keyW = max(keyW, lg.Width(b.Help().Key))
+			descW = max(descW, lg.Width(b.Help().Desc))
+		}
+	}
+	colW := keyW + 2 + descW
+	twoCols := 2*colW+3+4 <= m.width-4
+	if !twoCols {
+		descW = max(1, min(descW, m.width-8-keyW))
+		colW = keyW + 2 + descW
 	}
 	var groups [][]string
-	for _, g := range keyGroups() {
-		lines := []string{m.pal.fg(m.pal.title).Bold(true).Render(g)}
-		for _, b := range Keymap {
-			if b.Group == g {
-				lines = append(lines, m.pal.fg(m.pal.insert).Render(fit(b.Help().Key, keyW))+"  "+m.pal.fg(m.pal.text).Render(b.Help().Desc))
+	for _, g := range shown {
+		lines := []string{m.pal.fg(m.pal.title).Bold(true).Render(g.name)}
+		for _, b := range g.rows {
+			for i, part := range strings.Split(ansi.Wordwrap(b.Help().Desc, descW, ""), "\n") {
+				label := ""
+				if i == 0 {
+					label = b.Help().Key
+				}
+				lines = append(lines, m.pal.fg(m.pal.insert).Render(fit(label, keyW))+"  "+m.pal.fg(m.pal.text).Render(part))
 			}
 		}
 		groups = append(groups, append(lines, ""))
 	}
-	colW := keyW + 2 + descW
 	var body []string
-	if 2*colW+3+4 <= m.width-4 {
+	if twoCols {
 		var left, right []string
 		for i, g := range groups {
 			if i < (len(groups)+1)/2 {
@@ -1578,7 +1584,7 @@ func (m *Model) helpBox() string {
 		title = fmt.Sprintf("Keys %d–%d of %d · j/k scroll", m.helpOff+1, end, len(body))
 		body = body[m.helpOff:end]
 	}
-	body = append(body, "", m.pal.fg(m.pal.muted).Render(helpFooter()))
+	body = append(body, "", m.pal.fg(m.pal.muted).Render("? or esc closes this"))
 	w := min(m.width-2, max(colW, lg.Width(title)+2)+4)
 	h := min(m.height-2, len(body)+2)
 	return m.box(w, h, title, strings.Join(body, "\n"), true)

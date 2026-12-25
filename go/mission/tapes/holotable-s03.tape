@@ -95,7 +95,7 @@ Sleep 1500ms
 
 Escape
 Sleep 300ms
-Type "q"
+Escape
 Sleep 400ms
-Type "q"
+Ctrl+C
 Sleep 800ms

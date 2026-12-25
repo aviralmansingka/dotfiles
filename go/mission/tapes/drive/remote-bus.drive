@@ -38,7 +38,7 @@ capture remote-bus-posted
 run ! MISSION_BUS_TOKEN=wrong mission read general
 key Escape
 sleep 0.3
-key q
+key Escape
 sleep 0.3
-key q
+key C-c
 wait-exit

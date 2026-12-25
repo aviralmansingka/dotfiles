@@ -84,7 +84,7 @@ func TestTaskTabsFilterEveryState(t *testing.T) {
 		"all":       nil,
 	}
 	for i, tab := range taskTabs {
-		press(m, string(rune('1'+i)))
+		toTab(m, tab)
 		if got := statusRow(m); !strings.Contains(got, "tasks · "+tab) {
 			t.Fatalf("tab %d: status %q", i+1, got)
 		}
@@ -110,7 +110,8 @@ func TestTaskTabsFilterEveryState(t *testing.T) {
 		}
 	}
 	// h and l step through the tabs and wrap.
-	press(m, "1", "l", "l")
+	toTab(m, "open")
+	press(m, "l", "l")
 	if m.Location() != "tasks · ready" {
 		t.Fatalf("1 l l: %s", m.Location())
 	}
@@ -121,7 +122,7 @@ func TestTaskTabsFilterEveryState(t *testing.T) {
 
 	// The lapsed lease: stored claimed, listed as ready with "lease ran out",
 	// and still open.
-	press(m, "3")
+	toTab(m, "ready")
 	row := rowOf(t, m, "S03 Composer")
 	if !strings.Contains(row, "○ ready") || !strings.Contains(row, "lease ran out") {
 		t.Fatalf("lapsed row: %q", row)
@@ -133,11 +134,11 @@ func TestTaskTabsFilterEveryState(t *testing.T) {
 	if ids := rowIDs(m); !slices.Contains(ids, "bus-store/S03") {
 		t.Fatalf("the lapsed claim is not ready: %v", ids)
 	}
-	press(m, "4")
+	toTab(m, "claimed")
 	if ids := rowIDs(m); !slices.Equal(ids, []string{"holotable-comms/S02"}) {
 		t.Fatalf("claimed after the lapse: %v", ids)
 	}
-	press(m, "1")
+	toTab(m, "open")
 	if row := rowOf(t, m, "S03 CLI verbs"); !strings.Contains(row, "○ ready") || !strings.Contains(row, "lease ran out") {
 		t.Fatalf("open tab after the lapse: %q", row)
 	}
@@ -193,18 +194,9 @@ func TestTaskFilterChips(t *testing.T) {
 			t.Fatalf("no chip %q", want)
 		}
 	}
-	// x and backspace each remove the last chip.
-	press(m, "x")
-	if len(m.taskChips) != 3 || !slices.Equal(rowIDs(m), []string{"bus-store/S03", "bus-store/S04"}) {
-		t.Fatalf("x: chips %v rows %v", m.taskChips, rowIDs(m))
-	}
-	press(m, "backspace", "backspace")
-	if len(m.taskChips) != 1 || len(m.taskRows) != 3 {
-		t.Fatalf("backspace: chips %v rows %v", m.taskChips, rowIDs(m))
-	}
-	press(m, "x")
+	press(m, "esc")
 	if len(m.taskChips) != 0 || len(m.taskRows) != 8 {
-		t.Fatalf("all chips removed: %v rows %v", m.taskChips, rowIDs(m))
+		t.Fatalf("esc did not clear the filter: %v rows %v", m.taskChips, rowIDs(m))
 	}
 	// A label with alternatives; an unknown token changes nothing.
 	press(m, "/", "label:area=cli|store", "enter")
@@ -222,7 +214,9 @@ func TestTaskFilterChips(t *testing.T) {
 		t.Fatalf("esc: mode %s chips %v", m.mode, m.taskChips)
 	}
 	// No rows on open with no filter at all says board's words.
-	press(m, "x", "7", "/", "channel:nowhere", "enter")
+	press(m, "esc")
+	toTab(m, "failed")
+	press(m, "/", "channel:nowhere", "enter")
 	if !strings.Contains(strings.Join(plain(m), "\n"), "no tasks match") {
 		t.Fatal("no empty state")
 	}
@@ -237,7 +231,7 @@ func TestTaskEmptyStates(t *testing.T) {
 	if !strings.Contains(strings.Join(plain(m), "\n"), "no open tasks") {
 		t.Fatalf("no open tasks:\n%s", strings.Join(plain(m), "\n"))
 	}
-	press(m, "2")
+	press(m, "l")
 	if !strings.Contains(strings.Join(plain(m), "\n"), "no tasks match") {
 		t.Fatal("another tab: no tasks match")
 	}
@@ -283,7 +277,7 @@ func TestTaskColumnsAndFormats(t *testing.T) {
 	}
 
 	m, _, base := tasksAt(t, 160, 45)
-	press(m, "9")
+	toTab(m, "all")
 	cols := []struct{ text, state, fact, where, age string }{
 		{"S01 Store port", "✓ completed", "Port frozen: threads one level deep", "#bus-store", "2d"},
 		{"S02 SQLite adapter", "◫ blocked", "review", "#bus-store", "2d"},
@@ -361,16 +355,16 @@ func bgSeqFg(c color.Color) string {
 
 func TestTaskDetailAndItsKeys(t *testing.T) {
 	m, _, _ := tasksAt(t, 160, 45)
-	press(m, "9")
+	toTab(m, "all")
 	selectTask(t, m, "dotfiles/holotable-comms/S03")
 	press(m, "enter")
 	if m.focus != PaneThread || !m.detail.loaded {
 		t.Fatalf("enter: focus %s, loaded %v", m.focus, m.detail.loaded)
 	}
 	pane := threadColumn(m)
-	for _, want := range []string{"task", "q close", "S03 Composer: post and reply from the TUI",
+	for _, want := range []string{"task", "esc close", "S03 Composer: post and reply from the TUI",
 		"○ ready", "·  T02  trooper-holotable-2's lease ran", "owner   AVI  aviral", "needs  S01 completed",
-		"X  cancel the mission…", "history ─"} {
+		"space X cancel the mission…", "history ─"} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("detail lacks %q:\n%s", want, strings.Join(plain(m), "\n"))
 		}
@@ -384,51 +378,43 @@ func TestTaskDetailAndItsKeys(t *testing.T) {
 			t.Fatalf("detail offers %q for a ready task:\n%s", not, pane)
 		}
 	}
-	press(m, "c")
-	if !strings.Contains(statusRow(m), "may not claim; only the captain or trooper may") {
-		t.Fatalf("c: status %q", statusRow(m))
-	}
-	press(m, "u")
-	if !strings.Contains(statusRow(m), "u does nothing here: S03 is ready") {
+	press(m, "a")
+	if !strings.Contains(statusRow(m), "a does nothing here: S03 is ready") {
 		t.Fatalf("u: status %q", statusRow(m))
 	}
 
 	// j in the list follows with the card: the blocked review checkpoint.
-	press(m, "q")
+	press(m, "esc")
 	selectTask(t, m, "dotfiles/bus-store/S02")
 	press(m, "enter")
 	pane = threadColumn(m)
-	for _, want := range []string{"◫ blocked", "held   [review] Judge approved", " u accept C01… ", "R  send C01 back…", "X  cancel the mission…"} {
+	for _, want := range []string{"◫ blocked", "held   [review] Judge approved", " a accept C01… ", "space R send C01 back…", "space X cancel the mission…"} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("blocked detail lacks %q:\n%s", want, pane)
 		}
 	}
-	press(m, "u")
+	press(m, "a")
 	if !strings.Contains(statusRow(m), "demo steps take no mission commands") {
 		t.Fatalf("u on blocked: %q", statusRow(m))
 	}
-	press(m, "q")
+	press(m, "esc")
 	selectTask(t, m, "dotfiles/ledger-to-bus/S02")
 	press(m, "enter")
 	pane = threadColumn(m)
-	for _, want := range []string{"✗ failed", "reason A rerun double-posts", " R reopen the mission… "} {
+	for _, want := range []string{"✗ failed", "reason A rerun double-posts", " space R reopen the mission… "} {
 		if !strings.Contains(pane, want) {
 			t.Fatalf("failed detail lacks %q:\n%s", want, pane)
 		}
 	}
-	press(m, "q")
+	press(m, "esc")
 	selectTask(t, m, "dotfiles/bus-store/S01")
 	press(m, "enter")
 	pane = threadColumn(m)
-	if !strings.Contains(pane, "result Port frozen") || !strings.Contains(pane, "o open thread in #bus-store") {
+	if !strings.Contains(pane, "result Port frozen") || !strings.Contains(pane, "space o open thread in #bus-store") {
 		t.Fatalf("completed detail:\n%s", pane)
 	}
-	press(m, "c")
-	if !strings.Contains(statusRow(m), "c does nothing here: S01 is completed") {
-		t.Fatalf("c on a completed step: %q", statusRow(m))
-	}
 	// The claimed task: holder and lease on the head line.
-	press(m, "q")
+	press(m, "esc")
 	selectTask(t, m, "dotfiles/bus-store/S03")
 	press(m, "enter")
 	if pane = threadColumn(m); !strings.Contains(pane, "◉ claimed · by  T01  trooper-bus-store-1") || !strings.Contains(pane, "· 9:32 left") {
@@ -436,7 +422,7 @@ func TestTaskDetailAndItsKeys(t *testing.T) {
 	}
 
 	// o opens the step's thread in its channel.
-	press(m, "o")
+	press(m, " o")
 	if m.Location() != "#m/dotfiles/bus-store" || !m.threadOpen || m.focus != PaneThread || len(m.thread) == 0 ||
 		!strings.HasPrefix(m.thread[0].Text, "S03: CLI verbs") {
 		t.Fatalf("o: %s thread open %v focus %s", m.Location(), m.threadOpen, m.focus)
@@ -445,7 +431,7 @@ func TestTaskDetailAndItsKeys(t *testing.T) {
 
 func TestTaskEventHistoryOrder(t *testing.T) {
 	m, src, base := tasksAt(t, 160, 45)
-	press(m, "9")
+	toTab(m, "all")
 	selectTask(t, m, "dotfiles/bus-store/S03")
 	press(m, "enter")
 	want := []string{
@@ -537,7 +523,7 @@ func TestLiveTaskChangeKeepsSelection(t *testing.T) {
 	m := New(ctx, s, DemoUser, WithTasks(src))
 	rt := startRuntime(t, m)
 	rt.send(tea.WindowSizeMsg{Width: 160, Height: 45})
-	for _, k := range []string{"g", "t", "9"} {
+	for _, k := range []string{"g", "t", "h"} {
 		rt.send(keyMsgs(k)[0])
 	}
 	if _, ok := within(2*time.Second, func() bool {
@@ -662,11 +648,12 @@ func TestTaskFramesFit(t *testing.T) {
 			}
 		}
 		check("list")
-		press(m, "9", "/", "channel:bus-store label:area=cli")
+		toTab(m, "all")
+		press(m, "/", "channel:bus-store label:area=cli")
 		check("filter input")
 		press(m, "enter")
 		check("chips")
-		press(m, "x", "x", "gg", "jj", "enter")
+		press(m, "esc", "gg", "jj", "enter")
 		check("detail")
 		press(m, "G", "ctrl+d")
 		check("detail scrolled")
@@ -675,7 +662,7 @@ func TestTaskFramesFit(t *testing.T) {
 		}
 		press(m, "?")
 		check("help")
-		press(m, "?")
+		press(m, "esc")
 	}
 }
 

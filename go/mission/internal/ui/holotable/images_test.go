@@ -178,17 +178,17 @@ func TestInlineImagePreviews(t *testing.T) {
 		}
 		assertGlyphs(t, fmt.Sprint(c.size), frame)
 		selectText(t, m, "golden hour")
-		press(m, " ")
+		press(m, " z")
 		if pictureCells(m) != 0 || !strings.Contains(strings.Join(plain(m), "\n"), "sunset.png · ") {
-			t.Fatalf("%v: space does not collapse the preview to its caption", c.size)
+			t.Fatalf("%v: space z does not collapse the preview to its caption", c.size)
 		}
-		press(m, " ")
+		press(m, " z")
 		x, y := cellOf(t, m, "▀")
 		clickAt(m, x+2, y+2)
 		if m.viewer == nil || m.viewer.file.Name != "sunset.png" || !strings.Contains(strings.Join(plain(m), "\n"), "480×300") {
 			t.Fatalf("%v: a click on the preview does not view it", c.size)
 		}
-		press(m, "q")
+		press(m, "esc")
 	}
 }
 
@@ -215,7 +215,7 @@ func TestImageGridAndFallbacks(t *testing.T) {
 		if m.viewer == nil || m.viewer.file.Name != want {
 			t.Fatalf("a click under %s views %v (row %q, first block at %d)", want, m.viewer, row, bx)
 		}
-		press(m, "q")
+		press(m, "esc")
 	}
 
 	m = open(t, s, DemoUser, 120, 40, WithGraphics(env("TERM", "linux"), nil))
@@ -267,11 +267,11 @@ func TestKittyPreviewsTransmitOnceAndCleanUp(t *testing.T) {
 		if got := m.KittyCleanup(); got != kittyDeleteImage(id, tmux) {
 			t.Fatalf("tmux %v: cleanup %q", tmux, got)
 		}
-		press(m, "gv")
+		press(m, " v")
 		if m.viewer == nil || pictureCells(m) == 0 || len(m.rich.kittySent) != 2 {
 			t.Fatalf("tmux %v: the viewer does not show the image as placeholders", tmux)
 		}
-		press(m, "q")
+		press(m, "esc")
 	}
 }
 
@@ -291,16 +291,16 @@ func TestImageLinksPreviewFromTheBus(t *testing.T) {
 	if !strings.Contains(text, "cat.png · "+sizeText(int64(len(data)))) || pictureCells(m) == 0 || strings.Contains(text, "┃") {
 		t.Fatalf("an image link previews as an image, not a card:\n%s", text)
 	}
-	press(m, "gv")
+	press(m, " v", "esc")
 	if m.viewer != nil {
-		t.Fatal("gv views attachments only; the link has none")
+		t.Fatal("space v views attachments only; the link has none")
 	}
 	x, y := cellOf(t, m, "▀")
 	clickAt(m, x, y)
 	if m.viewer == nil || m.viewer.file.SHA256 != sha || !strings.Contains(strings.Join(plain(m), "\n"), "320×200") {
 		t.Fatal("a click on a linked image does not view it")
 	}
-	press(m, "q", "x")
+	press(m, "esc", " x")
 	if pictureCells(m) != 0 {
 		t.Fatal("x does not remove an image link's preview")
 	}
@@ -313,7 +313,7 @@ func TestITermViewerPlacesTheImage(t *testing.T) {
 	if pictureCells(m) == 0 {
 		t.Fatal("iTerm2 gets half-block previews in the list")
 	}
-	press(m, "gv")
+	press(m, " v")
 	if m.viewer == nil || m.viewer.placed != "1,2,67,21" {
 		t.Fatalf("placed %q", m.viewer.placed)
 	}
@@ -338,21 +338,21 @@ func TestEnterViewsTheSelectedPreview(t *testing.T) {
 		if m.viewer == nil || m.viewer.file.Name != "sunset.png" {
 			t.Fatalf("%v: enter on a message with a preview does not view it (thread open %v)", size, m.threadOpen)
 		}
-		press(m, "q")
+		press(m, "esc")
 		if m.viewer != nil {
 			t.Fatalf("%v: q did not close the viewer", size)
 		}
-		press(m, " ", "enter")
+		press(m, " z", "enter")
 		if m.viewer != nil || !m.threadOpen {
 			t.Fatalf("%v: with the preview collapsed, enter does not open the thread", size)
 		}
-		press(m, " ")
+		press(m, " z")
 		m.focus = PaneThread
 		press(m, "enter")
 		if m.viewer == nil || m.viewer.file.Name != "sunset.png" {
 			t.Fatalf("%v: enter in the thread does not view the root's preview", size)
 		}
-		press(m, "q")
+		press(m, "esc")
 	}
 
 	s := tempStore(t)

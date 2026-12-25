@@ -30,7 +30,7 @@ expect /Yes, and sending is instant now/
 run mission read general --json
 expect-run /"text": "Yes, and sending is instant now"/
 capture instant-send-stored
-key q
+key Escape
 sleep 0.3
-key q
+key C-c
 wait-exit

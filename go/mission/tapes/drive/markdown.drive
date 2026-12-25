@@ -27,24 +27,24 @@ expect-not /\*\*S01\*\*/
 expect-not /\|:--\|/
 capture rendered
 
-key z r
-wait /raw text; zr renders it again/
+key Space Z
+wait /raw text; space Z renders it again/
 expect /\| \*\*S02\*\* \| Raw view and copy \| pass \| 7 \|/
 expect /- \[ \] merge/
 capture raw
 
-key z r
+key Space Z
 wait /rendered text/
-key z a
+key Space z
 wait /▸ [0-9]+ more lines/
-key z a
+key Space z
 wait /▾ collapse/
 
-key Y
+key Space y t
 wait /yanked the raw text of 2/
 
 size 60x44
 wait /What changed/
 capture narrow
-key q
+key C-c
 wait-exit

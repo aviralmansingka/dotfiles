@@ -145,7 +145,7 @@ func TestNoDoubleEdgeBesideTheCard(t *testing.T) {
 		}
 	}
 	// Beside the main pane, the thread or card pane has its edge again.
-	press(m, "q")
+	press(m, "esc")
 	if c := []rune(plain(m)[8])[sideW-1]; c != '│' {
 		t.Fatalf("the sidebar's border is missing beside the main pane: %q", plain(m)[8])
 	}

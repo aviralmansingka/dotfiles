@@ -80,7 +80,7 @@ func TestDrawerSlides(t *testing.T) {
 	t.Parallel()
 	m, still := seeded(t, 50, 30), seeded(t, 50, 30)
 	ticks := moving(m)
-	for _, k := range []string{"ctrl+b", "esc"} {
+	for _, k := range []string{"gc", "esc"} {
 		press(m, k)
 		press(still, k)
 		if *ticks == 0 {
@@ -139,8 +139,8 @@ func TestThreadFlyoutEases(t *testing.T) {
 		t.Fatalf("the flyout did not ease to %d: %v", target, widths)
 	}
 	settles(t, m, still, ticks)
-	press(m, "q")
-	press(still, "q")
+	press(m, "esc")
+	press(still, "esc")
 	if n := frames(t, m, nil); n < 4 {
 		t.Fatalf("the flyout closed in %d frames", n)
 	}
@@ -178,8 +178,8 @@ func TestPhoneThreadSlidesIn(t *testing.T) {
 	}
 	settles(t, m, still, ticks)
 
-	press(m, "q")
-	press(still, "q")
+	press(m, "esc")
+	press(still, "esc")
 	widths = nil
 	frames(t, m, func() {
 		whole(t, m)
@@ -258,7 +258,7 @@ func TestReducedMotion(t *testing.T) {
 		m := seeded(t, 50, 30)
 		ticks := moving(m)
 		m.motion = newMotion()
-		press(m, "ctrl+b")
+		press(m, "gc")
 		if *ticks != 0 || m.drawerShown() != m.sidePaneW() {
 			t.Fatalf("the drawer animated with motion off: %d ticks, %d columns", *ticks, m.drawerShown())
 		}
@@ -285,7 +285,7 @@ func TestBurgerTapWhileDrawerCloses(t *testing.T) {
 	t.Parallel()
 	m := seeded(t, 50, 30)
 	moving(m)
-	press(m, "ctrl+b")
+	press(m, "gc")
 	frames(t, m, nil)
 	press(m, "esc")
 	for m.drawerShown() > 2 {

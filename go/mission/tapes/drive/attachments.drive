@@ -21,14 +21,15 @@ capture attachments-live
 # Select it and yank the stored path.
 key G
 sleep 0.3
-key y a
+key Space y p
 wait /yanked \/[^ ]+/
 capture attachments-yank
 
 # The help lists /attach.
 key ?
-wait /\/attach PATH +attach files to the draft/
-key q
+key G
+wait /\/attach PATH +attach files/
+key Escape
 sleep 0.3
-key q
+key C-c
 wait-exit

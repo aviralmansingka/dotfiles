@@ -81,7 +81,7 @@ func TestDecisionFloatTogglesSeveralWithANote(t *testing.T) {
 	askDecision(t, s, root.ID, "decision-2", "S03", "@aviral Which checks gate the merge?", map[string]string{
 		bus.OptionLabel(1): "go test ./...", bus.OptionLabel(2): "holo-drive tapes", bus.OptionLabel(3): "nix flake check", bus.LabelMulti: "true"})
 	m := open(t, s, "aviral", 140, 40)
-	press(m, "gd", "1", "3", "#")
+	press(m, "gd", "1", "3", " #")
 	press(m, "Skip nix here")
 	frame := frameText(m)
 	for _, want := range []string{"[x] 1  go test", "[ ] 2  holo-drive", "[x] 3  nix flake", "❯ 1 3 # Skip nix here", "1,3 = go test ./..., nix flake check"} {
@@ -136,18 +136,18 @@ func TestDecisionFloatTabsShowContextAndHistory(t *testing.T) {
 	m := open(t, s, "aviral", 140, 40)
 	press(m, "gd")
 	frame := frameText(m)
-	if !strings.Contains(frame, "Decisions · 1 waiting") || !strings.Contains(frame, "answered · 1 · A show") || strings.Contains(frame, "Keep mission ask?") {
+	if !strings.Contains(frame, "Decisions · 1 waiting") || !strings.Contains(frame, "answered · 1 · space A show") || strings.Contains(frame, "Keep mission ask?") {
 		t.Fatalf("the rail shows answered decisions before A:\n%s", frame)
 	}
-	press(m, "]")
+	press(m, " c")
 	if frame = frameText(m); !strings.Contains(frame, "Fewer verbs.") || !strings.Contains(frame, "Options are text today.") {
 		t.Fatalf("Context lacks the posts before it:\n%s", frame)
 	}
-	press(m, "]")
+	press(m, " H")
 	if frame = frameText(m); !strings.Contains(frame, "❯ 1") || !strings.Contains(frame, "# Fewer verbs.") || !strings.Contains(frame, "1  Keep it") {
 		t.Fatalf("History lacks the answered decision:\n%s", frame)
 	}
-	press(m, "A")
+	press(m, " A")
 	if frame = frameText(m); !strings.Contains(frame, "Keep mission ask?") || !strings.Contains(frame, "answered shown") {
 		t.Fatalf("A did not show answered decisions:\n%s", frame)
 	}

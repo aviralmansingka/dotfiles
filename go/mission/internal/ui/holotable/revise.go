@@ -21,11 +21,6 @@ type editing struct {
 	stash        string
 }
 
-type reactPick struct {
-	id  int64
-	sel int
-}
-
 type (
 	changedMsg   struct{ err error }
 	editSavedMsg struct {
@@ -35,10 +30,7 @@ type (
 )
 
 var (
-	keyPickLeft  = key.NewBinding(key.WithKeys("left", "h"))
-	keyPickRight = key.NewBinding(key.WithKeys("right", "l"))
-	keyPickEnter = key.NewBinding(key.WithKeys("enter"))
-	keyConfirm   = key.NewBinding(key.WithKeys("y", "Y"))
+	keyConfirm = key.NewBinding(key.WithKeys("y", "Y"))
 )
 
 func (m *Model) ownSelected(verb string) (bus.Message, bool) {
@@ -147,70 +139,6 @@ func (m *Model) confirmKey(msg tea.KeyPressMsg) tea.Cmd {
 		_, err := s.Delete(ctx, actor, id)
 		return changedMsg{err}
 	}
-}
-
-func (m *Model) startReact() {
-	msg, ok := m.selectedMsg()
-	if !ok || m.view.kind == entryTasks {
-		m.flash = "select a message to react to"
-		return
-	}
-	if msg.DeletedAt != nil {
-		m.flash = "that message is deleted"
-		return
-	}
-	m.reacting = &reactPick{id: msg.ID}
-}
-
-func (m *Model) reactKey(msg tea.KeyPressMsg) tea.Cmd {
-	p := m.reacting
-	switch {
-	case key.Matches(msg, keyPickLeft):
-		p.sel = (p.sel + len(reactNames) - 1) % len(reactNames)
-		return nil
-	case key.Matches(msg, keyPickRight):
-		p.sel = (p.sel + 1) % len(reactNames)
-		return nil
-	}
-	m.reacting = nil
-	sel := -1
-	if i := int(msg.Code - '1'); msg.Mod == 0 && i >= 0 && i < len(reactNames) {
-		sel = i
-	} else if key.Matches(msg, keyPickEnter) {
-		sel = p.sel
-	}
-	if sel < 0 {
-		return nil
-	}
-	return m.toggleReaction(p.id, reactNames[sel])
-}
-
-func (m *Model) toggleReaction(id int64, name string) tea.Cmd {
-	for _, msg := range m.thread {
-		if msg.ID == id {
-			return m.react(id, name, slices.Contains(msg.Reactions[name], m.actor))()
-		}
-	}
-	for _, it := range m.items {
-		if it.msg.ID == id {
-			return m.react(id, name, slices.Contains(it.msg.Reactions[name], m.actor))()
-		}
-	}
-	return m.react(id, name, false)()
-}
-
-func (m *Model) reactPicker() string {
-	mu, sel := m.pal.fg(m.pal.muted), m.pal.fg(m.pal.pillText).Background(m.pal.accent).Bold(true)
-	parts := []string{mu.Render("react:")}
-	for i, name := range reactNames {
-		cell := fmt.Sprintf("%d %s", i+1, bus.EmojiGlyph(name))
-		if i == m.reacting.sel {
-			parts = append(parts, sel.Render(" "+cell+" "))
-		} else {
-			parts = append(parts, " "+m.pal.fg(m.pal.text).Render(cell)+" ")
-		}
-	}
-	return strings.Join(parts, "") + mu.Render("  ←/→ enter · esc")
 }
 
 var reactionPill = regexp.MustCompile(`[` + pillCapLeft + tagEndLeft + `](\S+) \d+[` + pillCapRight + tagEndRight + `]`)

@@ -44,11 +44,10 @@ Type "k"
 Sleep 400ms
 Type "k"
 Sleep 400ms
-Type "t"
+Enter
 Sleep 1s
 
 # Move focus across the panes: thread, then sidebar.
-Tab
 Sleep 600ms
 Tab
 Sleep 600ms
@@ -75,10 +74,10 @@ Screenshot tapes/out/holotable-s01-help.png
 Escape
 Sleep 600ms
 
-# Toggle the thread pane closed, back focus to the sidebar, and quit.
-Type "t"
+# Close the thread, back focus to the sidebar, and quit.
+Escape
 Sleep 800ms
 Ctrl+H
 Sleep 600ms
-Type "q"
+Ctrl+C
 Sleep 1s

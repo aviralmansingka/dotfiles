@@ -239,7 +239,7 @@ func TestSharedHeaderAndDivider(t *testing.T) {
 		}
 	}
 	title := strings.TrimSpace(cut(m.headH(), at+1, threadW-1))
-	if !strings.HasPrefix(title, "Thread") || !strings.HasSuffix(title, "q close") || strings.Contains(strings.Join(rows, "\n"), "# general · ") {
+	if !strings.HasPrefix(title, "Thread") || !strings.HasSuffix(title, "esc close") || strings.Contains(strings.Join(rows, "\n"), "# general · ") {
 		t.Fatalf("the thread pane's title row %q, or its subtitle is still drawn", title)
 	}
 	if !strings.Contains(m.Render(), m.pal.fg(m.pal.title).Bold(true).Render("Thread")) {
@@ -293,7 +293,7 @@ func TestSharedHeaderAndDivider(t *testing.T) {
 	press(nm, "enter")
 	rows = assertFrame(t, nm, 100, 24)
 	sideW, _, _ = nm.columns()
-	if !strings.HasPrefix(cut(1, sideW, 100-sideW), "│ task") || !strings.HasSuffix(cut(1, sideW, 100-sideW), "q close │") ||
+	if !strings.HasPrefix(cut(1, sideW, 100-sideW), "│ task") || !strings.HasSuffix(cut(1, sideW, 100-sideW), "esc close │") ||
 		!strings.Contains(rows[3], "open │ waiting") || strings.ContainsRune(rows[nm.headH()-1], '┬') {
 		t.Fatalf("the covering card's header:\n%s", strings.Join(rows[:6], "\n"))
 	}
@@ -416,14 +416,6 @@ func TestNoticeInTheHeaderBox(t *testing.T) {
 	if strings.Contains(strings.Join(plain(m), "\n"), "no other channel") {
 		t.Fatal("the notice outlived the next key")
 	}
-	// Keys and help say nothing of modes.
-	for _, b := range Keymap {
-		for _, word := range []string{"insert mode", "normal mode", "NORMAL", "INSERT"} {
-			if strings.Contains(b.Help().Desc, word) {
-				t.Fatalf("%s: %q", b.Help().Key, b.Help().Desc)
-			}
-		}
-	}
 }
 
 // C01 visual 7: the tasks view and the task card have no composer.
@@ -443,11 +435,11 @@ func TestTasksHaveNoComposer(t *testing.T) {
 		t.Fatalf("the card has a composer:\n%s", frame)
 	}
 	press(m, "i")
-	if m.mode != ModeNormal || m.composer.Focused() || !strings.Contains(strings.Join(plain(m), "\n"), "tasks have no composer") {
-		t.Fatal("i in the tasks view did not say there is no composer")
+	if m.mode != ModeNormal || m.composer.Focused() {
+		t.Fatal("i in the tasks view opened a composer")
 	}
 	// The / filter still opens a box at the bottom while it is typed.
-	press(m, "q", "/")
+	press(m, "esc", "/")
 	if rows := plain(m); !strings.Contains(rows[len(rows)-2], "channel: label:") {
 		t.Fatalf("the filter box is not at the bottom: %q", rows[len(rows)-2])
 	}

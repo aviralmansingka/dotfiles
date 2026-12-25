@@ -282,7 +282,17 @@ func (m *Model) selectHit(h hit) tea.Cmd {
 		return m.moveBy(h.row - m.mainCur)
 	case zoneThread:
 		m.focus = PaneThread
+		if m.view.kind == entryTasks {
+			return nil
+		}
 		return m.moveBy(h.row - m.threadCur)
+	case zoneMission:
+		m.focus = PaneMain
+		if _, opened := m.openMission(); opened {
+			m.msn.step = h.row
+		} else {
+			m.msn.sel = m.boardOrder()[h.row].Handle
+		}
 	}
 	return nil
 }
@@ -291,12 +301,12 @@ func (m *Model) longPress(h hit) tea.Cmd {
 	if h.zone == zoneSend && m.actions == nil && (m.mode == ModeNormal || m.mode == ModeInsert) {
 		return m.openLater(h.row == 1)
 	}
-	if m.mode != ModeNormal || m.actions != nil || h.row < 0 || h.zone != zoneMain && h.zone != zoneThread || m.view.kind == entryTasks {
+	if m.mode != ModeNormal || m.actions != nil || h.row < 0 || h.zone != zoneMain && h.zone != zoneThread && h.zone != zoneMission || m.msn.pick != nil {
 		return nil
 	}
 	m.pendingTap = nil
 	cmd := m.selectHit(h)
-	m.openActions()
+	m.openMenu()
 	return cmd
 }
 

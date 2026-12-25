@@ -24,7 +24,7 @@ func TestMTogglesAMaximizedThread(t *testing.T) {
 		if strings.Contains(maxed, "Channels") || strings.Contains(maxed, "5 replies  Last reply") || !strings.Contains(maxed, "reply number 05") {
 			t.Fatalf("%dx%d: the thread does not take the screen:\n%s", w, h, maxed)
 		}
-		if w >= 100 && !strings.Contains(maxed, "m restore · q close") {
+		if w >= 100 && !strings.Contains(maxed, "m restore · esc close") {
 			t.Fatalf("%dx%d: the thread title lacks the restore hint:\n%s", w, h, maxed)
 		}
 
@@ -45,7 +45,7 @@ func TestMTypesInTheComposerAndClosingTheThreadRestores(t *testing.T) {
 	if !m.threadMax || m.reply.Value() != "mm" {
 		t.Fatalf("typing m in the reply composer: max %v, draft %q", m.threadMax, m.reply.Value())
 	}
-	press(m, "esc", "q")
+	press(m, "esc", "esc")
 	if m.threadOpen || m.threadMax {
 		t.Fatalf("q left the thread open %v, maximized %v", m.threadOpen, m.threadMax)
 	}

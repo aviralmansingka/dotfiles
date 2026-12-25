@@ -15,7 +15,7 @@ key G
 sleep 0.2
 
 # E puts the own message in the composer; enter saves the edit.
-key E
+key Space E
 wait /editing message 2 · enter saves · esc cancels/
 type , sharp
 key Enter
@@ -26,10 +26,11 @@ capture edit-saved
 # Another's message cannot be edited; + reacts to it from the one-row picker.
 key k
 sleep 0.2
-key E
-wait /only aviral can edit that message/
+key Space
+wait /React/
+expect-not /E Edit/
 key +
-wait /react: +1 👍 +2 ❤ +3 👀/
+wait /1 👍.*2 ❤.*3 👀/
 capture react-picker
 key 3
 wait /👀 1/
@@ -46,12 +47,12 @@ expect-not /is typing/
 # D asks in the status row, y deletes.
 key G
 sleep 0.2
-key D
+key Space D
 wait /delete message 2\? y\/n/
 capture delete-confirm
 key y
 wait /message deleted/
 capture deleted
 
-key q
+key C-c
 wait-exit

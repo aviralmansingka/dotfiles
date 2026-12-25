@@ -33,26 +33,26 @@ expect-not /⏲ 10:00 · ping the bridge/
 capture schedule-sent
 
 # The Scheduled list: t retimes, e edits the text, x cancels.
-key C-k
+key /
 type Scheduled
 key Enter
 wait /⏲ Scheduled.*⏲ s1.*standup notes/
 capture schedule-list
-key t
+key Space t
 type tomorrow 9:00
 key Enter
 wait /Tuesday, January 6.*09:00.*standup notes/
-key e
+key Space e
 type , v2
 key Enter
 wait /standup notes, v2/
 capture schedule-edited
-key x
+key Space x
 wait /Nothing scheduled/
 capture schedule-cancelled
 
 # On a phone, holding ➤ offers Send later presets.
-key C-k
+key /
 type general
 key Enter
 wait /Message #general/
@@ -72,5 +72,5 @@ capture schedule-phone-ghost
 
 key Escape
 sleep 0.3
-key q
+key C-c
 wait-exit

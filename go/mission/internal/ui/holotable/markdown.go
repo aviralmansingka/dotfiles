@@ -680,7 +680,7 @@ func (m *Model) toggleRaw() {
 		return
 	}
 	m.raw[id] = true
-	m.flash = "raw text; zr renders it again"
+	m.flash = "raw text; space Z renders it again"
 }
 
 func (m *Model) pin(id int64, shown bool) {

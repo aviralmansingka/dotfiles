@@ -61,7 +61,7 @@ Type "jj"
 Sleep 700ms
 Enter
 Sleep 1800ms
-Type "q"
+Escape
 Sleep 800ms
 
 # Sidebar sections fold like Slack's: za (or enter on the section header).
@@ -70,9 +70,9 @@ Ctrl+H
 Sleep 500ms
 Type "k"
 Sleep 700ms
-Type "za"
+Enter
 Sleep 1200ms
-Type "za"
+Enter
 Sleep 900ms
 Ctrl+L
 Sleep 500ms
@@ -99,7 +99,7 @@ Sleep 1500ms
 Screenshot tapes/out/holotable-s02-live.png
 Sleep 1500ms
 
-Type "q"
+Escape
 Sleep 600ms
-Type "q"
+Ctrl+C
 Sleep 800ms

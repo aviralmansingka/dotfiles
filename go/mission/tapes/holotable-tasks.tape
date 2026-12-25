@@ -55,9 +55,9 @@ Type "l"
 Sleep 900ms
 Type "l"
 Sleep 900ms
-Type "7"
+Type "ll"
 Sleep 900ms
-Type "9"
+Type "ll"
 Sleep 1200ms
 
 # / filters with tokens; each becomes a chip on the tabs row.
@@ -75,8 +75,8 @@ Sleep 600ms
 Enter
 Sleep 2500ms
 Screenshot tapes/out/holotable-tasks-detail.png
-# A key the acting profile may not use says who may.
-Type "n"
+# A key that does nothing here says why.
+Type "a"
 Sleep 1500ms
 
 # The source completes S03 with no key press: the card, the row and the
@@ -85,15 +85,15 @@ Wait+Screen@40s /result/
 Sleep 2500ms
 
 # o opens the step's thread in its channel.
-Type "o"
+Type " o"
 Sleep 2500ms
 
 # ctrl+o goes back where o came from: the tasks view, the card open.
-Ctrl+O
+Type "go"
 Sleep 2500ms
 
-# q closes the card, then quits.
-Type "q"
+# esc closes the card, then quits.
+Escape
 Sleep 600ms
-Type "q"
+Ctrl+C
 Sleep 800ms

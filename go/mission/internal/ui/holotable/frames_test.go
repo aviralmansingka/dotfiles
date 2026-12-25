@@ -55,10 +55,10 @@ func TestPhoneFramesLineUp(t *testing.T) {
 	t.Parallel()
 	states := map[string]func(*testing.T, *Model){
 		"start":  func(*testing.T, *Model) {},
-		"drawer": func(_ *testing.T, m *Model) { press(m, "ctrl+b") },
+		"drawer": func(_ *testing.T, m *Model) { press(m, "gc") },
 		"actions": func(_ *testing.T, m *Model) {
 			press(m, "G")
-			m.openActions()
+			m.openMenu()
 		},
 		"reactions": func(_ *testing.T, m *Model) {
 			press(m, "G")
@@ -71,7 +71,7 @@ func TestPhoneFramesLineUp(t *testing.T) {
 		"typing":       func(_ *testing.T, m *Model) { typing(m, 0) },
 		"sheet":        openSheet,
 		"sheet typing": func(t *testing.T, m *Model) { openSheet(t, m); typing(m, m.threadRoot()) },
-		"sheet drawer": func(t *testing.T, m *Model) { openSheet(t, m); press(m, "ctrl+b") },
+		"sheet drawer": func(t *testing.T, m *Model) { openSheet(t, m); press(m, "gc") },
 	}
 	for rows := 1; rows <= phoneDraftRows+1; rows++ {
 		states[fmt.Sprintf("composer %d", rows)] = func(_ *testing.T, m *Model) { press(m, "i"); draftLines(m, rows) }

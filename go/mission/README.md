@@ -344,8 +344,8 @@ email address as one word): each word matches as a prefix and accents are ignore
 carry the flags inline as `in:#ops from:@pi has:file has:link before:T after:T`,
 where T is `2026-01-02`, `today`, `yesterday` or an age such as `3d`. A hit is
 the message and a snippet with the matches in «»; `data.next` reads the first
-hit's thread. In Holotable, ctrl+f (or plain words after `/`) opens the same
-search as a sheet; enter jumps to the message in its thread.
+hit's thread. In Holotable, `/` opens the same search as a
+sheet; enter jumps to the message in its thread.
 
 Triage keeps the inbox short. `inbox snooze` hides entries until a time and
 returns them unread when due; `inbox done` marks them read and drops them.
@@ -692,67 +692,100 @@ models:
 ## Holotable
 
 Run `mission holotable` (or `mission holo`) to open the TUI. Use `--as PROFILE`
-for another acting actor. Press `?` for all keys.
+for another acting actor. Each screen has its own few keys, and `?` lists only those.
+The same eight work everywhere:
 
-- `g i` opens Inbox. Unread entries come first, with mention, thread or channel badges.
-- `U` toggles unread-only. `1` shows all reasons; `2`, `3`, `4` select mention, thread, channel.
-- `enter` opens the selected entry's channel and thread, with its reply selected.
-- `m` marks one entry read. `u` marks it unread. `M` marks all entries through its
-  message id, across reasons and filters. These keys act in the main Inbox pane.
-- Threads shows one root per thread with unseen replies and its reply count.
+| Key | What it does |
+|---|---|
+| `j` `k` | move; `gg`, `G`, `ctrl+d` and `ctrl+u` jump |
+| `enter` | open the selected thing |
+| `esc` | go back one level; clears a filter first. `ctrl+c` quits |
+| `tab` | next pane; `shift+tab` goes back |
+| `/` | find on this screen |
+| `space` | menu of everything the selected thing can do now |
+| `g` | list of places to go |
+| `?` | this screen's keys |
+
+`space` and `g` open a list whose rows each start with a letter. Press the letter, `enter`
+on a row, or tap it, so `space` `E` edits a message and `g` `m` opens Missions. On a
+phone, a long press opens the same menu.
+
+| Screen | Its own keys |
+|---|---|
+| Channel list | `]` next channel with unread |
+| Channel | `i` write, `r` reply, `]` next channel with unread |
+| Thread | `i` write, `a` answer, `m` maximize |
+| Inbox | `d` done, `s` snooze, `r` reply, `a` answer |
+| Tags | `r` reply |
+| Tasks | `h` `l` state |
+| Task | `a` accept, resume or unblock |
+| Missions | `h` `l` lane, `s` run, `n` new, `d` show or hide finished |
+| Mission | `s` run, `a` answer, `m` model, `e` spec edits |
+| Spec edits | `a` accept or send back, `e` ask Cody |
+| Clones | `h` `l` day or turn, `w` range; inside a day also `+` `-` zoom and `o` open the agent |
+| Projects | `n` new, `x` mark |
+| Decisions | `1`–`9` pick, `i` your own words, `h` `l` next decision, `enter` send |
+
+`s` starts, resumes, retries or reopens a mission, whichever fits its state.
+
+- Inbox lists unread entries first, with their reason. `enter` opens the entry's channel
+  and thread, with its reply selected. Its menu marks one entry read (`m`) or unread (`u`),
+  marks all entries through its message id across reasons and filters (`M`), and filters by
+  reason or unread (`F`).
+- Tags shows one root per thread with unseen replies and its reply count.
   The count comes from thread inbox deliveries, including stronger mention deliveries
   in followed threads. Drawing replies in the thread pane marks them read.
-- Outside Tasks, `f` toggles follow. Select a channel in the sidebar, or select a
-  message in the main or thread pane. The sidebar marks followed channels with a star
-  and lists followed threads, even when they have no unseen replies.
+- `space` `f` watches the selected channel or thread. The sidebar marks watched channels
+  with a star and lists watched threads, even when they have no unseen replies.
 
 Getting around (S05):
 
-- `ctrl+k` (or `ctrl+p`) opens a fuzzy jump over views (Inbox, Tags, Tasks and the rest), channels,
-  recent threads, and actors. Picking an actor filters the view by that author.
-  `g i`, `g t`, `g m`, `g l` and `g d` go to the inbox, Tasks, Missions, Clones and
-  Decisions. `g c` focuses the sidebar's channels, with
-  the cursor on the last one, so `j`/`k` and `enter` pick a channel.
-- `/` filters the current view with `by:ACTOR`, `label:k=v` (or `label:k`), `text:WORDS`,
-  and, in the inbox, `reason:mention|thread|channel`. The tokens go to the bus read
-  filters. `x` drops the last chip; `esc` clears the filter. Tasks keep their own tokens.
-- `ctrl+a` switches the acting profile: pick an actor, or type a profile name for a new
+- `g` goes to `i` Inbox, `c` Channels, `@` Tags, `t` Tasks, `m` Missions, `l` Clones, `p`
+  Projects, `s` Scheduled, `d` Decisions, `g` the top of the list and `o` back to where you
+  were. `g c` focuses the sidebar's channels, with the cursor on the last one, so `j`/`k`
+  and `enter` pick a channel.
+- `/` finds places by name, messages by their words, and actors; picking an actor filters
+  the view by that author. In a message list, `by:ACTOR`, `label:k=v` (or `label:k`),
+  `text:WORDS` and, in the inbox, `reason:mention|thread|channel` filter that list instead,
+  and `esc` clears the filter. On Tasks, `/` takes the task tokens; on Missions it finds a
+  mission by ticket or title.
+- `g a` switches the acting profile: pick an actor, or type a profile name for a new
   one. Unread counts, the inbox, and the sidebar header follow the switch.
-- `y` yanks the selected message id, `y y` its `mission read ID` command, and `Y` its raw
-  text, to the clipboard with OSC 52.
-- `E` puts your selected message in its composer, the channel's or the thread's; `enter`
-  saves the edit, and `esc` cancels and brings back the draft it set aside. `D` asks
-  `delete message N? y/n` in the header's status row; `y` deletes. On another actor's
-  message both say whose it is and do nothing.
-- `+` opens a one-row picker of 👍 ❤ 👀 ✅ 🎉 😄 in the status row: `1`–`6`, or `←`/`→`
-  (`h`/`l`) and `enter`, toggles your reaction. A click on a reaction pill toggles it too.
+- `space` `y` copies from the selected message with OSC 52: `y` its id, `c` its
+  `mission read ID` command, `t` its raw text.
+- `space` `E` puts your selected message in its composer, the channel's or the thread's;
+  `enter` saves the edit, and `esc` cancels and brings back the draft it set aside.
+  `space` `D` asks `delete message N? y/n` in the header's status row; `y` deletes. The
+  menu offers neither on another actor's message.
+- `space` `+` lists 👍 ❤ 👀 ✅ 🎉 😄; `1`–`6` toggles your reaction. A click on a reaction
+  pill toggles it too.
 - While the composer has text, Holotable marks you typing in that channel or thread, at
   most every 2 s. Others typing there show faintly above the composer, as
   `aviral is typing…`, until their 5 s presence lapses or they post. Agents use
   `mission typing`, and a Pi clone types in the thread of a mention while its turn runs.
-- `L` toggles a label on the selected message: type `blocked`, `done` or `k=v` and
+- `space` `L` toggles a label on the selected message: type `blocked`, `done` or `k=v` and
   press `enter`. Labels show as tags after the text; a card hides the ones its head
   already shows.
 - `/later WHEN TEXT` in a composer schedules TEXT in its channel or thread instead of
   posting it. WHEN is `30m`, `17:00` or `tomorrow 9:00`, parsed as `mission schedule`
   parses `--in` and `--at`. Each pending schedule of yours shows faintly above that
   composer as `⏲ 17:00 · text` until it is sent and arrives as a normal message.
-- `Scheduled` in the sidebar (and the drawer, and `ctrl+k`) appears with a count while
-  you have pending schedules. It lists them by due time: `x` cancels the selected one,
-  `e` edits its text and `t` changes its time (`enter` saves, `esc` keeps it); `enter`
-  or a tap opens the same three actions. Editing replaces the schedule under a new id.
+- `Scheduled` in the sidebar (and the drawer, and `g s`) appears with a count while
+  you have pending schedules. It lists them by due time; `enter`, `space` or a tap
+  opens the selected one's actions: `x` cancels it, `e` edits its text, `t` changes its time
+  and `r` its repeat (`enter` saves, `esc` keeps it). Editing replaces the schedule under a new id.
   A schedule made by another process shows at the next bus change.
 - The last view and channel are saved per actor in `holotable.json`, and the next start
   opens there.
 - Messages render as Markdown: bold, italic, inline code, fenced code (kept verbatim,
   coloured by its language, long lines cut with …), lists, task lists, tables, quotes,
   headings, links (clickable with OSC 8) and rules. A message longer than six rows shows
-  its first six and `▸ N more lines` until selected. `space` or `za` pins the selected
-  message expanded or collapsed, and `zr` switches it between raw text and Markdown.
-- `gv` views the selected message's attachment (`1`–`9` picks), and a click or tap on a
+  its first six and `▸ N more lines` until selected. `space` `z` pins the selected
+  message expanded or collapsed, and `space` `Z` switches it between raw text and Markdown.
+- `space` `v` views the selected message's attachment (`1`–`9` picks), and a click or tap on a
   `📎` chip or an image preview does the same: a full-screen box, or a `‹` sheet on a phone. `j`/`k`, `ctrl+d`/`ctrl+u`,
-  `gg`/`G` and the wheel scroll it, `o` opens the file in the default app (as `gf` does),
-  and `q` or `esc` closes it. Images (PNG, JPEG, GIF, WebP) use kitty graphics
+  `gg`/`G` and the wheel scroll it, `o` opens the file in the default app
+  (as `space` `o` does), and `esc` closes it. Images (PNG, JPEG, GIF, WebP) use kitty graphics
   with Unicode placeholders in kitty and ghostty (`KITTY_WINDOW_ID`, a `TERM` naming
   either, or `TERM_PROGRAM=ghostty`), also inside tmux, where Holotable asks tmux for
   the client's terminal and wraps the graphics in DCS passthrough (`set -g
@@ -768,7 +801,7 @@ Getting around (S05):
   A preview keeps its aspect ratio, fits the message column, stops at 16 rows, and never
   upscales past 2x; two to four images sit side by side, 10 rows high, and wrap. kitty
   and ghostty draw real pixels: each image is sent once per session and size and deleted
-  on exit, and its placeholder cells scroll like text. `space` collapses previews to their
+  on exit, and its placeholder cells scroll like text. `space` `z` collapses previews to their
   captions, as does a terminal that clearly lacks truecolor (`TERM=linux`, a 16- or
   8-colour `TERM`). Images synced from Slack are attachments and preview the same way.
 - Links unfurl into cards under the message, as in Slack, up to three per message.
@@ -780,9 +813,9 @@ Getting around (S05):
   with `conversations.history` (or `conversations.replies` for a thread reply) and
   cached like any card. A channel the bot can't read gets a card that says so. Any other page shows its OpenGraph, Twitter or oEmbed title,
   description and site. Cards are cached on the bus for 15 minutes, a link with no
-  preview included; each fetch has a 5 s timeout and reads at most 1 MiB. `x` on a
+  preview included; each fetch has a 5 s timeout and reads at most 1 MiB. `space` `x` on a
   message removes its previews; the removal is stored on the bus, so other Holotables
-  drop them at their next start. A filter chip or a pending `/attach` file goes first. `--no-unfurl` or `MISSION_UNFURL=off` turns
+  drop them at their next start. `--no-unfurl` or `MISSION_UNFURL=off` turns
   fetching off. `mission unfurl URL [--fresh]` prints the card a link gets.
   `MISSION_UNFURL_FIXTURES=DIR` answers requests from `DIR/routes.json`
   (`{"GET URL": "file"}`) instead of the network, for tests and drives.
@@ -791,66 +824,68 @@ Missions, decisions and agents:
 
 - **Missions** (`g m`) shows the current repo's missions in three lanes: your call (including
   failed missions), running and ready. `d` or a tap on the tally shows or hides the done lane.
-  `a` or a tap on the page's first line shows every repo. `enter` opens a mission: its steps beside an
-  inspector with the focused step's model, verdicts, acceptance and attempts. `m` picks a
-  step's harness and model, which the next attempt uses; `tab` there picks its judge's model.
-  A passed step still takes a judge's model until it merges; merged steps are frozen.
+  `space` `a` or a tap on the page's first line shows every repo. `enter` opens a mission: its
+  steps beside an inspector with the focused step's model, verdicts, acceptance and attempts.
+  `m` picks a step's harness and model, which the next attempt uses; `tab` there picks its
+  judge's model. A passed step still takes a judge's model until it merges; merged steps are frozen.
   `MISSION_MODELS="claude=a,b;codex=c"` adds models to the picker.
-  `E` opens the mission's edit thread, and there asks Cody for a change to its spec. His
-  proposal shows as a diff: `A` accepts it, which edits the mission, and `R` sends it back
+  `a` answers what waits on you: a checkpoint, a spec edit or a decision.
+  `e` opens the mission's edit thread, and `e` there asks Cody for a change to its spec. His
+  proposal shows as a diff: `a` accepts it, which edits the mission, or sends it back
   with your feedback for a new version. A proposal written for an older spec is outdated.
-  On the board or a mission's page, `s` starts a mission once `enter` confirms it, `S` stops it, `u` resumes it, `R`
-  reopens a failed or canceled one and `X` cancels it. On its page `R` retries the focused
-  step. The last row lists the keys that work now. `n` on the board defines a new mission in
-  `$EDITOR` and `D` edits a mission's brief there; a brief that is refused keeps its draft.
-- **Decisions** (`g d`, or `a` on a message or thread that waits for one) opens a float with
-  every mission's waiting decisions. `1`–`9` or `space` pick options, `#` adds a note, `i`
-  takes your own words, and `enter` sends. `[` and `]` switch between the question, its
-  context and the history. `A` shows answered ones.
-- **Checkpoints:** on a checkpoint post, `A` approves it and `V` sends its step back, each
-  with a note.
+  On the board or a mission's page, `s` starts a mission once `enter` confirms it, resumes a
+  stopped one, reopens a failed or canceled one and, on its page, retries the focused step.
+  The menu also stops it (`S`), cancels it (`X`) and edits its brief in `$EDITOR` (`D`); a brief
+  that is refused keeps its draft. `n` on the board defines a new mission there.
+- **Decisions** (`g d`, or `a` on a message, thread or mission that waits for one) opens a float
+  with every mission's waiting decisions. `1`–`9` pick options, `i` takes your own words, and
+  `enter` sends. Its menu adds a note (`#`), opens the thread (`o`), shows the context (`c`) or
+  the history (`H`), and shows answered ones (`A`).
+- **Checkpoints:** on a checkpoint post, in its thread or on its mission's page, `a` approves
+  it or sends its step back, each with a note.
 - **Tasks** (`g t`) lists every mission step from the ledger, by state. `enter` opens a
-  step's card, which lists the keys that work on it now. As yourself: `u` accepts a
-  checkpoint or resumes a stopped crew, `R` retries the step or reopens the mission, and `X`
-  cancels the whole mission. As a captain or trooper (`ctrl+a`): `c` claims, `r` releases,
-  `n` renews the lease, `b` blocks the step for a person and `u` unblocks it. Each runs the
-  matching `mission` command, asks for a note where the command takes one, and shows the
-  result or error in the status bar.
+  step's card, which lists the keys that work on it now. As yourself: `a` accepts a
+  checkpoint or resumes a stopped crew, and the menu retries the step or reopens the mission
+  (`R`) and cancels the whole mission (`X`). As a captain or trooper (`g a`): `a` unblocks the
+  step, and the menu claims it (`c`), releases it (`r`), renews the lease (`n`) and blocks it
+  for a person (`b`). Each runs the matching `mission` command, asks for a note where the
+  command takes one, and shows the result or error in the status bar.
 - **Clones** (`g l`) shows each agent session as a lane, with its turns, tokens and cost.
-  `[` and `]` step through turns, `h`/`l` pan, `-`/`+` zoom, `0` refits, and `w` cycles
+  `h` and `l` step through turns, `-`/`+` zoom, `space` `0` refits, and `w` cycles
   today, 7 days and all. Turns appear within a minute (see Usage and cost).
 - **Projects** group mission channels in the sidebar; the Projects row lists each one's scope
-  and channels. `A` on a channel row archives or restores it, and `.` shows archived channels.
-  There `+` makes a project from a repo and, if you want, a label. `I` imports projects from
-  Linear: tickets in one sit under it here, and nothing is written to Linear. `space` marks a
-  channel or a whole project, `X` marks every finished mission, and `A` archives or restores
-  the marks together.
-- `O` opens the agent behind the selected message in Rex: it focuses or maximizes a live pane,
-  or revives a finished session, an ended captain's included. A Clones lane for a dispatch turn opens its thread instead.
+  and channels. `space` `A` on a channel row archives or restores it, and `space` `.` shows
+  archived channels. There `n` makes a project from a repo and, if you want, a label. `x` marks
+  a channel or a whole project. Its menu imports projects from Linear (`I`): tickets in one sit
+  under it here, and nothing is written to Linear. `F` marks every finished mission, and `A`
+  archives or restores the marks together.
+- `space` `O` opens the agent behind the selected message in Rex: it focuses or maximizes a
+  live pane, or revives a finished session, an ended captain's included. `o` on a Clones lane
+  does the same, or opens the thread of a dispatch turn.
   Outside Rex it copies the `mission open --actor` command.
-- `e` lists the shell commands in the selected message. Pick some and press `enter` to run
-  them in Rex floats, or `y` to copy them, which also works outside Rex.
+- `space` `e` lists the shell commands in the selected message. Pick some and press `enter` to
+  run them in Rex floats, or `y` to copy them, which also works outside Rex.
 
 One breakpoint table sets the layout: a phone (below 60 columns) and a narrow terminal
 (60–99 columns, or 20 rows or fewer) get a drawer instead of the sidebar; 100 columns and
 up keep the sidebar. Tap the `≡` in the header,
-or press `ctrl+b` or `\`, to open it; it shows the unread total. The drawer starts with
-the acting profile (tap it to switch, as `ctrl+a`) and a `Channels · Inbox · Threads ·
-Tasks` row: tap a segment, or press `h`/`l` or `1`–`4`, to list the channels or go
+or press `g c`, to open it; it shows the unread total. The drawer starts with
+the acting profile (tap it to switch, as `g a`) and a `Channels · Inbox · Threads ·
+Tasks` row: tap a segment, or press `h`/`l`, to list the channels or go
 straight to that view. Picking a channel opens it and closes the drawer. `esc` or a tap
 on the dimmed conversation beside it also closes it. A narrow terminal opens
 a thread beside the list while the list keeps 40 columns. Otherwise a thread or task card
 slides in as a sheet over about 90% of the width, under a `‹ #channel · N replies` header,
 with the root pinned under it and the Reply composer at the bottom. Tap `‹` or the dimmed
-strip of the channel at its left, or press `q` or `esc`, to close it. The mouse works at every
+strip of the channel at its left, or press `esc`, to close it. The mouse works at every
 width. Click a row to select it, and click the selected message to open its thread.
 Hover selects in the focused list, and the wheel moves its selection. Click a composer to
 write. Hold shift to select text with the terminal.
 
 Touch arrives as mouse press, motion and release; the thresholds are constants at the
 top of `internal/ui/holotable/gesture.go`. On a phone one tap on a message opens its
-thread. Holding a message opens its action sheet (reply, react, open thread, label, copy id,
-open attachment, edit and delete on your own, mark read); a tap outside or `esc` closes it. React picks one of six
+thread. Holding a message, a mission or a task opens its `space` menu; a tap outside or `esc`
+closes it. React picks one of six
 emoji and toggles your reaction. Double-tap a long message to pin it open
 or shut. A swipe right from the left edge opens the drawer and a swipe left closes it;
 a swipe right closes an open thread. Dragging scrolls the list under the finger, and a

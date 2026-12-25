@@ -239,7 +239,7 @@ func (m *Model) inboxFilterLabel() string {
 	if reason == "" {
 		reason = "all reasons"
 	}
-	label := fmt.Sprintf("%s · %s (U / 1–7)", scope, reason)
+	label := fmt.Sprintf("%s · %s", scope, reason)
 	if m.snoozed > 0 {
 		label += fmt.Sprintf(" · %d snoozed", m.snoozed)
 	}

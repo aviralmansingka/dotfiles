@@ -3,6 +3,7 @@ package holotable
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -52,7 +53,7 @@ func TestArchiveHidesAChannelUntilDotShowsIt(t *testing.T) {
 	t.Parallel()
 	m := seeded(t, 160, 45, WithProjects(NewDemoProjects()))
 	pickSide(t, m, "# holotable-comms")
-	press(m, "A")
+	press(m, " A")
 	frame := strings.Join(plain(m), "\n")
 	if m.archiving == nil || !strings.Contains(frame, "Archive #holotable-comms?") || !strings.Contains(frame, "mission succeeded") {
 		t.Fatalf("no archive dialog:\n%s", frame)
@@ -62,20 +63,20 @@ func TestArchiveHidesAChannelUntilDotShowsIt(t *testing.T) {
 		t.Fatalf("any other key keeps it: %q", sideLabels(m))
 	}
 	pickSide(t, m, "# holotable-comms")
-	press(m, "A", "y")
+	press(m, " A", "y")
 	if got := strings.Join(sideLabels(m), "|"); strings.Contains(got, "holotable-comms") {
 		t.Fatalf("archived channel still listed: %s", got)
 	}
-	press(m, ".")
+	press(m, " .")
 	pickSide(t, m, "◌ holotable-comms")
-	press(m, "A")
+	press(m, " A")
 	if m.archiving != nil {
 		t.Fatal("restoring asks for confirmation")
 	}
 	if got := strings.Join(sideLabels(m), "|"); !strings.Contains(got, "# holotable-comms") {
 		t.Fatalf("restored channel missing: %s", got)
 	}
-	press(m, ".")
+	press(m, " .")
 	if m.showArchived {
 		t.Fatal(". did not hide archived channels again")
 	}
@@ -94,8 +95,8 @@ func TestProjectsViewListsProjectsWithStatusAndArchives(t *testing.T) {
 	}
 	m.focus = PaneMain
 	m.projCur = 2
-	press(m, "A", "y")
-	press(m, ".")
+	press(m, " A", "y")
+	press(m, " .")
 	frame = strings.Join(plain(m), "\n")
 	if !strings.Contains(frame, "◌ holotable-comms") || !strings.Contains(frame, "1 live · 1 archived") {
 		t.Fatalf("archived channel not shown with .:\n%s", frame)
@@ -111,7 +112,7 @@ func TestAOnTheInboxRowStillApproves(t *testing.T) {
 	t.Parallel()
 	m := seeded(t, 160, 45, WithProjects(NewDemoProjects()))
 	pickSide(t, m, "Inbox")
-	press(m, "A")
+	press(m, " A")
 	if m.archiving != nil {
 		t.Fatal("A on the Inbox row asked to archive")
 	}
@@ -125,7 +126,6 @@ func projectsPage(t *testing.T, w int) *Model {
 	return m
 }
 
-
 func wantFrame(t *testing.T, m *Model, wants ...string) {
 	t.Helper()
 	frame := frameText(m)
@@ -136,10 +136,10 @@ func wantFrame(t *testing.T, m *Model, wants ...string) {
 	}
 }
 
-func TestPlusCreatesAProjectForARepo(t *testing.T) {
+func TestNCreatesAProjectForARepo(t *testing.T) {
 	t.Parallel()
 	m := projectsPage(t, 160)
-	press(m, "+")
+	press(m, "n")
 	press(m, "enter")
 	wantFrame(t, m, "New project", "give it a name")
 	press(m, "Dotfiles", "enter")
@@ -156,14 +156,14 @@ func TestPlusCreatesAProjectForARepo(t *testing.T) {
 	}
 }
 
-func TestPlusCreatesAProjectForALabel(t *testing.T) {
+func TestNCreatesAProjectForALabel(t *testing.T) {
 	t.Parallel()
 	src := NewDemoProjects()
 	src.projects = src.projects[1:]
 	m := seeded(t, 160, 45, WithProjects(src))
 	drain(m, m.goView(view{kind: entryProjects}))
 	m.focus = PaneMain
-	press(m, "+", "Missions", "tab", "tab", "l", "enter")
+	press(m, "n", "Missions", "tab", "tab", "l", "enter")
 	wantFrame(t, m, "give the label its missions carry", "→ project:missions (2)")
 	press(m, "nope", "enter")
 	if m.projForm == nil || len(src.projects) != 1 {
@@ -180,7 +180,7 @@ func TestPlusCreatesAProjectForALabel(t *testing.T) {
 func TestEscLeavesTheProjectFormWithoutCreating(t *testing.T) {
 	t.Parallel()
 	m := projectsPage(t, 160)
-	press(m, "+", "Xq", "esc")
+	press(m, "n", "Xq", "esc")
 	if m.projForm != nil || len(m.book.Projects) != 2 {
 		t.Fatalf("form %v, projects %+v", m.projForm, m.book.Projects)
 	}
@@ -189,36 +189,38 @@ func TestEscLeavesTheProjectFormWithoutCreating(t *testing.T) {
 func TestMarkedChannelsArchiveAndRestoreTogether(t *testing.T) {
 	t.Parallel()
 	m := projectsPage(t, 160)
-	press(m, "space")
+	press(m, "x")
 	wantFrame(t, m, "2 marked", "■ # bus-store", "■ # holotable-comms")
-	press(m, "A")
+	press(m, " A")
 	wantFrame(t, m, "Archive 2 channels?", "1 mission is not finished")
 	press(m, "n")
 	wantFrame(t, m, "2 channels kept", "2 marked")
-	press(m, "A", "y")
+	press(m, " A", "y")
 	wantFrame(t, m, "archived 2 channels", "0 live · 2 archived")
 	if len(m.projMarks) != 0 {
 		t.Fatalf("marks left: %v", m.projMarks)
 	}
-	press(m, ".", "space", "A")
+	press(m, " .", "x", " A")
 	wantFrame(t, m, "restored 2 channels", "2 live")
 }
 
 func TestAOnAProjectArchivesAllItsChannels(t *testing.T) {
 	t.Parallel()
 	m := projectsPage(t, 160)
-	press(m, "A")
+	press(m, " A")
 	wantFrame(t, m, "Archive 2 channels of Missions?")
 	press(m, "y")
 	wantFrame(t, m, "0 live · 2 archived")
-	press(m, "A")
-	wantFrame(t, m, "select a channel")
+	press(m, " ")
+	if slices.ContainsFunc(m.actions.items, func(it sheetItem) bool { return it.key == "A" }) {
+		t.Fatal("a project with only archived channels offers to archive")
+	}
 }
 
 func TestXMarksFinishedMissionsAndEscClears(t *testing.T) {
 	t.Parallel()
 	m := projectsPage(t, 160)
-	press(m, "X")
+	press(m, " F")
 	if got := m.markedPaths(); len(got) != 1 || got[0] != "m/dotfiles/holotable-comms" {
 		t.Fatalf("marked %v", got)
 	}
@@ -244,20 +246,20 @@ func TestABulkArchiveThatStopsKeepsTheRestMarked(t *testing.T) {
 	t.Parallel()
 	m := projectsPage(t, 160)
 	m.store = failingArchiver{m.store, "m/dotfiles/holotable-comms"}
-	press(m, "space", "A", "y")
+	press(m, "x", " A", "y")
 	wantFrame(t, m, "archived 1 of 2, then: bus is away", "1 live · 1 archived", "■ # holotable-comms")
 }
 
 func TestImportFromLinear(t *testing.T) {
 	t.Parallel()
 	m := projectsPage(t, 160)
-	press(m, "I")
+	press(m, " I")
 	wantFrame(t, m, "Import from Linear", "SOC2 Type I", "LAB · In Progress · into sandbox", "nothing is written to Linear")
 	press(m, "a")
 	wantFrame(t, m, "import 2")
 	press(m, "enter")
 	wantFrame(t, m, "added SOC2 Type I, Billing invoices", "◆ Billing invoices  its Linear project, in sandbox")
-	press(m, "I", "enter")
+	press(m, " I", "enter")
 	wantFrame(t, m, "imported as SOC2 Type I", "is imported already")
 	if n := len(m.book.Projects); n != 4 {
 		t.Fatalf("%d projects", n)
@@ -275,7 +277,7 @@ func TestImportShowsWhyLinearFailed(t *testing.T) {
 	m := seeded(t, 160, 45, WithProjects(noLinear{NewDemoProjects()}))
 	drain(m, m.goView(view{kind: entryProjects}))
 	m.focus = PaneMain
-	press(m, "I")
+	press(m, " I")
 	wantFrame(t, m, "linear: HTTP 401")
 	press(m, "esc")
 	if m.projImport != nil {
@@ -288,7 +290,7 @@ func TestProjectScreensFitAPhone(t *testing.T) {
 	m := seeded(t, 60, 30, WithProjects(NewDemoProjects()))
 	drain(m, m.goView(view{kind: entryProjects}))
 	m.focus = PaneMain
-	for _, script := range [][]string{{"+", "tab", "tab", "l", "tab"}, {"I", "a"}, {"space", "A"}} {
+	for _, script := range [][]string{{"n", "tab", "tab", "l", "tab"}, {" I", "a"}, {"x", " A"}} {
 		press(m, script...)
 		assertFrame(t, m, 60, 30)
 		press(m, "esc")

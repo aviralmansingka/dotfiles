@@ -26,13 +26,13 @@ type AttachmentStore interface {
 
 const chipGlyph = "📎"
 
-// filePick is gf or ya waiting for 1–9 to pick one of a message's files.
+// filePick is a file action waiting for 1–9 to pick one of a message's files.
 type filePick struct {
 	act   action
 	files []bus.Attachment
 }
 
-// fileDoneMsg settles gf or ya: a notice, or the stored path to yank.
+// fileDoneMsg settles a file action: a notice, or the stored path to yank.
 type fileDoneMsg struct {
 	flash, clip string
 	err         error
@@ -91,13 +91,12 @@ func (m *Model) attachmentRows(files []bus.Attachment, w int) []string {
 	return m.chipRows(chips, w)
 }
 
-// draftFileRow is the dock's row of a draft's pending files, x to drop the last.
 func (m *Model) draftFileRow(files []bus.AttachmentInput, w int) string {
 	var chips []string
 	for _, f := range files {
 		chips = append(chips, fileChip(f.Name, int64(len(f.Data)), w-4))
 	}
-	return fit("  "+m.pal.fg(m.pal.muted).Render(strings.Join(chips, "  ")+"  x"), w)
+	return fit("  "+m.pal.fg(m.pal.muted).Render(strings.Join(chips, "  ")+"  space X drops"), w)
 }
 
 // chipAt is which file of a message a click at col of content line hits:
@@ -126,7 +125,7 @@ func chipAt(lines []string, start, line, col int) int {
 	return n - 1
 }
 
-// selectedMsg is the message gf and ya act on.
+// selectedMsg is the message the menu acts on.
 func (m *Model) selectedMsg() (bus.Message, bool) {
 	id := m.selectedID()
 	for _, msg := range m.thread {
@@ -142,7 +141,7 @@ func (m *Model) selectedMsg() (bus.Message, bool) {
 	return bus.Message{}, false
 }
 
-// fileKey is gf and ya: act on the selected message's one file, or ask
+// fileKey acts on the selected message's one file, or ask
 // for 1–9 when it has several.
 func (m *Model) fileKey(act action) tea.Cmd {
 	msg, ok := m.selectedMsg()
@@ -167,7 +166,7 @@ func (m *Model) pickFile(act action, files []bus.Attachment) tea.Cmd {
 	return nil
 }
 
-// pickKey takes the key after a gf or ya picker: 1–9 picks, any other key
+// pickKey takes the key after a file picker: 1–9 picks, any other key
 // closes it.
 func (m *Model) enterPreview() (tea.Cmd, bool) {
 	switch {
@@ -334,19 +333,22 @@ func (m *Model) attachFiles(name string, d *draft, paths []string) {
 	m.setDraftText(name, "")
 }
 
-// dropFile is x outside a filter: the focused composer's last pending file.
-func (m *Model) dropFile() bool {
+func (m *Model) fileDraft() (string, *draft) {
 	name := m.mainKey
 	if m.focus == PaneThread {
 		name = m.threadKey
 	}
-	d := m.drafts[name]
-	if d == nil || len(d.files) == 0 {
-		return false
+	if d := m.drafts[name]; d != nil && len(d.files) > 0 {
+		return name, d
 	}
-	d.files = d.files[:len(d.files)-1]
-	m.tidy(name)
-	return true
+	return "", nil
+}
+
+func (m *Model) dropFile() {
+	if name, d := m.fileDraft(); d != nil {
+		d.files = d.files[:len(d.files)-1]
+		m.tidy(name)
+	}
 }
 
 func expandHome(p string) string {

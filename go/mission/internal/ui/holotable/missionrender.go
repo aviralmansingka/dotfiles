@@ -208,7 +208,11 @@ func (m *Model) missionHeader(w int) []string {
 	}
 	scope = m.pal.fg(m.pal.bright).Render(scope)
 	if m.msn.repo != "" {
-		scope += "  " + m.pal.fg(m.pal.accent).Render("a") + m.pal.fg(m.pal.muted).Render(" "+other)
+		if m.phone() {
+			scope += "  " + m.pal.fg(m.pal.accent).Render(other)
+		} else {
+			scope += "  " + m.pal.fg(m.pal.accent).Render("space a") + m.pal.fg(m.pal.muted).Render(" "+other)
+		}
 	}
 	title := m.burger() + " " + m.titleStyle(true).Render("missions") + "  " + scope
 	behind := m.behindLines(m.shownMissions(), w-3)
@@ -323,7 +327,7 @@ func (m *Model) noMissions(w int) string {
 	}
 	empty := "No missions in " + cmp.Or(m.msn.repo, "any repo") + "."
 	if m.msn.repo != "" && !m.msn.all {
-		empty += " a shows every repo."
+		empty += " space a shows every repo."
 	}
 	return fit(" "+m.pal.fg(m.pal.muted).Render(empty), w)
 }
@@ -362,11 +366,12 @@ func (m *Model) missionBoard(w, h, covered int) []string {
 		done = "hide done"
 	}
 	sel, _, _ := m.selectedCard()
-	keys := []string{"h/j/k/l", "move", "↵", "open", "f", "find", "d", done, "a", "all repos", "n", "new"}
-	if m.phone() {
-		keys = []string{"f", "find", "d", done, "n", "new"}
+	var keys []string
+	if mv, ok := m.nextMove(sel); ok {
+		keys = append(keys, "s", mv.hint)
 	}
-	foot := m.keyHints(append(keys, m.lifecycleHints(sel)...)...)
+	keys = append(keys, "n", "new", "d", done, "/", "find", "space", "more", "?", "keys")
+	foot := m.keyHints(keys...)
 	return append(pad(out, w, h-1), fit(" "+foot, w))
 }
 
@@ -471,11 +476,11 @@ func (m *Model) missionPage(c MissionCard, w, h int) []string {
 		}
 	}
 	lines := append(head, body...)
-	keys, life := []string{"j/k", "step", "m", "model", "E", "edits", "esc", "board"}, m.lifecycleHints(c)
-	if m.phone() {
-		keys, life = life, keys
+	var keys []string
+	if mv, ok := m.nextMove(c); ok {
+		keys = append(keys, "s", mv.hint)
 	}
-	foot := m.keyHints("f", "find") + "  " + m.keyHints(append(keys, life...)...)
+	foot := m.keyHints(append(keys, "a", "answer", "m", "model", "e", "edits", "esc", "board", "space", "more", "?", "keys")...)
 	if m.msn.edits {
 		foot = m.editHints(c)
 	}
@@ -684,7 +689,7 @@ func (m *Model) missionsPane(w, h int) []string {
 	for i, row := range finder {
 		pane[h-1-len(finder)+i] = fit(" "+row, w)
 	}
-	if m.mode == ModeJump || m.msn.note != nil {
+	if m.mode == ModeJump || m.mode == ModeLabel {
 		pane[h-1] = fit(" "+m.filter.View(), w)
 	}
 	return pane
