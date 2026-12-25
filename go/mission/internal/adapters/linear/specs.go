@@ -236,7 +236,7 @@ func facetsOf(it linIssue) mission.Labels {
 }
 
 func (s *session) specLabels(it *linIssue, facetLabels mission.Labels, plain bool) ([]string, error) {
-	var ids []string
+	ids := []string{}
 	if it != nil {
 		for _, l := range it.Labels.Nodes {
 			k, ok := managed(l)
@@ -578,7 +578,7 @@ func (g *Specs) Project(ctx context.Context, t mission.Ticket, v missions.View) 
 		if st := s.stateFor(view); st != "" && st != it.State.ID && !s.leave(view, it, t.Adopted) {
 			in["stateId"] = st
 		}
-		var ids []string
+		ids := []string{}
 		for _, l := range it.Labels.Nodes {
 			if k, ok := managed(l); !ok || k != "state" {
 				ids = append(ids, l.ID)

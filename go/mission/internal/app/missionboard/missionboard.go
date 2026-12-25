@@ -9,6 +9,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -365,6 +366,10 @@ func needsFirst(steps []Step) []Step {
 func ticketName(t mission.Ticket) string {
 	if t.Tracker == "github" && t.ID != "" {
 		return "#" + t.ID
+	}
+	if _, rest, ok := strings.Cut(t.URL, "/issue/"); ok && t.Tracker == "linear" {
+		key, _, _ := strings.Cut(rest, "/")
+		return key
 	}
 	return t.ID
 }

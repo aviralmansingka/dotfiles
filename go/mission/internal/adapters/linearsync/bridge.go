@@ -15,6 +15,8 @@ import (
 const (
 	System = "linear"
 	Bot    = "linear"
+
+	commentGrace = 2 * time.Minute
 )
 
 var rootLabels = []string{"issue", "state", "priority", "project", "tag.", "assignee."}
@@ -87,7 +89,7 @@ func (b *Bridge) poll(ctx context.Context, team string) error {
 	case !errors.Is(err, bus.ErrNotFound):
 		return err
 	}
-	issues, err := b.API.Issues(ctx, team, since)
+	issues, err := b.API.Issues(ctx, team, since.Add(-commentGrace))
 	if err != nil {
 		return err
 	}

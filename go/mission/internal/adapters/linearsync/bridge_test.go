@@ -203,8 +203,28 @@ func TestCursorResumesFromLastUpdate(t *testing.T) {
 	updated := h.api.issues[0].UpdatedAt
 	h.bridge = &Bridge{Store: h.store, Links: h.store, API: h.api, Config: h.bridge.Config, Now: func() time.Time { return updated.Add(time.Hour) }}
 	h.once()
-	if got := h.api.since[len(h.api.since)-1]; !got.Equal(updated) {
-		t.Fatalf("since %v, want %v", got, updated)
+	if got, want := h.api.since[len(h.api.since)-1], updated.Add(-commentGrace); !got.Equal(want) {
+		t.Fatalf("since %v, want %v", got, want)
+	}
+}
+
+func TestCommentThatLeavesTheUpdateTimeAloneStillArrives(t *testing.T) {
+	h := newHarness(t)
+	h.issue()
+	h.api.issues = append(h.api.issues, Issue{ID: "uuid-b", Identifier: "ENG-8", Title: "Newer", State: "started", Team: "ENG", ProjectID: "p-missions",
+		UpdatedAt: h.api.clock.Add(5 * time.Second)})
+	h.once()
+	h.api.issues[0].Comments = append(h.api.issues[0].Comments, Comment{ID: "c2", Body: "quick follow-up", User: &User{ID: "u2", Name: "Grace Hopper", DisplayName: "grace"}})
+	h.once()
+	h.once()
+	var got int
+	for _, m := range h.read(bus.ReadFilter{Channel: "linear/missions"}) {
+		if m.Text == "quick follow-up" {
+			got++
+		}
+	}
+	if got != 1 {
+		t.Fatalf("comment arrived %d times, want 1", got)
 	}
 }
 

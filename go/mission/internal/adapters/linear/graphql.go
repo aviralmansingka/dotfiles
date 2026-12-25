@@ -39,15 +39,30 @@ func (a api) query(query string, variables fields, data any) error {
 	}
 	result := struct {
 		Data   any
-		Errors []json.RawMessage
+		Errors []graphQLError
 	}{Data: data}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return errors.New("linear: invalid GraphQL response")
 	}
-	if len(result.Errors) > 0 || result.Data == nil {
+	if len(result.Errors) > 0 {
+		return fmt.Errorf("linear: GraphQL request failed: %s", result.Errors[0])
+	}
+	if result.Data == nil {
 		return errors.New("linear: GraphQL request failed")
 	}
 	return nil
+}
+
+type graphQLError struct {
+	Message    string
+	Extensions struct{ UserPresentableMessage string }
+}
+
+func (e graphQLError) String() string {
+	if e.Extensions.UserPresentableMessage != "" {
+		return e.Extensions.UserPresentableMessage
+	}
+	return e.Message
 }
 
 func Authorization(key string) string {

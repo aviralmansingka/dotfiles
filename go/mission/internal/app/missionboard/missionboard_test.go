@@ -166,11 +166,13 @@ func TestPassedStepsKeepTheirModel(t *testing.T) {
 }
 
 func TestCardNamesItsTicket(t *testing.T) {
-	for tracker, want := range map[string]string{"github": "#912", "linear": "MOH-412"} {
-		id := map[string]string{"github": "912", "linear": "MOH-412"}[tracker]
-		r := mission.Record{Handle: "sandbox/x", State: mission.State{Ticket: &mission.Ticket{Tracker: tracker, ID: id, URL: "https://tracker/" + id}}}
-		if c := CardOf(r); c.Ticket != want || c.TicketURL != "https://tracker/"+id {
-			t.Fatalf("%s: ticket %q at %q", tracker, c.Ticket, c.TicketURL)
+	for want, ticket := range map[string]mission.Ticket{
+		"#912":    {Tracker: "github", ID: "912", URL: "https://github.com/acme/app/issues/912"},
+		"MOH-412": {Tracker: "linear", ID: "178ba66b-287d-4c5f-93bb-318aa4d21683", URL: "https://linear.app/acme/issue/MOH-412/crash-on-start"},
+	} {
+		r := mission.Record{Handle: "sandbox/x", State: mission.State{Ticket: &ticket}}
+		if c := CardOf(r); c.Ticket != want || c.TicketURL != ticket.URL {
+			t.Fatalf("%s: ticket %q at %q", ticket.Tracker, c.Ticket, c.TicketURL)
 		}
 	}
 }
