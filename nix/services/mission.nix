@@ -13,7 +13,8 @@ let
   directBus = lib.optional filesInR2 "MISSION_BUS=%h/.local/state/mission/bus.db";
   githubRepos = cfg.githubRepos or [ ];
   github = githubRepos != [ ];
-  dispatchEntries = storeEntries ++ lib.optional github "shared/mission-github-app" ++ lib.optional (cfg.linear or false) "shared/mission-linear";
+  linearTeams = cfg.linearTeams or [ ];
+  dispatchEntries = storeEntries ++ lib.optional github "shared/mission-github-app" ++ lib.optional (linearTeams != [ ]) "shared/mission-linear";
   mission = "%h/.local/bin/mission";
   serveListen = "127.0.0.1:7298";
   servePort = 7443;
@@ -50,7 +51,7 @@ let
 
   dispatcher = import ../lib/mission-dispatcher.nix { inherit lib pkgs; };
   inherit (dispatcher) daemon unitPath;
-  dispatchConfig = dispatcher.config { inherit githubRepos; };
+  dispatchConfig = dispatcher.config { inherit githubRepos linearTeams; };
 in
 {
   options.fleet.mission = {
@@ -94,10 +95,14 @@ in
       '';
     };
 
-    linear = lib.mkOption {
-      type = lib.types.bool;
-      default = false;
-      description = "Give the lab dispatcher's turns a Linear token, from shared/mission-linear.";
+    linearTeams = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "MTEST" ];
+      description = ''
+        Keys of the Linear teams agents may use. Non-empty gives the lab dispatcher's turns a Linear
+        token from shared/mission-linear, refused while the app can reach any other team.
+      '';
     };
 
     dispatchConfig = lib.mkOption {
