@@ -84,7 +84,7 @@ func (s *Verifier) finish(h, id string, failed bool, note string) (mission.Recor
 		}
 		_ = s.Reports.SnapshotTranscript(r, a)
 		if !failed {
-			if claims.ManagedStep(*r, *a) {
+			if retire == nil && claims.ManagedStep(*r, *a) {
 				if _, e := s.Worktree.Tip(*r, *a); e != nil {
 					return e
 				}
@@ -92,7 +92,7 @@ func (s *Verifier) finish(h, id string, failed bool, note string) (mission.Recor
 					return e
 				}
 			}
-			if !s.Verified(*r, *a) {
+			if retire == nil && !s.Verified(*r, *a) {
 				return mission.Problem("evidence_changed", "checked input changed; run checks again before completing")
 			}
 			if r.DefinitionHash != a.SpecHash {

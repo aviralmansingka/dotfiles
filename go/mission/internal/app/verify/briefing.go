@@ -45,10 +45,10 @@ func checkBriefing(run mission.Verification, logs [][]byte) string {
 }
 
 func (s *Verifier) Merge(r mission.Record, a mission.Attempt) (retire func() error, e error) {
-	retire = func() error { return claims.Retire(s.Worktree.Branches, r, a) }
 	if !claims.ManagedStep(r, a) {
-		return retire, nil
+		return nil, nil
 	}
+	retire = func() error { return claims.Retire(s.Worktree.Branches, r, a) }
 	tip, e := s.Worktree.Tip(r, a)
 	if e != nil {
 		return nil, e

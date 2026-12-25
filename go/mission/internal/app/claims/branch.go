@@ -53,15 +53,17 @@ func (s *Worktree) CutStep(r *mission.Record, a *mission.Attempt) error {
 		return e
 	}
 	if base == "" {
-		if actual != b.Branch {
+		if actual != b.Branch && !justCut(s.Refs, a.Cwd, actual, want, b.Branch) {
 			return mission.Problem("worktree_mismatch", "expected mission branch %s before cutting %s; found %s", b.Branch, want, actual)
 		}
 		base, e := s.Refs.Ref(a.Cwd, b.Branch)
 		if e != nil {
 			return e
 		}
-		if e = s.Branches.Cut(a.Cwd, want, base); e != nil {
-			return e
+		if actual != want {
+			if e = s.Branches.Cut(a.Cwd, want, base); e != nil {
+				return e
+			}
 		}
 		r.State.CutStepBranch(a.Step, base)
 	} else if actual != want {
@@ -69,6 +71,12 @@ func (s *Worktree) CutStep(r *mission.Record, a *mission.Attempt) error {
 	}
 	a.Branch = want
 	return nil
+}
+
+func justCut(refs Refs, cwd, actual, want, from string) bool {
+	cut, e := refs.Ref(cwd, want)
+	base, be := refs.Ref(cwd, from)
+	return actual == want && e == nil && be == nil && cut == base
 }
 
 func (s *Worktree) Tip(r mission.Record, a mission.Attempt) (string, error) {

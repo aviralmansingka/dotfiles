@@ -157,7 +157,7 @@ func (s *Review) decide(req Request) (Outcome, error) {
 				return mission.Problem("brief_changed", "the mission brief changed since the checkpoint's checks ran")
 			}
 			last := a.Verifications[len(a.Verifications)-1]
-			if cs.Evidence != a.Artifact || !s.Evidence.Verified(*r, *a) || !slices.Contains(last.Results[0].Evidence, mission.Evidence{Path: cs.Evidence, Hash: cs.Hash}) {
+			if cs.Evidence != a.Artifact || retire == nil && !s.Evidence.Verified(*r, *a) || !slices.Contains(last.Results[0].Evidence, mission.Evidence{Path: cs.Evidence, Hash: cs.Hash}) {
 				return mission.Problem("evidence_changed", "checked input or verification evidence changed since this result; run checks again before:\n  mission accept %s %s --note \"Reviewed the new evidence\"", r.Handle, id)
 			}
 			if retire == nil {
