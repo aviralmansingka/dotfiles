@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -47,6 +49,7 @@ type Shells struct {
 	Rex   Rex
 	Place Place
 	Shell string
+	Exits string
 }
 
 func (s Shells) Open(label, cwd string, at Bounds, focus bool, command []string) (Layer, error) {
@@ -90,7 +93,41 @@ func (s Shells) Focus(l Layer) error {
 	return err
 }
 
+func (s Shells) exitFile(l Layer) string {
+	return filepath.Join(s.Exits, strings.NewReplacer(":", "-", "/", "-").Replace(l.Block))
+}
+
+func (s Shells) recordExit(l Layer, script string) (string, error) {
+	path := s.exitFile(l)
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	status := "$?"
+	if filepath.Base(s.Shell) == "fish" {
+		status = "$status"
+	}
+	return script + "\necho " + status + " > '" + strings.ReplaceAll(path, "'", `'\''`) + "'", nil
+}
+
+func (s Shells) exitOf(l Layer) *int {
+	b, err := os.ReadFile(s.exitFile(l))
+	if err != nil || !strings.HasSuffix(string(b), "\n") {
+		return nil
+	}
+	code, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil {
+		return nil
+	}
+	return &code
+}
+
 func (s Shells) Type(l Layer, script string) error {
+	if s.Exits != "" {
+		var err error
+		if script, err = s.recordExit(l, script); err != nil {
+			return err
+		}
+	}
 	if strings.Contains(script, "\n") {
 		script = "\x1b[200~" + strings.ReplaceAll(script, "\x1b[201~", "") + "\x1b[201~"
 	}
@@ -117,7 +154,9 @@ func (s Shells) Status(l Layer) (Status, error) {
 			Argv0 string `json:"argv0"`
 			Path  string `json:"path"`
 		} `json:"foreground"`
-		LastExit *int `json:"last_exit"`
+		LastExit *struct {
+			Code *int `json:"exit_code"`
+		} `json:"last_exit"`
 	}
 	if err := json.Unmarshal(out, &info); err != nil {
 		return Status{}, fmt.Errorf("rex block call process answered %q: %w", strings.TrimSpace(string(out)), err)
@@ -131,7 +170,14 @@ func (s Shells) Status(l Layer) (Status, error) {
 			}
 		}
 	}
-	return Status{Idle: idle, Exit: info.LastExit}, nil
+	st := Status{Idle: idle}
+	if s.Exits != "" {
+		st.Exit = s.exitOf(l)
+	}
+	if st.Exit == nil && info.LastExit != nil {
+		st.Exit = info.LastExit.Code
+	}
+	return st, nil
 }
 
 func (s Shells) Capture(l Layer) (string, error) {

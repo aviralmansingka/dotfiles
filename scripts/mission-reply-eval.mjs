@@ -148,7 +148,11 @@ async function live(cases, opts) {
     try {
       const actors = new Set([c.actor, ...[...c.thread, c.message].map(m => m.author)]);
       for (const m of [...c.thread, c.message]) for (const [, name] of m.text.matchAll(/@([a-z][\w-]*)/g)) actors.add(name);
-      for (const a of actors) if (a !== "aviral") await cli(a, "actors", "register");
+      for (const a of actors) await cli(a, "actors", "register");
+      for (const [name, text] of Object.entries(c.files || {})) {
+        mkdirSync(dirname(join(root, name)), { recursive: true });
+        writeFileSync(join(root, name), text);
+      }
       let rootId;
       for (const m of [...c.thread, c.message]) {
         const posted = rootId ? await cli(m.author, "reply", String(rootId), m.text) : await cli(m.author, "post", c.channel, m.text);
@@ -164,7 +168,9 @@ async function live(cases, opts) {
       const argv = opts.harness === "claude"
         ? ["claude", ["-p", "--model", opts.model, "--append-system-prompt", style, "--allowedTools", "Bash(mission:*)", prompt]]
         : ["pi", ["-p", "--model", opts.model, "--append-system-prompt", style, prompt]];
-      await exec(argv[0], argv[1], { env, cwd: root, timeout: 300_000, maxBuffer: 32 << 20 });
+      const run = exec(argv[0], argv[1], { env, cwd: root, timeout: 300_000, maxBuffer: 32 << 20 });
+      run.child.stdin.end();
+      await run;
       const after = (await cli("aviral", "read", String(rootId))).messages;
       const own = after.filter(m => m.id > trigger.id && m.author === `aviral/${c.actor}`);
       const react = Object.entries(after.find(m => m.id === trigger.id)?.reactions || {})

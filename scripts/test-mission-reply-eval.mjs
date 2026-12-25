@@ -119,18 +119,23 @@ test("live mode seeds a temp bus, runs the harness, and reads back its reply and
   try {
     writeFileSync(join(dir, "claude"), `#!${process.execPath}
 const { execFileSync } = require("node:child_process");
+const { readFileSync } = require("node:fs");
+readFileSync(0);
 const args = process.argv.slice(2), prompt = args.at(-1);
 if (!args.includes("--append-system-prompt") || !args[args.indexOf("--append-system-prompt") + 1].includes("Answer first")) process.exit(3);
 const id = /mission reply (\\d+)/.exec(prompt)[1];
-const cmd = prompt.includes("thanks, that fixed it") ? ["react", id, "thumbs_up"] : ["reply", id, "\`migrations/0007_fts.sql\` adds it."];
+if (prompt.includes("C1 needs your call")) process.exit(0);
+const cmd = prompt.includes("paste the failing test output") ? ["reply", id, readFileSync("artifacts/s02-test.log", "utf8").split("\\n").find(l => l.includes("FAIL: TestSearchUnicode")).slice(4)]
+  : prompt.includes("thanks, that fixed it") ? ["react", id, "thumbs_up"] : ["reply", id, "\`migrations/0007_fts.sql\` adds it."];
 execFileSync("mission", ["--json", ...cmd], { stdio: "ignore" });
 `, { mode: 0o755 });
     const out = mkdtempSync(join(tmpdir(), "reply-eval-out-"));
-    const r = await exec(process.execPath, [script, "--out", out, "--no-judge", "--live", "--harness", "claude", "--model", "fake", "--only", "direct-question,thanks"],
+    const r = await exec(process.execPath, [script, "--out", out, "--no-judge", "--live", "--harness", "claude", "--model", "fake", "--only", "direct-question,thanks,not-addressed-human,long-output"],
       { env: bare({ MISSION_BIN: process.env.MISSION_TEST_BIN, PATH: `${dir}:${process.env.PATH}` }), encoding: "utf8" }).catch(e => e);
     const replies = JSON.parse(readFileSync(join(out, "replies.json"), "utf8"));
     rmSync(out, { recursive: true, force: true });
-    assert.deepEqual(replies, { "direct-question": { text: "`migrations/0007_fts.sql` adds it." }, thanks: { react: "thumbs_up" } });
-    assert.equal(r.code || 0, 0, r.stdout + r.stderr);
+    assert.deepEqual(replies, { "direct-question": { text: "`migrations/0007_fts.sql` adds it." }, thanks: { react: "thumbs_up" },
+      "not-addressed-human": {}, "long-output": { text: "FAIL: TestSearchUnicode (0.00s)" } });
+    assert.match(r.stdout, /"pass":3/, r.stdout + r.stderr);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
