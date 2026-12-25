@@ -9,6 +9,7 @@ func (m *Model) onMissions() bool { return m.view.kind == entryMissions && m.ope
 
 func (m *Model) openCard(c MissionCard) {
 	m.msn.sel, m.msn.open, m.msn.step, m.msn.edits, m.msn.free = c.Handle, c.Handle, focusStep(c), false, nil
+	m.keepMissionSel()
 }
 
 func (m *Model) closeCard() { m.msn.open, m.msn.free = "", nil }
@@ -18,6 +19,12 @@ func (m *Model) toggleRepos() {
 		return
 	}
 	m.msn.all, m.msn.free = !m.msn.all, nil
+	m.keepMissionSel()
+	m.rebuildSide()
+}
+
+func (m *Model) toggleDone() {
+	m.msn.showDone, m.msn.free = !m.msn.showDone, nil
 	m.keepMissionSel()
 }
 
@@ -37,8 +44,15 @@ func (m *Model) missionHit(x, y, w, h int) hit {
 			return hit{zone: zoneBurger, row: -1}
 		}
 	}
-	if y == 1 && m.msn.open == "" {
-		return hit{zone: zoneMissionRepos, row: -1}
+	if m.msn.open == "" {
+		if y == 1 {
+			return hit{zone: zoneMissionRepos, row: -1}
+		}
+		top := len(m.missionHeader(w))
+		if y == top-2 {
+			return hit{zone: zoneMissionDone, row: -1}
+		}
+		y, h = y-top, h-top-1
 	}
 	return hit{zone: zoneMission, row: m.missionRowAt(x, y, w, h)}
 }
@@ -69,20 +83,20 @@ func (m *Model) missionRowAt(x, y, w, h int) int {
 		}
 		return -1
 	}
-	top := len(m.missionHeader(w))
-	if y < top || !m.msn.loaded {
+	if y < 0 || y >= h || !m.msn.loaded {
 		return -1
 	}
 	if m.phone() {
 		cards, owners, sel := m.phoneCards(w)
-		return at(owners, y-top+m.scrolledTo(sel-1, len(cards), h-top))
+		return at(owners, y+m.scrolledTo(sel-1, len(cards), h))
 	}
-	cw := w / len(missionLanes)
-	if x/cw >= len(missionLanes) || y >= h-1 {
+	lanes := m.visibleLanes()
+	cw := w / len(lanes)
+	if x/cw >= len(lanes) {
 		return -1
 	}
-	_, owners := m.laneColumn(missionLanes[x/cw], cw)
-	return at(owners, y-top)
+	_, owners := m.laneColumn(lanes[x/cw], cw)
+	return at(owners, y)
 }
 
 func (m *Model) tapMission(row int) tea.Cmd {
@@ -126,7 +140,7 @@ func (m *Model) missionOffset(w, h int) int {
 		return m.scrolledTo(0, len(body), missionRoom(h, len(m.missionHead(c, w-4))))
 	}
 	cards, _, sel := m.phoneCards(w)
-	return m.scrolledTo(sel-1, len(cards), h-len(m.missionHeader(w)))
+	return m.scrolledTo(sel-1, len(cards), h-len(m.missionHeader(w))-1)
 }
 
 func (m *Model) wheelMissions(delta int) tea.Cmd {

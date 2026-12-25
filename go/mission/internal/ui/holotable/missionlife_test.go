@@ -43,11 +43,14 @@ func lifeModel(t *testing.T, src MissionSource, handle string) (*Model, *fakeTas
 
 func TestMissionKeysRunTheirCommands(t *testing.T) {
 	src := NewDemoMissions(time.Now())
-	allow := func(handle, status string, actions ...mission.Action) {
-		must(t, src.thread(handle, func(c *MissionCard) error { c.Status, c.Allows = status, actions; return nil }))
+	allow := func(handle, status string, lane MissionLane, actions ...mission.Action) {
+		must(t, src.thread(handle, func(c *MissionCard) error {
+			c.Status, c.Lane, c.Allows = status, lane, actions
+			return nil
+		}))
 	}
-	allow("dotfiles/rex-tabs", "stopped", "resume", "cancel")
-	allow("dotfiles/bus-cutover", "failed", "reopen")
+	allow("dotfiles/rex-tabs", "stopped", LaneReady, "resume", "cancel")
+	allow("dotfiles/bus-cutover", "failed", LaneCall, "reopen")
 	for _, c := range []struct {
 		handle string
 		open   bool
@@ -89,8 +92,20 @@ func TestMissionKeysRunTheirCommands(t *testing.T) {
 
 func TestAFinishedMissionKeepsItsBrief(t *testing.T) {
 	m, _ := lifeModel(t, NewDemoMissions(time.Now()), "dotfiles/bus-cutover")
-	press(m, "enter", "D")
+	press(m, "d", "enter", "D")
 	seesAll(t, m, "its brief is closed")
+}
+
+func TestFailedMissionNeedsACallButKeepsItsBriefClosed(t *testing.T) {
+	src := NewDemoMissions(time.Now())
+	src.cards = []MissionCard{{Handle: "dotfiles/broken", Repo: "dotfiles", Title: "Broken", Status: "failed", Lane: LaneCall, Allows: []mission.Action{"reopen"}}}
+	m := missionsModel(t, 160, 45, src)
+	seesAll(t, m, "YOUR CALL 1", "✗ failed", "R reopen")
+	if strings.Contains(screenText(m), "D brief") || m.callCount() != 1 {
+		t.Fatalf("failed mission on board:\n%s", screenText(m))
+	}
+	press(m, "D")
+	seesAll(t, m, "is failed; its brief is closed")
 }
 
 func TestAMissionKeyThatFailsSaysWhy(t *testing.T) {
