@@ -10,6 +10,21 @@ wait /◆ Missions/
 key g m
 wait /Tracker edits flow back/
 
+key l
+key Enter
+wait /#2 .*◉ running/
+key S
+wait /stop tracker-sync ·/
+key Enter
+wait /dotfiles\/tracker-sync stopped/ 10
+wait /STOPPED +Tracker edits flow back/ 10
+expect /#2 .* stopped/
+expect-not /◉ running/
+capture lifecycle-stopped-attempt
+key Escape
+wait /■ stopped/
+capture lifecycle-stopped-board
+
 run printf -- '---\ntitle:\nkind: research\nsteps:\n- title: Count the tapes\n---\n' >"$JOURNEY_ROOT/next.md"
 key n
 wait /new mission · dotfiles\//
