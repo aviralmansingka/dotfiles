@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"mission.local/prototype/internal/ui/frametest"
 )
 
 func TestMissionFinderOpensEveryLoadedMission(t *testing.T) {
@@ -63,6 +65,24 @@ func TestMissionFinderOwnsKeysUntilEscape(t *testing.T) {
 			m.msn.sel != before.sel || m.msn.all != before.all || m.msn.showDone != before.showDone ||
 			m.msn.open != before.open || m.msn.step != before.step || m.msn.free != before.free {
 			t.Fatalf("escape changed the mission or ran %v:\n%s", runner.calls, screenText(m))
+		}
+	}
+}
+
+func TestMissionFinderCutsNoCard(t *testing.T) {
+	for _, w := range []int{160, 48, 40} {
+		for h := 20; h < 50; h++ {
+			m := missionsModel(t, w, h, manyMissions{NewDemoMissions(time.Now()), 20})
+			for _, page := range []bool{false, true} {
+				if page {
+					press(m, "enter")
+				}
+				press(m, "f")
+				for _, b := range frametest.BorderBreaks(screenText(m)) {
+					t.Errorf("%dx%d page=%v: %s", w, h, page, b)
+				}
+				press(m, "esc")
+			}
 		}
 	}
 }

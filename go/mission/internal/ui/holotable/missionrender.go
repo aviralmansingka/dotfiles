@@ -328,7 +328,17 @@ func (m *Model) noMissions(w int) string {
 	return fit(" "+m.pal.fg(m.pal.muted).Render(empty), w)
 }
 
-func (m *Model) missionBoard(w, h int) []string {
+func wholeCards(lines []string, owners []int, room int) []string {
+	if room >= len(lines) {
+		return lines
+	}
+	for room = max(0, room); room > 0 && owners[room] >= 0 && owners[room] == owners[room-1]; {
+		room--
+	}
+	return lines[:room]
+}
+
+func (m *Model) missionBoard(w, h, covered int) []string {
 	out := m.missionHeader(w)
 	rows := max(0, h-len(out)-1)
 	switch {
@@ -337,10 +347,15 @@ func (m *Model) missionBoard(w, h int) []string {
 	case len(m.boardOrder()) == 0:
 		out = append(out, m.noMissions(w))
 	case m.phone():
-		cards, _, sel := m.phoneCards(w)
-		out = append(out, cards[m.scrolledTo(sel-1, len(cards), rows):]...)
+		cards, owners, sel := m.phoneCards(w)
+		at := m.scrolledTo(sel-1, len(cards), rows)
+		cards, owners = cards[at:], owners[at:]
+		if covered > 0 {
+			cards = wholeCards(cards, owners, rows-covered)
+		}
+		out = append(out, cards...)
 	default:
-		out = append(out, m.missionColumns(w, rows)...)
+		out = append(out, m.missionColumns(w, rows, covered)...)
 	}
 	done := "show done"
 	if m.msn.showDone {
@@ -355,12 +370,15 @@ func (m *Model) missionBoard(w, h int) []string {
 	return append(pad(out, w, h-1), fit(" "+foot, w))
 }
 
-func (m *Model) missionColumns(w, rows int) []string {
+func (m *Model) missionColumns(w, rows, covered int) []string {
 	lanes := m.visibleLanes()
 	cw := w / len(lanes)
 	var cols [][]string
 	for _, l := range lanes {
-		col, _ := m.laneColumn(l, cw)
+		col, owners := m.laneColumn(l, cw)
+		if covered > 0 {
+			col = wholeCards(col, owners, rows-covered)
+		}
 		cols = append(cols, pad(col, cw, rows))
 	}
 	var out []string
@@ -433,7 +451,7 @@ func (m *Model) phoneMission(c MissionCard, in int) (body []string, owners []int
 func (m *Model) missionPage(c MissionCard, w, h int) []string {
 	in := w - 4
 	head := m.missionHead(c, in)
-	room := h - 2 - len(head)
+	room := max(0, h-2-len(head))
 	var body []string
 	if m.msn.edits {
 		body = m.editThread(c, in, h-3-len(head))
@@ -654,14 +672,17 @@ func (m *Model) missionJumpRow(c MissionCard) string {
 }
 
 func (m *Model) missionsPane(w, h int) []string {
-	var pane []string
-	if c, ok := m.openMission(); ok {
-		pane = m.missionPage(c, w, h)
-	} else {
-		pane = m.missionBoard(w, h)
-	}
+	var finder, pane []string
 	if m.mode == ModeJump {
-		m.listBox(pane[:h-1], w, m.jumpRows(), m.jump.sel)
+		finder = m.pickBox(m.jumpRows(), w, h-1, m.jump.sel)
+	}
+	if c, ok := m.openMission(); ok {
+		pane = pad(m.missionPage(c, w, h-len(finder)), w, h)
+	} else {
+		pane = m.missionBoard(w, h, len(finder))
+	}
+	for i, row := range finder {
+		pane[h-1-len(finder)+i] = fit(" "+row, w)
 	}
 	if m.mode == ModeJump || m.msn.note != nil {
 		pane[h-1] = fit(" "+m.filter.View(), w)

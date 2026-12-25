@@ -933,13 +933,10 @@ func listBoxLayout(all []string, w, h, sel int) (first, n, inner int) {
 	return first, n, min(inner, w-4)
 }
 
-// listBox draws a pick list over the bottom of a pane's list: at most
-// maxCands rows scrolled to keep sel in sight, the selected one on the
-// selection bar. The completion list and the jump list share it.
-func (m *Model) listBox(list []string, w int, all []string, sel int) {
-	first, n, inner := listBoxLayout(all, w, len(list), sel)
+func (m *Model) pickBox(all []string, w, h, sel int) []string {
+	first, n, inner := listBoxLayout(all, w, h, sel)
 	if inner < 4 {
-		return
+		return nil
 	}
 	es := m.pal.fg(m.frameColor(true))
 	box := []string{es.Render("╭" + strings.Repeat("─", inner) + "╮")}
@@ -951,7 +948,14 @@ func (m *Model) listBox(list []string, w int, all []string, sel int) {
 		}
 		box = append(box, es.Render("│")+row+es.Render("│"))
 	}
-	box = append(box, es.Render("╰"+strings.Repeat("─", inner)+"╯"))
+	return append(box, es.Render("╰"+strings.Repeat("─", inner)+"╯"))
+}
+
+// listBox draws a pick list over the bottom of a pane's list: at most
+// maxCands rows scrolled to keep sel in sight, the selected one on the
+// selection bar. The completion list and the jump list share it.
+func (m *Model) listBox(list []string, w int, all []string, sel int) {
+	box := m.pickBox(all, w, len(list), sel)
 	// The rows it covers are cleared beside it too, so no message shows
 	// cut in half next to the list.
 	top := len(list) - len(box)
