@@ -1009,6 +1009,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if tick := m.startTick(); tick != nil {
 		cmd = tea.Batch(cmd, tick)
 	}
+	if blink := m.startBlink(); blink != nil {
+		cmd = tea.Batch(cmd, blink)
+	}
 	m.dropDrawnArrivals()
 	if m.observe() {
 		m.sync() // an "N new" count changed with what was just seen
@@ -1070,6 +1073,13 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case frameMsg:
 		m.motion.step()
 		m.stepFling()
+	case blinkMsg:
+		m.motion.blinkTicking = false
+		if m.motion.off || !m.missionsWorking() {
+			m.motion.blinkOn = true
+		} else {
+			m.motion.blinkOn = !m.motion.blinkOn
+		}
 	case gestureTickMsg:
 		return m.pollGestures()
 	case startMsg:

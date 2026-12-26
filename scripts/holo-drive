@@ -81,6 +81,8 @@ else
 	(cd "$repo_root/go/mission" && GOTOOLCHAIN=${GOTOOLCHAIN:-auto} go build -o "$tmp/bin/mission" ./cmd/mission) ||
 		{ echo "holo-drive: build failed" >&2; exit 1; }
 fi
+clean=(-u MISSION_HANDLE -u MISSION_RUN -u MISSION_ATTEMPT -u MISSION_STEP -u MISSION_BRIEF
+	-u MISSION_ARTIFACT -u MISSION_USER -u MISSION_SORTIE -u REX_SESSION -u REX_BLOCK -u REX_WINDOW)
 envs=(PATH="$tmp/bin:$PATH" USER=aviral MISSION_ACTOR= TERM=xterm-256color COLORTERM=truecolor
 	MISSION_BUS="$tmp/bus.db" MISSION_STATE="$tmp/mission" MISSION_HOLOTABLE_STATE="$tmp/holotable.json"
 	XDG_STATE_HOME="$tmp/state")
@@ -182,7 +184,7 @@ while IFS= read -r line || [[ -n $line ]]; do
 	start)
 		[[ -z $started ]] || fail "already started"
 		eval "args=($rest)" || fail "bad arguments"
-		t new-session -d -s holo -x "$W" -y "$H" -- env "${envs[@]}" \
+		t new-session -d -s holo -x "$W" -y "$H" -- env "${clean[@]}" "${envs[@]}" \
 			sh -c 'stty tab3; "$@"; echo $? >"$0"' "$tmp/exit" "$tmp/bin/mission" "${args[@]}" ||
 			fail "tmux new-session failed"
 		app_pid=$(t display-message -p -t holo '#{pane_pid}')
@@ -215,10 +217,10 @@ while IFS= read -r line || [[ -n $line ]]; do
 		mouse "$b" "$x" "$y" "$extra" ;;
 	run)
 		if [[ $rest == *'&' ]]; then
-			env "${envs[@]}" bash -c "${rest%&}" >>"$tmp/bg.log" 2>&1 &
+			env "${clean[@]}" "${envs[@]}" bash -c "${rest%&}" >>"$tmp/bg.log" 2>&1 &
 			bg_pids+=($!)
 		else
-			run_out=$(env "${envs[@]}" bash -c "$rest" 2>"$tmp/run.err") ||
+			run_out=$(env "${clean[@]}" "${envs[@]}" bash -c "$rest" 2>"$tmp/run.err") ||
 				fail "exit $?: $(cat "$tmp/run.err")${run_out:+$'\n'$run_out}"
 		fi ;;
 	expect-run)

@@ -32,10 +32,17 @@ func (m *Model) laneMark(l MissionLane) string {
 	return m.pal.fg(m.missionLaneColor(l)).Render(icon)
 }
 
+func (m *Model) liveColor(s MissionStep) color.Color {
+	if s.Working && !m.motion.off && !m.motion.blinkOn {
+		return m.pal.faint
+	}
+	return m.pal.stateClaimed
+}
+
 func (m *Model) stepIcon(s MissionStep) string {
 	switch {
 	case s.Live:
-		return m.pal.fg(m.pal.stateClaimed).Render("◉")
+		return m.pal.fg(m.liveColor(s)).Render("◉")
 	case s.Status == "passed":
 		return m.pal.fg(m.pal.muted).Render("✓")
 	case s.Status == "failed":
@@ -646,7 +653,7 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 			mark := muted.Render(a.Status)
 			switch {
 			case a.Active:
-				mark = m.pal.fg(m.pal.stateClaimed).Render("◉ running")
+				mark = m.pal.fg(m.liveColor(s)).Render("◉ running")
 			case a.Status == "succeeded":
 				mark = m.pal.fg(m.pal.stateReady).Render("✓")
 			case a.Status == "failed":

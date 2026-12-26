@@ -275,6 +275,19 @@ func (m *Model) shownMissions() []MissionCard {
 	return out
 }
 
+func (m *Model) missionsWorking() bool {
+	if !m.onMissions() || !m.watching() {
+		return false
+	}
+	working := func(c MissionCard) bool {
+		return slices.ContainsFunc(c.Steps, func(s MissionStep) bool { return s.Working })
+	}
+	if c, ok := m.openMission(); ok {
+		return working(c)
+	}
+	return slices.ContainsFunc(m.laneCards(LaneRunning), working)
+}
+
 func (m *Model) laneCards(l MissionLane) []MissionCard {
 	var out []MissionCard
 	for _, c := range m.shownMissions() {
