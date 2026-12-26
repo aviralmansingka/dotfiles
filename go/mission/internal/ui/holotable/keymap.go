@@ -51,6 +51,7 @@ const (
 	actMarkRead
 	actMarkUnread
 	actMarkThrough
+	actRun
 )
 
 type screenID int
@@ -143,18 +144,20 @@ var screenKeys = map[screenID][]Binding{
 	screenChannel: {
 		bind(actInsert, "i", "write", "i"),
 		bind(actReply, "r", "reply to the message", "r"),
+		bind(actRun, "e", "run the message's commands", "e"),
 		bind(actNextUnread, "]", "next channel with unread", "]"),
 		bind(actOpen, "enter", "open the thread or image", "enter"),
 		bind(actFind, "/", findOrFilter, "/"),
-		bind(actMenu, "space", "react, run, edit, delete, copy, …", "space"),
+		bind(actMenu, "space", "react, edit, delete, copy, …", "space"),
 	},
 	screenThread: {
 		bind(actInsert, "i", "write a reply", "i"),
 		bind(actAnswer, "a", "answer its decision or checkpoint", "a"),
 		bind(actMaximize, "m", "maximize or restore", "m"),
+		bind(actRun, "e", "run the message's commands", "e"),
 		bind(actOpen, "enter", "open the image", "enter"),
 		bind(actEscape, "esc", "close the thread", "esc"),
-		bind(actMenu, "space", "react, run, edit, delete, copy, …", "space"),
+		bind(actMenu, "space", "react, edit, delete, copy, …", "space"),
 	},
 	screenInbox: {
 		bind(actDone, "d", "done: drop it from the inbox", "d"),
