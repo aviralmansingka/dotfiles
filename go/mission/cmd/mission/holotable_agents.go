@@ -36,7 +36,9 @@ func (c holotableAgents) Open(t holotable.AgentTarget, acting string) (holotable
 	}
 	actor, from := t.Author, ""
 	if actor == "" {
-		from = " (from labels)"
+		if t.FromMessage {
+			from = " (from labels)"
+		}
 		if actor, e = labelledActor(s, t); e != nil || actor == "" {
 			return holotable.AgentResult{Flash: fmt.Sprintf("%s %s has no agent yet", t.Handle, t.Step)}, e
 		}

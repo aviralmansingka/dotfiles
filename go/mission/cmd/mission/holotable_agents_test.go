@@ -34,15 +34,32 @@ func TestHolotableOMaximizesTheTrooperWhoWroteIt(t *testing.T) {
 func TestHolotableOFindsTheStepsAgentFromLabels(t *testing.T) {
 	d := newOpenDesk(t)
 	d.finish(t)
-	r, e := d.holotable(true).Open(holotable.AgentTarget{Handle: d.h, Step: "S01"}, "aviral")
+	r, e := d.holotable(true).Open(holotable.AgentTarget{Handle: d.h, Step: "S01", FromMessage: true}, "aviral")
 	must(t, e)
 	if r.Flash != openTrooper+": revived (from labels)" {
 		t.Fatalf("a post about S01 revives S01's trooper: %+v", r)
 	}
+	d.rex.log = nil
+	r, e = d.holotable(true).Open(holotable.AgentTarget{Handle: d.h, Step: "S02", FromMessage: true}, "aviral")
+	must(t, e)
+	if r.Flash != d.h+" S02 has no agent yet" || len(d.rex.log) != 0 {
+		t.Fatalf("a step with no run: %+v %v", r, d.rex.log)
+	}
+}
+
+func TestHolotableOOnAMissionStepDoesNotSayFromLabels(t *testing.T) {
+	d := newOpenDesk(t)
+	d.finish(t)
+	r, e := d.holotable(true).Open(holotable.AgentTarget{Handle: d.h, Step: "S01"}, "aviral")
+	must(t, e)
+	if r.Flash != openTrooper+": revived" || len(d.rex.args("session.new_layer")) == 0 {
+		t.Fatalf("a mission step revives its trooper without a labels note: %+v %v", r, d.rex.log)
+	}
+	d.rex.log = nil
 	r, e = d.holotable(true).Open(holotable.AgentTarget{Handle: d.h, Step: "S02"}, "aviral")
 	must(t, e)
-	if r.Flash != d.h+" S02 has no agent yet" {
-		t.Fatalf("a step with no run: %+v", r)
+	if r.Flash != d.h+" S02 has no agent yet" || len(d.rex.log) != 0 {
+		t.Fatalf("a step with no run opens nothing: %+v %v", r, d.rex.log)
 	}
 }
 
