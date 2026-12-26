@@ -135,6 +135,9 @@ func (m *Model) jumpTargets() []jumpTarget {
 	if m.msn.src != nil {
 		ts = append(ts, jumpTarget{kind: jumpView, label: "Missions", view: view{kind: entryMissions}})
 	}
+	if m.tickets.src != nil {
+		ts = append(ts, jumpTarget{kind: jumpView, label: "Tickets", view: view{kind: entryTickets}})
+	}
 	if m.projects != nil {
 		ts = append(ts, jumpTarget{kind: jumpView, label: "Projects", view: view{kind: entryProjects}})
 	}
@@ -529,6 +532,8 @@ func viewKey(v view) string {
 		return "tasks"
 	case entryMissions:
 		return "missions"
+	case entryTickets:
+		return "tickets"
 	case entryChannel:
 		return "channel"
 	}

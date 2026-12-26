@@ -722,6 +722,7 @@ phone, a long press opens the same menu.
 | Missions | `h` `l` lane, `s` run, `n` new, `d` show or hide finished |
 | Mission | `s` run, `a` answer, `m` model, `e` spec edits |
 | Spec edits | `a` accept or send back, `e` ask Cody |
+| Tickets | `d` open or finished |
 | Clones | `h` `l` day or turn, `w` range; inside a day also `+` `-` zoom and `o` open the agent |
 | Projects | `n` new, `x` mark |
 | Decisions | `1`–`9` pick, `i` your own words, `h` `l` next decision, `enter` send |
@@ -740,8 +741,8 @@ phone, a long press opens the same menu.
 
 Getting around (S05):
 
-- `g` goes to `i` Inbox, `c` Channels, `@` Tags, `t` Tasks, `m` Missions, `l` Clones, `p`
-  Projects, `s` Scheduled, `d` Decisions, `g` the top of the list and `o` back to where you
+- `g` goes to `i` Inbox, `c` Channels, `@` Tags, `t` Tasks, `m` Missions, `k` Tickets, `l`
+  Clones, `p` Projects, `s` Scheduled, `d` Decisions, `g` the top of the list and `o` back to where you
   were. `g c` focuses the sidebar's channels, with the cursor on the last one, so `j`/`k`
   and `enter` pick a channel.
 - `/` finds places by name, messages by their words, and actors; picking an actor filters
@@ -865,6 +866,11 @@ Missions, decisions and agents:
   live pane, or revives a finished session, an ended captain's included. `o` on a Clones lane
   does the same, or opens the thread of a dispatch turn.
   Outside Rex it copies the `mission open --actor` command.
+- **Tickets** (`g k`) lists every open ticket of the repos tracked in Linear, whether or not it is a
+  mission (◆ marks those). `enter` shows a ticket's text, `d` switches to finished ones and `/`
+  filters. It only reads: listing a ticket changes nothing in Linear and starts no agent. The bus
+  server reads Linear, so other machines need no key. `mission tickets [REPO] [--finished]`
+  prints the same list.
 - `space` `e` lists the shell commands in the selected message. Pick some and press `enter` to
   run them in Rex floats, or `y` to copy them, which also works outside Rex.
 

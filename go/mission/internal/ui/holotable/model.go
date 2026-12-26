@@ -71,6 +71,7 @@ const (
 	entryProjects
 	entryClones
 	entryMissions
+	entryTickets
 )
 
 // sideRow is one sidebar line. Inbox, Tasks, channels and section
@@ -118,6 +119,8 @@ func (v view) Location() string {
 		return "clones"
 	case entryMissions:
 		return "missions"
+	case entryTickets:
+		return "tickets"
 	case entryChannel:
 		return "#" + v.path
 	}
@@ -364,7 +367,8 @@ type Model struct {
 	// The tasks view. tasks are the chips' matches in every state; the tab is
 	// applied as rows are drawn, since a lapsing lease moves a task between
 	// tabs with no event. allTasks feed the sidebar count and the needs.
-	msn missionsState
+	msn     missionsState
+	tickets ticketsState
 
 	tasksSrc    TaskSource
 	tasksNone   string
@@ -475,6 +479,7 @@ const (
 	srcProjects
 	srcMissions
 	srcMissionEdit
+	srcTickets
 	numSources
 )
 
@@ -810,6 +815,11 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 		m.items, m.loading, m.posts = nil, false, nil
 		return m.loadClones()
 	}
+	if m.view.kind == entryTickets {
+		m.items, m.loading, m.posts = nil, false, nil
+		m.keepTicket()
+		return m.loadTickets()
+	}
 	if m.view.kind == entryMissions {
 		m.items, m.loading, m.posts = nil, false, nil
 		return m.loadMissions()
@@ -937,7 +947,7 @@ func (m *Model) loadThread() tea.Cmd {
 	if m.view.kind == entryTasks {
 		return m.loadDetail()
 	}
-	if !m.threadOpen || len(m.items) == 0 || m.view.kind == entryScheduled || m.view.kind == entryProjects || m.view.kind == entryMissions {
+	if !m.threadOpen || len(m.items) == 0 || m.view.kind == entryScheduled || m.view.kind == entryProjects || m.view.kind == entryMissions || m.view.kind == entryTickets {
 		return nil
 	}
 	m.threadID = m.items[m.mainCur].msg.ID
@@ -1027,6 +1037,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 	}
 	if cmd, ok := m.updateTasks(msg); ok {
+		return cmd
+	}
+	if cmd, ok := m.updateTickets(msg); ok {
 		return cmd
 	}
 	if cmd, ok := m.updateMissions(msg); ok {
@@ -1509,6 +1522,9 @@ func (m *Model) rebuildSide() tea.Cmd {
 		if m.msn.src != nil {
 			m.side = append(m.side, sideRow{kind: entryMissions, label: "Missions", count: m.callCount()})
 		}
+		if m.tickets.src != nil {
+			m.side = append(m.side, sideRow{kind: entryTickets, label: "Tickets"})
+		}
 	}
 	if len(m.schedules) > 0 || m.view.kind == entryScheduled {
 		m.side = append(m.side, sideRow{kind: entryScheduled, label: "Scheduled", count: len(m.schedules)})
@@ -1570,7 +1586,7 @@ func (m *Model) rebuildSide() tea.Cmd {
 			}
 		}
 		// A saved inbox, threads or tasks view opens over the channel.
-		for _, v := range []view{{kind: entryInbox}, {kind: entryThreads}, {kind: entryTasks}, {kind: entryMissions}} {
+		for _, v := range []view{{kind: entryInbox}, {kind: entryThreads}, {kind: entryTasks}, {kind: entryMissions}, {kind: entryTickets}} {
 			if m.lastView == viewKey(v) {
 				first = v
 			}
@@ -1771,6 +1787,10 @@ func (m *Model) do(act action) tea.Cmd {
 			m.toggleMark()
 			return nil
 		}
+	case screenTickets, screenTicket:
+		if act == actToggleDone {
+			return m.toggleFinishedTickets()
+		}
 	case screenTasks:
 		switch act {
 		case actLeft:
@@ -1842,6 +1862,15 @@ func (m *Model) back() tea.Cmd {
 	case screenMission:
 		m.closeCard()
 		return nil
+	case screenTicket:
+		m.closeTicket()
+		return nil
+	case screenTickets:
+		if m.tickets.filter != "" {
+			m.tickets.filter = ""
+			m.keepTicket()
+			return nil
+		}
 	case screenClonesDay:
 		if m.clones.window != 0 {
 			m.clones.dayOn, m.clones.zoomSet = false, false
@@ -1875,6 +1904,8 @@ func (m *Model) startFind() tea.Cmd {
 	switch m.screen() {
 	case screenBoard, screenMission, screenEdits:
 		return m.startMissionJump()
+	case screenTickets, screenTicket:
+		return m.filterTickets()
 	case screenTasks, screenTaskCard:
 		return m.startFilter()
 	}
@@ -1975,6 +2006,10 @@ func (m *Model) open() tea.Cmd {
 	case PaneMain:
 		if m.view.kind == entryProjects {
 			return m.openProjRow()
+		}
+		if m.view.kind == entryTickets {
+			m.showTicket()
+			return nil
 		}
 		if m.view.kind == entryTasks {
 			if len(m.taskRows) == 0 {
@@ -2078,6 +2113,10 @@ func (m *Model) moveBy(delta int) tea.Cmd {
 		}
 		if m.view.kind == entryProjects {
 			return m.moveProj(delta)
+		}
+		if m.view.kind == entryTickets {
+			m.moveTicket(delta)
+			return nil
 		}
 		m.arrivedMain = map[int64]bool{} // scrolling clears "↓ N new"
 		before := m.mainCur

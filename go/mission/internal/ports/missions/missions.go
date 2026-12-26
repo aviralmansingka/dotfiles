@@ -73,6 +73,15 @@ type Projects interface {
 	DeleteMissionProject(ctx context.Context, name string) error
 }
 
+type TrackerTickets interface {
+	TrackerTickets(ctx context.Context, finished bool) ([]mission.TrackerTicket, error)
+}
+
+type Trackers interface {
+	TrackerProjects
+	TrackerTickets
+}
+
 type TrackerProjects interface {
 	TrackerProjects(ctx context.Context) ([]mission.TrackerProject, error)
 }

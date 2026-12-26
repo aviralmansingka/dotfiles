@@ -271,6 +271,13 @@ func (s *Server) Open(title, body string) mission.Ticket {
 	return mission.Ticket{Tracker: "linear", ID: it.ID, URL: "https://linear.app/lab/issue/" + it.Identifier, Adopted: true}
 }
 
+func (s *Server) File(title, body, state string) mission.Ticket {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	it := s.create(newID(), title, body, "", state, nil, 0)
+	return mission.Ticket{Tracker: "linear", ID: it.ID, URL: "https://linear.app/lab/issue/" + it.Identifier}
+}
+
 func (s *Server) AddProject(name, status, kind string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -499,6 +506,33 @@ func (s *Server) serve(op string, req request) (object, error) {
 			nodes = append(nodes, s.issueJSON(it, false))
 		}
 		return object{"issues": object{"nodes": nodes, "pageInfo": object{"hasNextPage": false}}}, nil
+	case "MissionTickets":
+		var f struct {
+			Team  struct{ Key, ID struct{ Eq string } }
+			State struct{ Type struct{ In, Nin []string } }
+		}
+		if err := json.Unmarshal(v.Filter, &f); err != nil {
+			return nil, err
+		}
+		var hits []*Issue
+		for _, it := range s.issues {
+			kind := s.state(it.State).Type
+			if (f.Team.Key.Eq == TeamKey || f.Team.ID.Eq == TeamID) && !slices.Contains(f.State.Type.Nin, kind) && (f.State.Type.In == nil || slices.Contains(f.State.Type.In, kind)) {
+				hits = append(hits, it)
+			}
+		}
+		slices.SortFunc(hits, func(a, b *Issue) int { return a.UpdatedAt.Compare(b.UpdatedAt) })
+		at, _ := strconv.Atoi(v.After)
+		end := min(at+2, len(hits))
+		nodes := []object{}
+		for _, it := range hits[at:end] {
+			n := s.issueJSON(it, false)
+			if it.Parent != "" {
+				n["parent"] = object{"identifier": s.issues[it.Parent].Identifier}
+			}
+			nodes = append(nodes, n)
+		}
+		return object{"issues": object{"nodes": nodes, "pageInfo": object{"hasNextPage": end < len(hits), "endCursor": strconv.Itoa(end)}}}, nil
 	case "MissionIssueCreate":
 		id := str("id")
 		if !uuidRE.MatchString(id) || str("teamId") != TeamID || str("title") == "" {

@@ -314,6 +314,9 @@ func (m *Model) click(h hit) tea.Cmd {
 		m.toggleDrawer()
 	case zoneSearch:
 		m.focus = PaneMain
+		if m.view.kind == entryTickets {
+			return m.filterTickets()
+		}
 		return m.startSearch("")
 	case zoneScrim:
 		m.focus = PaneMain
