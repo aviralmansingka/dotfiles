@@ -571,6 +571,16 @@ func (m *Model) missionAct(act action) tea.Cmd {
 		if opened && !m.msn.edits {
 			return m.startOpenStepAgent()
 		}
+	case actOpenChat:
+		return m.openChat(c)
 	}
 	return nil
+}
+
+func (m *Model) openChat(c MissionCard) tea.Cmd {
+	if c.Handle == "" {
+		m.flash = "no mission selected"
+		return nil
+	}
+	return m.goView(view{kind: entryChannel, path: "m/" + c.Handle})
 }

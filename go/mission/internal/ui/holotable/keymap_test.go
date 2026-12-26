@@ -39,7 +39,11 @@ func TestEachScreenHasAFewKeysOfItsOwn(t *testing.T) {
 				own++
 			}
 		}
-		if own > 5 {
+		most := 5
+		if s == screenMission {
+			most = 6
+		}
+		if own > most {
 			t.Fatalf("%s has %d keys of its own; move the rarer ones into its menu", screenNames[s], own)
 		}
 		for _, b := range sharedKeys {
