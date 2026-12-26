@@ -111,11 +111,8 @@ func (m *Model) currentStep(c MissionCard) (MissionStep, bool) {
 }
 
 func (m *Model) runsOn(s MissionStep) string {
-	if s.Live && s.Running == "" {
-		return m.pal.fg(m.pal.stateClaimed).Render("model not recorded")
-	}
-	if s.Running != "" {
-		run := m.pal.fg(m.pal.stateClaimed).Render(s.Running)
+	if s.Live || s.Running != "" {
+		run := m.pal.fg(m.pal.stateClaimed).Render(cmp.Or(s.Running, "default"))
 		if s.Model != "" && s.Model != s.Running {
 			run += m.pal.fg(m.pal.stateBlocked).Render(" ↻")
 		}
@@ -610,12 +607,10 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 	}
 	tr := bright.Render("trooper  ") + muted.Render(s.Harness+" · ")
 	switch {
-	case s.Live && s.Running == "":
-		tr += muted.Render("the running attempt recorded no model")
 	case s.Live && s.Model != "" && s.Model != s.Running:
-		tr += m.pal.fg(m.pal.stateClaimed).Render(s.Running) + muted.Render(" now ") + m.pal.fg(m.pal.stateBlocked).Render("↻ ") + bright.Render(s.Model) + muted.Render(" next")
+		tr += m.pal.fg(m.pal.stateClaimed).Render(cmp.Or(s.Running, "default")) + muted.Render(" now ") + m.pal.fg(m.pal.stateBlocked).Render("↻ ") + bright.Render(s.Model) + muted.Render(" next")
 	case s.Live:
-		tr += m.pal.fg(m.pal.stateClaimed).Render(s.Running) + muted.Render(" now")
+		tr += m.pal.fg(m.pal.stateClaimed).Render(cmp.Or(s.Running, "default")) + muted.Render(" now")
 	default:
 		tr += text.Render(cmp.Or(s.Model, "default"))
 	}
@@ -652,7 +647,7 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 			case a.Status == "failed":
 				mark = m.pal.fg(m.pal.alert).Render("✗ failed")
 			}
-			row := muted.Render(fmt.Sprintf("#%d  ", n+1)) + text.Render(cmp.Or(a.Model, "model not recorded")) + "  " + mark
+			row := muted.Render(fmt.Sprintf("#%d  ", n+1)) + text.Render(cmp.Or(a.Model, "default")) + "  " + mark
 			if a.Agent != "" {
 				row += muted.Render("  " + a.Agent)
 			}
