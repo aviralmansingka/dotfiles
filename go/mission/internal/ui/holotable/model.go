@@ -430,19 +430,21 @@ type Model struct {
 	dragBase             *int
 	keepBottom           bool
 
-	editing    *editing
-	confirmDel int64
-	runPick    *runPick
-	decisions  *decisionFloat
-	commands   CommandRunner
-	typers     []bus.Typer
-	typedAt    time.Time
-	typedWhere string
-	schedules  []bus.Schedule
-	schedEdit  *schedEdit
-	snoozing   int64
-	snoozed    int
-	wakeAt     time.Time
+	editing     *editing
+	confirmDel  int64
+	runPick     *runPick
+	decisions   *decisionFloat
+	commands    CommandRunner
+	typers      []bus.Typer
+	spin        int
+	spinTicking bool
+	typedAt     time.Time
+	typedWhere  string
+	schedules   []bus.Schedule
+	schedEdit   *schedEdit
+	snoozing    int64
+	snoozed     int
+	wakeAt      time.Time
 
 	checkpoints Checkpoints
 	agents      Agents
@@ -999,6 +1001,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if tick := m.startTick(); tick != nil {
 		cmd = tea.Batch(cmd, tick)
 	}
+	if tick := m.typingTick(); tick != nil {
+		cmd = tea.Batch(cmd, tick)
+	}
 	m.dropDrawnArrivals()
 	if m.observe() {
 		m.sync() // an "N new" count changed with what was just seen
@@ -1226,6 +1231,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.applyEditSaved(v)
 	case typersMsg:
 		return m.applyTypers(v)
+	case typingSpinMsg:
+		m.spinTicking = false
+		if !m.motion.off {
+			m.spin++
+		}
 	case typingSentMsg:
 		m.errs[srcLive] = v.err
 	case tea.KeyPressMsg:
