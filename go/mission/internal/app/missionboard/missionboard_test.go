@@ -2,8 +2,10 @@ package missionboard
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,9 +18,47 @@ import (
 	"mission.local/prototype/internal/ports/missions/missionstest"
 )
 
+type fakeBeats struct {
+	mu    sync.Mutex
+	at    map[string]time.Time
+	err   error
+	calls []string
+}
+
+func (b *fakeBeats) Beat(run string, at time.Time) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.at[run] = at
+	return nil
+}
+
+func (b *fakeBeats) LastBeat(run string) (time.Time, bool, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.calls = append(b.calls, run)
+	if b.err != nil {
+		return time.Time{}, false, b.err
+	}
+	t, ok := b.at[run]
+	return t, ok, nil
+}
+
+func (b *fakeBeats) set(run string, at time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.at[run] = at
+}
+
+func (b *fakeBeats) fail(err error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.err = err
+}
+
 type lab struct {
 	store *missionstore.Store
 	src   *Source
+	beats *fakeBeats
 	t0    time.Time
 }
 
@@ -32,7 +72,8 @@ func newLab(t *testing.T) *lab {
 	must(t, err)
 	l := &ledger.Ledger{Records: store, Repos: store, Files: store, Outbox: store, Writer: "test"}
 	d := &define.Definer{Ledger: l, Records: store, Definitions: store, Files: store, Format: store}
-	return &lab{store: store, src: &Source{Views: &views.Views{Ledger: l}, Definer: d, Every: 10 * time.Millisecond}, t0: time.Now().Add(-time.Hour).UTC()}
+	b := &fakeBeats{at: map[string]time.Time{}}
+	return &lab{store: store, beats: b, src: &Source{Views: &views.Views{Ledger: l}, Definer: d, Beats: b, Every: 10 * time.Millisecond}, t0: time.Now().Add(-time.Hour).UTC()}
 }
 
 func (l *lab) at(d time.Duration) string { return l.t0.Add(d).Format(time.RFC3339Nano) }
@@ -323,5 +364,224 @@ func TestABriefDefinesAMissionUnlessItChanged(t *testing.T) {
 	}
 	if err := l.src.Define("sandbox/new", now, []byte(filled)); err == nil || !strings.Contains(err.Error(), "changed while you edited it") {
 		t.Fatalf("a brief written over an older spec: %v", err)
+	}
+}
+
+func (l *lab) runningStep(t *testing.T, slug string, fn func(*mission.Record, *mission.Attempt)) string {
+	t.Helper()
+	return l.mission(t, slug, nil, func(r *mission.Record) {
+		r.State.Status = mission.StatusRunning
+		a := l.attempt(r, "run-1", "S01", "claude-sonnet-5-5", mission.AttemptRunning)
+		r.State.Steps["S01"] = mission.StepState{Status: mission.StepRunning, Attempt: "run-1", Attempts: 1}
+		r.State.Active, r.State.Current = "run-1", "S01"
+		if fn != nil {
+			fn(r, a)
+		}
+	})
+}
+
+func workingOf(t *testing.T, l *lab, handle string) bool {
+	t.Helper()
+	for _, s := range cards(t, l)[handle].Steps {
+		if s.ID == "S01" {
+			return s.Working
+		}
+	}
+	t.Fatalf("%s has no S01", handle)
+	return false
+}
+
+func TestAStepIsWorkingWithAFreshHeartbeat(t *testing.T) {
+	for name, events := range map[string][]mission.Event{
+		"no events":       nil,
+		"tool-start":      {{Type: "tool-start"}},
+		"tool-end":        {{Type: "tool-end"}},
+		"then tool-end":   {{Type: "tool-start"}, {Type: "tool-end"}},
+		"after tool-end":  {{Type: "tool-end"}, {Type: "tool-start"}},
+		"session-start":   {{Type: "session-start"}},
+		"note before run": {{Type: "note"}, {Type: "tool-start"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newLab(t)
+			l.beats.set("run-1", time.Now())
+			h := l.runningStep(t, "working", func(r *mission.Record, a *mission.Attempt) {
+				a.Events = events
+			})
+			if !workingOf(t, l, h) {
+				t.Fatalf("events %+v are working", events)
+			}
+		})
+	}
+}
+
+func TestASettledStepIsNotWorkingUntilAToolStarts(t *testing.T) {
+	for name, events := range map[string][]mission.Event{
+		"agent-settled":              {{Type: "agent-settled"}},
+		"session-end":                {{Type: "session-end"}},
+		"settled then evidence":      {{Type: "agent-settled"}, {Type: "evidence"}},
+		"settled then note":          {{Type: "agent-settled"}, {Type: "note"}},
+		"settled then session-start": {{Type: "agent-settled"}, {Type: "session-start"}},
+		"session-end then note":      {{Type: "session-end"}, {Type: "note"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newLab(t)
+			l.beats.set("run-1", time.Now())
+			h := l.runningStep(t, "settled", func(r *mission.Record, a *mission.Attempt) {
+				a.Events = events
+			})
+			if workingOf(t, l, h) {
+				t.Fatalf("events %+v are not working", events)
+			}
+		})
+	}
+	for name, events := range map[string][]mission.Event{
+		"after agent-settled": {{Type: "agent-settled"}, {Type: "tool-start"}},
+		"after session-end":   {{Type: "session-end"}, {Type: "tool-start"}},
+		"after note":          {{Type: "agent-settled"}, {Type: "note"}, {Type: "tool-end"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newLab(t)
+			l.beats.set("run-1", time.Now())
+			h := l.runningStep(t, "started-again", func(r *mission.Record, a *mission.Attempt) {
+				a.Events = events
+			})
+			if !workingOf(t, l, h) {
+				t.Fatalf("events %+v are working", events)
+			}
+		})
+	}
+}
+
+func TestASettledAttemptWhoseChecksAreRunningIsWorking(t *testing.T) {
+	l := newLab(t)
+	l.beats.set("run-1", time.Now())
+	h := l.runningStep(t, "verifying", func(r *mission.Record, a *mission.Attempt) {
+		a.Events = []mission.Event{{Type: "agent-settled"}}
+		a.Verifying = "check-1"
+	})
+	if !workingOf(t, l, h) {
+		t.Fatal("a settled attempt with running checks is not working")
+	}
+}
+
+func TestAStepIsNotWorkingWithoutAFreshLiveProcess(t *testing.T) {
+	cases := map[string]func(*lab, *mission.Record, *mission.Attempt){
+		"heartbeat older than two minutes": func(l *lab, r *mission.Record, a *mission.Attempt) {
+			l.beats.set("run-1", time.Now().Add(-2*time.Minute-time.Second))
+		},
+		"no heartbeat": func(l *lab, r *mission.Record, a *mission.Attempt) {},
+		"failed heartbeat read": func(l *lab, r *mission.Record, a *mission.Attempt) {
+			l.beats.set("run-1", time.Now())
+			l.beats.fail(errors.New("bus down"))
+		},
+		"process exited": func(l *lab, r *mission.Record, a *mission.Attempt) {
+			l.beats.set("run-1", time.Now())
+			a.ProcessExited = true
+		},
+		"mission stopped": func(l *lab, r *mission.Record, a *mission.Attempt) {
+			l.beats.set("run-1", time.Now())
+			r.State.Status, r.State.Stopped = mission.StatusStopped, mission.StatusRunning
+		},
+		"no heartbeat source": func(l *lab, r *mission.Record, a *mission.Attempt) {
+			l.src.Beats = nil
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			l := newLab(t)
+			h := l.runningStep(t, "quiet", func(r *mission.Record, a *mission.Attempt) {
+				a.Events = []mission.Event{{Type: "tool-start"}}
+				setup(l, r, a)
+			})
+			if workingOf(t, l, h) {
+				t.Fatalf("%s is working", name)
+			}
+		})
+	}
+}
+
+func TestARemoteAttemptGetsTheSameWorkingAnswers(t *testing.T) {
+	cases := []struct {
+		name  string
+		beat  bool
+		event string
+		stale bool
+		want  bool
+	}{
+		{name: "fresh tool-start", beat: true, event: "tool-start", want: true},
+		{name: "no events", beat: true, want: true},
+		{name: "settled", beat: true, event: "agent-settled", want: false},
+		{name: "stale", beat: true, event: "tool-start", stale: true, want: false},
+		{name: "no beat", event: "tool-start", want: false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			l := newLab(t)
+			if c.beat {
+				at := time.Now()
+				if c.stale {
+					at = at.Add(-2*time.Minute - time.Second)
+				}
+				l.beats.set("run-1", at)
+			}
+			h := l.runningStep(t, "remote", func(r *mission.Record, a *mission.Attempt) {
+				a.Machine = "other-machine"
+				if c.event != "" {
+					a.Events = []mission.Event{{Type: c.event}}
+				}
+			})
+			if got := workingOf(t, l, h); got != c.want {
+				t.Fatalf("%s on another machine: working %t, want %t", c.name, got, c.want)
+			}
+		})
+	}
+}
+
+func TestHeartbeatIsReadOnlyForActiveAttempts(t *testing.T) {
+	l := newLab(t)
+	l.seed(t)
+	l.beats.set("run-2", time.Now())
+	_ = cards(t, l)
+	if !slices.Equal(l.beats.calls, []string{"run-2"}) {
+		t.Fatalf("heartbeat reads %q, want only run-2", l.beats.calls)
+	}
+}
+
+func TestWaitReturnsANewVersionWhenOnlyTheHeartbeatAges(t *testing.T) {
+	l := newLab(t)
+	l.beats.set("run-1", time.Now())
+	h := l.runningStep(t, "age", func(r *mission.Record, a *mission.Attempt) {
+		a.Events = []mission.Event{{Type: "tool-start"}}
+	})
+	if !workingOf(t, l, h) {
+		t.Fatal("the fresh attempt is not working")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	v, err := l.src.Wait(ctx, 0)
+	must(t, err)
+	done := make(chan int64, 1)
+	errc := make(chan error, 1)
+	go func() {
+		next, err := l.src.Wait(ctx, v)
+		if err != nil {
+			errc <- err
+			return
+		}
+		done <- next
+	}()
+	l.beats.set("run-1", time.Now().Add(-2*time.Minute-time.Second))
+	select {
+	case next := <-done:
+		if next <= v {
+			t.Fatalf("version %d after %d", next, v)
+		}
+	case err := <-errc:
+		t.Fatal(err)
+	case <-ctx.Done():
+		t.Fatal("Wait did not return after the heartbeat aged")
+	}
+	if workingOf(t, l, h) {
+		t.Fatal("the stale attempt is still working")
 	}
 }
