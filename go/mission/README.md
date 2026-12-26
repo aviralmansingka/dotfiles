@@ -713,8 +713,8 @@ phone, a long press opens the same menu.
 | Screen | Its own keys |
 |---|---|
 | Channel list | `]` next channel with unread |
-| Channel | `i` write, `r` reply, `e` run its commands, `]` next channel with unread |
-| Thread | `i` write, `a` answer, `e` run its commands, `m` maximize |
+| Channel | `i` write, `r` reply, `e` run its commands, `o` open the agent, `]` next channel with unread |
+| Thread | `i` write, `a` answer, `e` run its commands, `o` open the agent, `m` maximize |
 | Inbox | `d` done, `s` snooze, `r` reply, `a` answer |
 | Tags | `r` reply |
 | Tasks | `h` `l` state |
@@ -786,7 +786,7 @@ Getting around (S05):
 - `space` `v` views the selected message's attachment (`1`–`9` picks), and a click or tap on a
   `📎` chip or an image preview does the same: a full-screen box, or a `‹` sheet on a phone. `j`/`k`, `ctrl+d`/`ctrl+u`,
   `gg`/`G` and the wheel scroll it, `o` opens the file in the default app
-  (as `space` `o` does), and `esc` closes it. Images (PNG, JPEG, GIF, WebP) use kitty graphics
+  (as `space` `O` does), and `esc` closes it. Images (PNG, JPEG, GIF, WebP) use kitty graphics
   with Unicode placeholders in kitty and ghostty (`KITTY_WINDOW_ID`, a `TERM` naming
   either, or `TERM_PROGRAM=ghostty`), also inside tmux, where Holotable asks tmux for
   the client's terminal and wraps the graphics in DCS passthrough (`set -g
@@ -862,11 +862,11 @@ Missions, decisions and agents:
   archives or restores the marks together.
   The channels of missions that succeeded or were canceled sit under a `▸ N finished` row at the
   end of their section, with their unread count; `enter` or a tap on it shows or hides them.
-- `space` `O` opens the agent behind the selected message in Rex: it focuses or maximizes a
-  live pane, or revives a finished session, an ended captain's included. `o` on a mission step
-  opens that step's agent. `o` on a Clones lane
-  does the same, or opens the thread of a dispatch turn.
-  Outside Rex it copies the `mission open --actor` command.
+- `o` opens the agent behind the selected message in Rex, and `space` `o` does the same: it
+  focuses or maximizes a live pane, or revives a finished session, an ended captain's
+  included. `o` on a mission step opens that step's agent. `o` on a Clones lane does the
+  same, or opens the thread of a dispatch turn. Outside Rex it copies the
+  `mission open --actor` command.
 - **Tickets** (`g k`) lists every open ticket of the repos tracked in Linear, whether or not it is a
   mission (◆ marks those). `enter` shows a ticket's text, `d` switches to finished ones and `/`
   filters. It only reads: listing a ticket changes nothing in Linear and starts no agent. The bus

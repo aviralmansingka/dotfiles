@@ -1822,6 +1822,8 @@ func (m *Model) do(act action) tea.Cmd {
 		return m.startReply(false)
 	case actRun:
 		return m.startRun()
+	case actOpenAgent:
+		return m.startOpenAgent()
 	case actOpen:
 		if cmd, ok := m.enterPreview(); ok {
 			return cmd

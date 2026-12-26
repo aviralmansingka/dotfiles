@@ -95,9 +95,9 @@ func TestGfOpensTheStoredBytes(t *testing.T) {
 	if len(msg.Attachments) != 2 {
 		t.Fatalf("the demo tape post has %d attachments", len(msg.Attachments))
 	}
-	press(m, " o")
+	press(m, " O")
 	if m.picking == nil || !strings.Contains(statusRow(m), "1 s01-80x24.png  2 s01.tape") {
-		t.Fatalf("gf on two files shows no picker: %q", statusRow(m))
+		t.Fatalf("space O on two files shows no picker: %q", statusRow(m))
 	}
 	press(m, "2")
 	if want := demoFiles()[1].Data; !bytes.Equal(readFile(t, got), want) {
@@ -107,7 +107,7 @@ func TestGfOpensTheStoredBytes(t *testing.T) {
 		t.Fatalf("no notice: %q", statusRow(m))
 	}
 
-	press(m, " o", "esc")
+	press(m, " O", "esc")
 	if m.picking != nil {
 		t.Fatal("esc left the picker open")
 	}
@@ -129,6 +129,20 @@ func TestClickOnAChipViewsIt(t *testing.T) {
 	press(m, "esc")
 	if !strings.Contains(m.items[m.mainCur].msg.Text, "Tape is up") {
 		t.Fatalf("the click selected %q", m.items[m.mainCur].msg.Text)
+	}
+}
+
+func TestViewerOOpensTheFile(t *testing.T) {
+	got := fakeOpener(t)
+	m := seeded(t, 120, 40)
+	selectText(t, m, "Tape is up")
+	press(m, " v", "2")
+	if m.viewer == nil || m.viewer.file.Name != "s01.tape" {
+		t.Fatalf("space v did not view s01.tape: %v", m.viewer)
+	}
+	press(m, "o")
+	if want := demoFiles()[1].Data; !bytes.Equal(readFile(t, got), want) {
+		t.Fatalf("o in the viewer opened %q, want %q", readFile(t, got), want)
 	}
 }
 

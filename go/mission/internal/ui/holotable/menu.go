@@ -320,11 +320,11 @@ func (m *Model) messageMenu() (string, []sheetItem) {
 		add(true, "V", "Ask for changes…", func() tea.Cmd { return m.startDecide(handle, id, false) })
 	}
 	if t, isAgent := agentTarget(msg); isAgent && m.agents != nil {
-		add(true, "O", "Open "+t.who(), m.startOpenAgent)
+		add(true, "o", "Open "+t.who(), m.startOpenAgent)
 	}
 	add(len(shellCommands(msg.Text)) > 0, "e", "Run commands…", m.startRun)
 	add(len(msg.Attachments) > 0, "v", "View attachment", func() tea.Cmd { return m.fileKey(actViewFile) })
-	add(len(msg.Attachments) > 0, "o", "Open attachment", func() tea.Cmd { return m.fileKey(actOpenFile) })
+	add(len(msg.Attachments) > 0, "O", "Open attachment", func() tea.Cmd { return m.fileKey(actOpenFile) })
 	add(msg.Author == m.actor && live, "E", "Edit", m.startEdit)
 	add(msg.Author == m.actor && live, "D", "Delete", run(m.startDelete))
 	add(live, "L", "Label…", m.startLabel)
