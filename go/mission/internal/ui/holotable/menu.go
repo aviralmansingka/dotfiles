@@ -161,7 +161,7 @@ func (m *Model) missionMenu(s screenID) (string, []sheetItem) {
 		return c.Handle, append(items, sheetItem{"e", "Ask Cody for a change…", func() tea.Cmd { return m.askCody(c) }})
 	}
 	if s == screenMission {
-		items = append(items, sheetItem{"m", "Change the model…", run(m.startPick)}, sheetItem{"e", "Spec edits", run(m.openEdits)})
+		items = append(items, sheetItem{"m", "Change the model…", run(m.startPick)}, sheetItem{"e", "Spec edits", run(m.openEdits)}, sheetItem{"o", "Open the step's agent", m.startOpenStepAgent})
 	}
 	if c.Handle != "" {
 		for _, mv := range m.missionMoves(c) {

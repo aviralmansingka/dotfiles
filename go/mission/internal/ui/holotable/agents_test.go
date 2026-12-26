@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -66,7 +67,7 @@ func TestOOnAPostAboutAStepOpensThatStepsAgent(t *testing.T) {
 	m := open(t, s, "aviral", 140, 40, WithAgents(fake))
 	openChannel(m, "m/sandbox/smoke")
 	press(m, " O")
-	if len(fake.calls) != 1 || fake.calls[0].target != (AgentTarget{Handle: "sandbox/smoke", Step: "S02"}) {
+	if len(fake.calls) != 1 || fake.calls[0].target != (AgentTarget{Handle: "sandbox/smoke", Step: "S02", FromMessage: true}) {
 		t.Fatalf("a post about a step points at that step: %+v", fake.calls)
 	}
 }
@@ -100,6 +101,38 @@ func TestOCopiesTheCommandItCannotRunHere(t *testing.T) {
 	_, clip := m.Update(msg)
 	if clip == nil || m.flash != "not in Rex · copied: mission open --actor commander" {
 		t.Fatalf("the command is copied and the flash keeps saying so: %q", m.flash)
+	}
+}
+
+func TestMissionStepOpensItsAgentWithOAndSpaceO(t *testing.T) {
+	t.Parallel()
+	fake := &fakeAgents{result: AgentResult{Flash: "trooper-tracker-sync-4: maximized"}}
+	m := seeded(t, 140, 40, WithMissions(NewDemoMissions(time.Now())), WithMissionRepo("dotfiles"), WithAgents(fake))
+	press(m, "gm", "l", "enter")
+	want := opened{AgentTarget{Handle: "dotfiles/tracker-sync", Step: "S03"}, m.actor}
+	press(m, "o")
+	if len(fake.calls) != 1 || fake.calls[0] != want {
+		t.Fatalf("o asks for the selected step's agent: %+v", fake.calls)
+	}
+	if m.flash != "trooper-tracker-sync-4: maximized" {
+		t.Fatalf("the result shows inline: %q", m.flash)
+	}
+	press(m, " ", "o")
+	if len(fake.calls) != 2 || fake.calls[1] != want {
+		t.Fatalf("space o asks for the selected step's agent: %+v", fake.calls)
+	}
+}
+
+func TestMissionStepWithoutAttemptsHasNoAgent(t *testing.T) {
+	t.Parallel()
+	fake := &fakeAgents{}
+	m := seeded(t, 140, 40, WithMissions(NewDemoMissions(time.Now())), WithMissionRepo("dotfiles"), WithAgents(fake))
+	press(m, "gm", "l", "enter", "j", "o")
+	if len(fake.calls) != 0 {
+		t.Fatalf("a step nobody has run opens an agent: %+v", fake.calls)
+	}
+	if !strings.Contains(m.flash, "has no agent yet") {
+		t.Fatalf("the flash says the step has no agent: %q", m.flash)
 	}
 }
 

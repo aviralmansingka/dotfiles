@@ -720,7 +720,7 @@ phone, a long press opens the same menu.
 | Tasks | `h` `l` state |
 | Task | `a` accept, resume or unblock |
 | Missions | `h` `l` lane, `s` run, `n` new, `d` show or hide finished |
-| Mission | `s` run, `a` answer, `m` model, `e` spec edits |
+| Mission | `s` run, `a` answer, `m` model, `e` spec edits, `o` open the agent |
 | Spec edits | `a` accept or send back, `e` ask Cody |
 | Tickets | `d` open or finished |
 | Clones | `h` `l` day or turn, `w` range; inside a day also `+` `-` zoom and `o` open the agent |
@@ -863,7 +863,8 @@ Missions, decisions and agents:
   The channels of missions that succeeded or were canceled sit under a `▸ N finished` row at the
   end of their section, with their unread count; `enter` or a tap on it shows or hides them.
 - `space` `O` opens the agent behind the selected message in Rex: it focuses or maximizes a
-  live pane, or revives a finished session, an ended captain's included. `o` on a Clones lane
+  live pane, or revives a finished session, an ended captain's included. `o` on a mission step
+  opens that step's agent. `o` on a Clones lane
   does the same, or opens the thread of a dispatch turn.
   Outside Rex it copies the `mission open --actor` command.
 - **Tickets** (`g k`) lists every open ticket of the repos tracked in Linear, whether or not it is a

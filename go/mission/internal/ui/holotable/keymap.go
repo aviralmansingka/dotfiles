@@ -203,6 +203,7 @@ var screenKeys = map[screenID][]Binding{
 		bind(actAnswer, "a", "answer what waits on you", "a"),
 		bind(actModel, "m", "change the step's model", "m"),
 		bind(actSpecEdits, "e", "spec edits with Cody", "e"),
+		bind(actOpenAgent, "o", "open the agent", "o"),
 		bind(actDown, "j k", "step", "j", "down"),
 		bind(actEscape, "esc", "back to the board", "esc"),
 		bind(actFind, "/", "find a mission by ticket or title", "/"),
