@@ -285,7 +285,7 @@ func (m *Model) setView(v view) {
 		m.threadOpen = false
 		m.thread, m.threadID, m.detail = nil, 0, taskDetail{}
 	}
-	if (v.kind == entryScheduled || v.kind == entryClones || v.kind == entryMissions) && m.threadOpen {
+	if (v.kind == entryScheduled || v.kind == entryClones || v.kind == entryMissions || v.kind == entryTickets) && m.threadOpen {
 		m.threadOpen, m.thread, m.threadID = false, nil, 0
 	}
 	if !m.threadOpen && m.focus == PaneThread {

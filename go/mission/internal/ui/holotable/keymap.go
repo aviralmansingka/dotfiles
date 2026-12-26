@@ -70,6 +70,8 @@ const (
 	screenEdits
 	screenClones
 	screenClonesDay
+	screenTickets
+	screenTicket
 	screenProjects
 )
 
@@ -88,6 +90,8 @@ var screenNames = map[screenID]string{
 	screenEdits:     "Spec edits",
 	screenClones:    "Clones",
 	screenClonesDay: "Clones, one day",
+	screenTickets:   "Tickets",
+	screenTicket:    "Ticket",
 	screenProjects:  "Projects",
 }
 
@@ -225,6 +229,17 @@ var screenKeys = map[screenID][]Binding{
 		bind(actDown, "j k", "agent", "j", "down"),
 		bind(actOpen, "enter", "unfold or fold finished agents", "enter"),
 	},
+	screenTickets: {
+		bind(actToggleDone, "d", "finished or open tickets", "d"),
+		bind(actFind, "/", "filter these tickets", "/"),
+		bind(actMenu, "space", "copy its link", "space"),
+	},
+	screenTicket: {
+		bind(actDown, "j k", "scroll", "j", "down"),
+		bind(actEscape, "esc", "back to the tickets", "esc"),
+		bind(actFind, "/", "filter the tickets", "/"),
+		bind(actMenu, "space", "copy its link", "space"),
+	},
 	screenProjects: {
 		bind(actNew, "n", "new project", "n"),
 		bind(actMark, "x", "mark or unmark", "x"),
@@ -298,6 +313,11 @@ func (m *Model) screen() screenID {
 		return screenTasks
 	case entryProjects:
 		return screenProjects
+	case entryTickets:
+		if _, ok := m.openTicket(); ok {
+			return screenTicket
+		}
+		return screenTickets
 	case entryMissions:
 		if _, ok := m.openMission(); !ok {
 			return screenBoard

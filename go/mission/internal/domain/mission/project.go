@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Project struct {
@@ -51,6 +52,23 @@ func (r Record) Facets() Labels {
 	maps.Copy(out, r.Mission.Labels)
 	out[LinearFacet] = r.State.Ticket.Project
 	return out
+}
+
+type TrackerTicket struct {
+	Repo     string    `json:"repo"`
+	ID       string    `json:"id"`
+	Title    string    `json:"title"`
+	Text     string    `json:"text,omitempty"`
+	URL      string    `json:"url"`
+	State    string    `json:"state"`
+	Kind     string    `json:"kind"`
+	Priority string    `json:"priority,omitempty"`
+	Assignee string    `json:"assignee,omitempty"`
+	Parent   string    `json:"parent,omitempty"`
+	Labels   []string  `json:"labels,omitempty"`
+	Project  string    `json:"project,omitempty"`
+	Mission  bool      `json:"mission,omitempty"`
+	Updated  time.Time `json:"updated"`
 }
 
 type TrackerProject struct {

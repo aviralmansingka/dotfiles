@@ -69,6 +69,7 @@ func screensToVisit(t *testing.T, w, h int) map[screenID]*Model {
 		screenTaskCard: chat("gt", "enter"),
 		screenProjects: chat("gp"),
 		screenBoard:    missions(),
+		screenTickets:  ticketsModel(t, w, h),
 		screenMission:  missions("enter"),
 		screenEdits:    missions("enter", "e"),
 	}

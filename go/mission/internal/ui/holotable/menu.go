@@ -43,6 +43,8 @@ func (m *Model) menu() (string, []sheetItem) {
 			}
 		}
 		return screenNames[s], items
+	case screenTickets, screenTicket:
+		return m.ticketMenu()
 	case screenProjects:
 		return m.projectMenu()
 	}
@@ -194,6 +196,9 @@ func (m *Model) openGo() {
 	items := []sheetItem{place("i", "Inbox", entryInbox), {"c", "Channels", m.focusChannels}, place("@", "Tags", entryThreads), place("t", "Tasks", entryTasks)}
 	if m.msn.src != nil {
 		items = append(items, place("m", "Missions", entryMissions))
+	}
+	if m.tickets.src != nil {
+		items = append(items, place("k", "Tickets", entryTickets))
 	}
 	items = append(items, place("l", "Clones", entryClones))
 	if m.projects != nil {

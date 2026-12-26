@@ -70,6 +70,7 @@ Setup and demo:
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE --workspace ID --pane ID
   mission demo --state-dir ./demo         Seed isolated, simulated records
   mission evidence sha256:HEX            Fetch evidence recorded on any host to a local file
+  mission tickets [REPO] [--finished]    List every Linear ticket, open ones by default; view only
   mission tracker sync                   Read GitHub and Linear now; mission serve does it every minute
   mission tracker keep REPO/SLUG mission|tracker  Settle a spec conflict with one side's version
   mission migrate [--vault PATH] [--dry-run] [--only REPO/SLUG] [--include-active]
@@ -258,6 +259,8 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdProject(a, s)
 	case "migrate":
 		return cmdMigrate(a, s)
+	case "tickets":
+		return cmdTickets(a, s)
 	case "tracker":
 		return cmdTracker(a, s)
 	case "evidence":
