@@ -163,6 +163,9 @@ func (m *Model) missionMenu(s screenID) (string, []sheetItem) {
 	if s == screenMission {
 		items = append(items, sheetItem{"m", "Change the model…", run(m.startPick)}, sheetItem{"e", "Spec edits", run(m.openEdits)}, sheetItem{"o", "Open the step's agent", m.startOpenStepAgent})
 	}
+	if s == screenBoard || s == screenMission {
+		items = append(items, sheetItem{"c", "Open the chat", func() tea.Cmd { return m.openChat(c) }})
+	}
 	if c.Handle != "" {
 		for _, mv := range m.missionMoves(c) {
 			if mission.Allow(actingProfile(m.actor), mv.needs) == nil {

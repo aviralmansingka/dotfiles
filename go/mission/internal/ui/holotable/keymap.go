@@ -44,6 +44,7 @@ const (
 	actZoomIn
 	actZoomOut
 	actOpenAgent
+	actOpenChat
 	actMark
 	actOpenFile
 	actYankFile
@@ -197,6 +198,7 @@ var screenKeys = map[screenID][]Binding{
 		bind(actAdvance, "s", "run: start, resume or reopen", "s"),
 		bind(actNew, "n", "new mission, written in $EDITOR", "n"),
 		bind(actToggleDone, "d", "show or hide finished missions", "d"),
+		bind(actOpenChat, "c", "open the chat", "c"),
 		bind(actFind, "/", "find a mission by ticket or title", "/"),
 		bind(actMenu, "space", "stop, cancel, brief, all repos", "space"),
 	},
@@ -206,6 +208,7 @@ var screenKeys = map[screenID][]Binding{
 		bind(actModel, "m", "change the step's model", "m"),
 		bind(actSpecEdits, "e", "spec edits with Cody", "e"),
 		bind(actOpenAgent, "o", "open the agent", "o"),
+		bind(actOpenChat, "c", "open the chat", "c"),
 		bind(actDown, "j k", "step", "j", "down"),
 		bind(actEscape, "esc", "back to the board", "esc"),
 		bind(actFind, "/", "find a mission by ticket or title", "/"),
