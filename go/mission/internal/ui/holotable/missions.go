@@ -63,6 +63,7 @@ type MissionStep struct {
 	Model      string
 	Running    string
 	Live       bool
+	Working    bool
 	Frozen     string
 	Judge      string
 	Judged     string
