@@ -195,7 +195,7 @@ func demoMissionCards(now time.Time) []MissionCard {
 			Steps: []MissionStep{
 				passed("S01", "Poll issue and sub-issue updated_at", "codex", "gpt-5-codex", "cmd: go test ./internal/adapters/githubsync/..."),
 				passed("S02", "Diff the fetched spec against the cache", "codex", "gpt-5-codex", "cmd: go test ./internal/app/trackersync/..."),
-				{ID: "S03", Title: "Apply the edit through Redefine", Status: "running", Live: true, Harness: "claude", Model: "claude-opus-5-5",
+				{ID: "S03", Title: "Apply the edit through Redefine", Status: "running", Live: true, Working: true, Harness: "claude", Model: "claude-opus-5-5",
 					Running: "claude-sonnet-5-5", Agent: "trooper-tracker-sync-4", Budget: 3,
 					Acceptance: "A step edit lands on the bus; an edit to a running step is refused and reverted.",
 					Checks:     []MissionCheck{{Name: "nonempty-artifact", Verdict: "passed"}, {Name: "cmd: go test ./internal/app/trackersync/...", Verdict: "failed"}, {Name: "cmd: go test -run Redefine ./internal/domain/...", Verdict: "passed"}},
@@ -225,7 +225,7 @@ func demoMissionCards(now time.Time) []MissionCard {
 			Goal: "Every worktree opens as a tab in the repo's Rex session.", Ticket: "#934", Captain: "captain-rex-tabs", Revision: 3, Created: at(3 * time.Hour),
 			Steps: []MissionStep{
 				passed("S01", "Tab registry", "codex", "gpt-5-codex"),
-				{ID: "S02", Title: "Reuse an open tab", Needs: []string{"S01"}, Status: "running", Live: true, Harness: "claude", Model: "claude-opus-5-5", Running: "claude-opus-5-5",
+				{ID: "S02", Title: "Reuse an open tab", Needs: []string{"S01"}, Status: "running", Live: true, Working: true, Harness: "claude", Model: "claude-opus-5-5", Running: "claude-opus-5-5",
 					Agent: "trooper-rex-tabs-1", Budget: 3, Checks: []MissionCheck{{Name: "cmd: go test ./internal/adapters/rex/..."}},
 					Attempts: []MissionAttempt{{ID: "run-2", Model: "claude-opus-5-5", Agent: "trooper-rex-tabs-1", Status: "running", Started: at(20 * time.Minute), Active: true}}},
 				{ID: "S03", Title: "Name tabs after their branch", Needs: []string{"S01"}, Status: "running", Live: true, Harness: "codex", Model: "gpt-5-codex", Running: "gpt-5-codex",

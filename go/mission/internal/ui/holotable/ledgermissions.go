@@ -78,7 +78,7 @@ func fromBoard(c missionboard.Card) MissionCard {
 	}
 	for _, s := range c.Steps {
 		st := MissionStep{ID: s.ID, Title: s.Title, Needs: s.Needs, Status: s.Status, Harness: s.Harness, Model: s.Model, Running: s.Running,
-			Live: s.Live, Frozen: s.Frozen, Judge: s.Judge, Judged: s.Judged, Agent: s.Agent, Budget: s.Budget, Acceptance: s.Acceptance, Retry: s.Retry}
+			Live: s.Live, Working: s.Working, Frozen: s.Frozen, Judge: s.Judge, Judged: s.Judged, Agent: s.Agent, Budget: s.Budget, Acceptance: s.Acceptance, Retry: s.Retry}
 		for _, ch := range s.Checks {
 			st.Checks = append(st.Checks, MissionCheck{Name: ch.Name, Verdict: ch.Verdict})
 		}

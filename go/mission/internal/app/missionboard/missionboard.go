@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/app/define"
+	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/proposals"
 	"mission.local/prototype/internal/app/trackersync"
 	"mission.local/prototype/internal/app/views"
@@ -69,6 +70,7 @@ type Step struct {
 	Model      string
 	Running    string
 	Live       bool
+	Working    bool
 	Frozen     string
 	Judge      string
 	Judged     string
@@ -109,6 +111,7 @@ type Source struct {
 	Definer *define.Definer
 	Edits   *proposals.Proposals
 	Bus     bus.Store
+	Beats   bus.Heartbeats
 	Outbox  missions.Outbox
 	Repos   missions.Repos
 	Every   time.Duration
@@ -140,6 +143,9 @@ func (s *Source) List() ([]Card, error) {
 	out := make([]Card, 0, len(recs))
 	for _, r := range recs {
 		c := CardOf(r)
+		for i := range c.Steps {
+			c.Steps[i].Working = s.stepWorking(r, c.Steps[i].ID)
+		}
 		c.Edits = proposals.Aged(edits[r.Handle], r)
 		for _, l := range lags {
 			if l.Handle == c.Handle {
@@ -432,6 +438,43 @@ func stepOf(r mission.Record, st mission.Step) Step {
 	s.Checks = checksOf(st, last)
 	s.Frozen, s.Retry = frozenBy(r, st.ID), mission.Allows(r, "retry", st.ID)
 	return s
+}
+
+func (s *Source) stepWorking(r mission.Record, step string) bool {
+	if r.State.Status == mission.StatusStopped {
+		return false
+	}
+	var active *mission.Attempt
+	for i := range r.State.Attempts {
+		if a := &r.State.Attempts[i]; a.Step == step && mission.Active(*a) {
+			active = a
+		}
+	}
+	if active == nil || active.Status != mission.AttemptRunning || active.ProcessExited {
+		return false
+	}
+	if !attemptBusy(active) || s.Beats == nil {
+		return false
+	}
+	beat, ok, err := s.Beats.LastBeat(active.ID)
+	if err != nil || !ok || time.Since(beat) >= ledger.LiveWindow {
+		return false
+	}
+	return true
+}
+
+func attemptBusy(a *mission.Attempt) bool {
+	if a.Verifying != "" {
+		return true
+	}
+	last := ""
+	for _, e := range a.Events {
+		switch e.Type {
+		case "tool-start", "tool-end", "agent-settled", "session-end":
+			last = e.Type
+		}
+	}
+	return last != "agent-settled" && last != "session-end"
 }
 
 func judgedAlready(r mission.Record, step string) string {
