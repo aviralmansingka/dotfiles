@@ -619,6 +619,9 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 			caret = "▸"
 		}
 		lead, label = " "+caret+" ", r.label
+		if r.finished {
+			lead = "   " + caret + " "
+		}
 	case entryInbox:
 		lead, label = "  @ ", r.label
 	case entryThreads:
@@ -641,7 +644,7 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 	}
 	style := m.pal.fg(m.pal.muted) // a read channel: grey1
 	switch {
-	case r.kind == entryGroup:
+	case r.kind == entryGroup && !r.finished:
 		style = m.pal.fg(m.pal.grey2)
 	case r.archived:
 		style = m.pal.fg(m.pal.faint)

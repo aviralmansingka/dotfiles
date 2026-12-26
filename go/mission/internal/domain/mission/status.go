@@ -74,6 +74,10 @@ func (m MissionStatus) Finished() bool {
 	return m == StatusSucceeded || m == StatusFailed || m == StatusCanceled
 }
 
+func (m MissionStatus) Completed() bool {
+	return m == StatusSucceeded || m == StatusCanceled
+}
+
 func (a AttemptStatus) Active() bool {
 	return a == AttemptRunning || a == AttemptReported || a == AttemptStopped
 }
