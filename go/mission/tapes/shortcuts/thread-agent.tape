@@ -11,6 +11,9 @@ Sleep 500ms
 Show
 Sleep 1200ms
 Enter
+Sleep 600ms
+Enter
+Wait+Screen@10s /tests green/
 Sleep 1000ms
 Type "j"
 Sleep 600ms
