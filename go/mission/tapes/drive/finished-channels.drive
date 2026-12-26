@@ -1,0 +1,31 @@
+# Channels of missions that succeeded or were canceled sit under one row, and a mission
+# that finishes while holotable is open moves there. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/finished-channels.drive
+size 130x36
+env MISSION_HOLOTABLE_MOTION=off
+
+run bash "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/finished-missions.sh"
+start holotable
+wait /Message #general/
+wait /▾ dotfiles.*# inbox-search.*# tape-count.*▸ 3 finished/
+expect-not /# bus-store|# nix-profiles|# zsh-startup/
+capture finished-hidden
+
+key G
+key Enter
+wait /▾ 3 finished.*# bus-store.*# nix-profiles.*# zsh-startup/
+capture finished-shown
+key Enter
+wait /▸ 3 finished/
+expect-not /# bus-store/
+
+run MISSION_ACTOR= mission cancel dotfiles/tape-count --note "Counted by hand"
+wait /# inbox-search.*▸ 4 finished/ 10
+expect-not /# tape-count/
+capture finished-live
+
+size 48x36
+sleep 0.5
+key g c
+wait /▸ 4 finished/
+capture finished-phone

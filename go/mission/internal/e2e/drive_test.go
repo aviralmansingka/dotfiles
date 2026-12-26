@@ -120,7 +120,24 @@ func writeScript(t *testing.T, body string) string {
 
 func drive(t *testing.T, bin, script, out string) (string, error) {
 	t.Helper()
-	return driveIn(t, bin, script, out, "", nil)
+	return driveIn(t, bin, script, out, "", []string{"TZ=" + middayZone(time.Now())})
+}
+
+func middayZone(at time.Time) string {
+	return fmt.Sprintf("Etc/GMT%+d", at.UTC().Hour()-12)
+}
+
+func TestDrivesRunAtMidday(t *testing.T) {
+	for h := range 24 {
+		at := time.Date(2026, 12, 26, h, 30, 0, 0, time.UTC)
+		loc, err := time.LoadLocation(middayZone(at))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := at.In(loc).Hour(); got != 12 {
+			t.Errorf("%02d:30 UTC is %02d:30 in %s, want 12:30", h, got, loc)
+		}
+	}
 }
 
 func driveIn(t *testing.T, bin, script, out, dir string, env []string) (string, error) {

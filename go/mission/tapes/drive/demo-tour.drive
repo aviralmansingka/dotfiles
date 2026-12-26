@@ -5,7 +5,8 @@ start holotable --demo
 wait /Message #general/
 wait /Morning\. Two missions today/
 expect /# bus-store/
-expect /# holotable-comms/
+expect /▸ 1 finished/
+expect-not /# holotable-comms/
 capture demo-main
 
 # Startup previews #general with focus in the sidebar; enter opens it.

@@ -88,6 +88,7 @@ type sideRow struct {
 	private  bool
 	followed bool
 	archived bool
+	finished bool
 	status   string
 }
 
@@ -245,6 +246,7 @@ type Model struct {
 	book           ProjectBook
 	bookSeen       map[string]bool
 	showArchived   bool
+	showFinished   map[string]bool
 	archiving      *archiveAsk
 	projMarks      map[string]bool
 	projMade       string
@@ -1533,20 +1535,39 @@ func (m *Model) rebuildSide() tea.Cmd {
 			m.side = append(m.side, sideRow{kind: entryHeading})
 		}
 		m.side = append(m.side, sideRow{kind: entryGroup, label: sec.Name, path: sec.Key, foldable: true, folded: folded})
+		finished := sideRow{kind: entryGroup, path: sec.Key + "#finished", finished: true}
+		finished.folded = !m.showFinished[finished.path]
+		var live, done []sideRow
+		count := 0
 		for _, ch := range sec.Channels {
 			// A folded section still lists its unread channels and the open
 			// one, as Slack does, so folding never hides news.
 			following := slices.Contains(m.watches, bus.FollowTarget{Channel: ch.Path})
-			if folded && ch.Unread == 0 && !following && !(m.view.kind == entryChannel && m.view.path == ch.Path) {
-				continue
-			}
+			kept := following || m.view.kind == entryChannel && m.view.path == ch.Path
 			label, unread := "# "+ch.Name, ch.Unread
 			if ch.Archived != nil {
 				label, unread = archivedLabel(ch), 0
 			}
-			m.side = append(m.side, sideRow{kind: entryChannel, label: label, path: ch.Path, unread: unread, private: ch.Private, followed: following,
-				archived: ch.Archived != nil, status: ch.Status})
+			row := sideRow{kind: entryChannel, label: label, path: ch.Path, unread: unread, private: ch.Private, followed: following,
+				archived: ch.Archived != nil, status: ch.Status}
+			switch {
+			case ch.completed():
+				count++
+				if kept || !folded && !finished.folded {
+					done = append(done, row)
+				} else {
+					finished.unread += unread
+				}
+			case !folded || ch.Unread > 0 || kept:
+				live = append(live, row)
+			}
 		}
+		m.side = append(m.side, live...)
+		if count > 0 && (!folded || finished.unread > 0) {
+			finished.label = fmt.Sprintf("%d finished", count)
+			m.side = append(m.side, finished)
+		}
+		m.side = append(m.side, done...)
 	}
 	for _, f := range m.watches {
 		if f.Thread != 0 {
@@ -1976,6 +1997,9 @@ func (m *Model) open() tea.Cmd {
 	switch m.focus {
 	case PaneSidebar:
 		if m.sideCur < len(m.side) && m.side[m.sideCur].kind == entryGroup {
+			if r := m.side[m.sideCur]; r.finished {
+				return m.toggleFinishedChannels(r.path)
+			}
 			return m.toggleFold(m.side[m.sideCur].path)
 		}
 		m.focus = PaneMain
@@ -2018,6 +2042,14 @@ func (m *Model) toggleFold(path string) tea.Cmd {
 	}
 	m.rebuildSide()
 	return m.saveState()
+}
+
+func (m *Model) toggleFinishedChannels(path string) tea.Cmd {
+	if m.showFinished == nil {
+		m.showFinished = map[string]bool{}
+	}
+	m.showFinished[path] = !m.showFinished[path]
+	return m.rebuildSide()
 }
 
 func (m *Model) nextUnread() tea.Cmd {

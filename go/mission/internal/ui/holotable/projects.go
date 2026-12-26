@@ -78,9 +78,19 @@ func (m *Model) applyBook(v bookMsg) tea.Cmd {
 		return nil
 	}
 	m.book = v.book
+	m.liveStatuses()
 	m.clampProjects()
 	m.showMade()
 	return tea.Batch(m.rebuildSide(), m.saveIfPruned())
+}
+
+func (m *Model) liveStatuses() {
+	if len(m.msn.cards) > 0 && m.book.Status == nil {
+		m.book.Status = map[string]string{}
+	}
+	for _, c := range m.msn.cards {
+		m.book.Status["m/"+c.Handle] = c.Status
+	}
 }
 
 func (m *Model) channel(path string) (bus.Channel, bool) {

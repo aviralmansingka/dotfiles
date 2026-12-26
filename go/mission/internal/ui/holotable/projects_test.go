@@ -36,7 +36,7 @@ func TestSidebarGroupsMissionChannelsByProject(t *testing.T) {
 	t.Parallel()
 	m := seeded(t, 160, 45, WithProjects(NewDemoProjects()))
 	got := strings.Join(sideLabels(m), "|")
-	if !strings.Contains(got, "Projects|") || !strings.Contains(got, "Missions|# bus-store|# holotable-comms") {
+	if !strings.Contains(got, "Projects|") || !strings.Contains(got, "Missions|# bus-store|1 finished") {
 		t.Fatalf("sidebar = %s", got)
 	}
 	for _, r := range m.side {
@@ -52,6 +52,8 @@ func TestSidebarGroupsMissionChannelsByProject(t *testing.T) {
 func TestArchiveHidesAChannelUntilDotShowsIt(t *testing.T) {
 	t.Parallel()
 	m := seeded(t, 160, 45, WithProjects(NewDemoProjects()))
+	pickSide(t, m, "1 finished")
+	press(m, "enter")
 	pickSide(t, m, "# holotable-comms")
 	press(m, " A")
 	frame := strings.Join(plain(m), "\n")

@@ -860,6 +860,8 @@ Missions, decisions and agents:
   a channel or a whole project. Its menu imports projects from Linear (`I`): tickets in one sit
   under it here, and nothing is written to Linear. `F` marks every finished mission, and `A`
   archives or restores the marks together.
+  The channels of missions that succeeded or were canceled sit under a `▸ N finished` row at the
+  end of their section, with their unread count; `enter` or a tap on it shows or hides them.
 - `space` `O` opens the agent behind the selected message in Rex: it focuses or maximizes a
   live pane, or revives a finished session, an ended captain's included. `o` on a Clones lane
   does the same, or opens the thread of a dispatch turn.

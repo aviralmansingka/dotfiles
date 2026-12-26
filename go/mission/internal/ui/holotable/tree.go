@@ -30,6 +30,10 @@ type sectionChannel struct {
 	Status   string
 }
 
+func (ch sectionChannel) completed() bool {
+	return ch.Archived == nil && mission.MissionStatus(ch.Status).Completed()
+}
+
 // missionParts splits a mission channel path m/<repo>/<rest> into the repo
 // and the name shown under the repo's section. m/<repo>/<slug>/x shows as
 // <slug>/x, and the channel m/<repo> itself shows as <repo>.
