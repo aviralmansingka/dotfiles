@@ -161,7 +161,7 @@ func (m *Model) missionMenu(s screenID) (string, []sheetItem) {
 		return c.Handle, append(items, sheetItem{"e", "Ask Cody for a change…", func() tea.Cmd { return m.askCody(c) }})
 	}
 	if s == screenMission {
-		items = append(items, sheetItem{"m", "Change the model…", run(m.startPick)}, sheetItem{"e", "Spec edits", run(m.openEdits)})
+		items = append(items, sheetItem{"m", "Change the model…", run(m.startPick)}, sheetItem{"e", "Spec edits", run(m.openEdits)}, sheetItem{"o", "Open the step's agent", m.startOpenStepAgent})
 	}
 	if c.Handle != "" {
 		for _, mv := range m.missionMoves(c) {
@@ -320,11 +320,11 @@ func (m *Model) messageMenu() (string, []sheetItem) {
 		add(true, "V", "Ask for changes…", func() tea.Cmd { return m.startDecide(handle, id, false) })
 	}
 	if t, isAgent := agentTarget(msg); isAgent && m.agents != nil {
-		add(true, "O", "Open "+t.who(), m.startOpenAgent)
+		add(true, "o", "Open "+t.who(), m.startOpenAgent)
 	}
 	add(len(shellCommands(msg.Text)) > 0, "e", "Run commands…", m.startRun)
 	add(len(msg.Attachments) > 0, "v", "View attachment", func() tea.Cmd { return m.fileKey(actViewFile) })
-	add(len(msg.Attachments) > 0, "o", "Open attachment", func() tea.Cmd { return m.fileKey(actOpenFile) })
+	add(len(msg.Attachments) > 0, "O", "Open attachment", func() tea.Cmd { return m.fileKey(actOpenFile) })
 	add(msg.Author == m.actor && live, "E", "Edit", m.startEdit)
 	add(msg.Author == m.actor && live, "D", "Delete", run(m.startDelete))
 	add(live, "L", "Label…", m.startLabel)

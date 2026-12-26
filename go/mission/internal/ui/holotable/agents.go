@@ -12,6 +12,7 @@ import (
 
 type AgentTarget struct {
 	Author, Handle, Step string
+	FromMessage          bool
 }
 
 type AgentResult struct {
@@ -42,7 +43,7 @@ func agentTarget(msg bus.Message) (AgentTarget, bool) {
 	if strings.Count(handle, "/") != 1 {
 		return AgentTarget{}, false
 	}
-	return AgentTarget{Handle: handle, Step: step}, true
+	return AgentTarget{Handle: handle, Step: step, FromMessage: true}, true
 }
 
 func (t AgentTarget) who() string {
@@ -69,6 +70,28 @@ func (m *Model) startOpenAgent() tea.Cmd {
 	t, ok := agentTarget(msg)
 	if !ok {
 		m.flash = "no agent to open: this message is from " + msg.Author
+		return nil
+	}
+	return m.openAgent(t)
+}
+
+func (m *Model) startOpenStepAgent() tea.Cmd {
+	c, ok := m.openMission()
+	if !ok || len(c.Steps) == 0 {
+		m.flash = "open a mission and select a step first, to open its agent"
+		return nil
+	}
+	st := c.Steps[m.msn.step]
+	if len(st.Attempts) == 0 {
+		m.flash = c.Handle + " " + st.ID + " has no agent yet"
+		return nil
+	}
+	return m.openAgent(AgentTarget{Handle: c.Handle, Step: st.ID})
+}
+
+func (m *Model) openAgent(t AgentTarget) tea.Cmd {
+	if m.agents == nil {
+		m.flash = "this holotable has no mission ledger to open agents from"
 		return nil
 	}
 	m.flash = "opening " + t.who() + "…"
