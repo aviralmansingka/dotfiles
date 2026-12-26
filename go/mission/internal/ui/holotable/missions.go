@@ -567,6 +567,10 @@ func (m *Model) missionAct(act action) tea.Cmd {
 		m.openEdits()
 	case actAnswer:
 		return m.answerMission()
+	case actOpenAgent:
+		if opened && !m.msn.edits {
+			return m.startOpenStepAgent()
+		}
 	}
 	return nil
 }
