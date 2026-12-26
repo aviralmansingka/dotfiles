@@ -210,6 +210,7 @@ func (m *Model) updateMissions(msg tea.Msg) (tea.Cmd, bool) {
 		m.errs[srcMissions] = v.err
 		if v.err == nil {
 			m.msn.cards, m.msn.loaded = v.cards, true
+			m.liveStatuses()
 			m.keepMissionSel()
 			if m.jump != nil && m.jump.missions {
 				m.refreshJump()

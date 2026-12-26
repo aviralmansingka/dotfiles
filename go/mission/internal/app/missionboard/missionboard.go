@@ -377,7 +377,7 @@ func ticketName(t mission.Ticket) string {
 func laneOf(r mission.Record) Lane {
 	st := r.State.Status
 	switch {
-	case st == mission.StatusSucceeded || st == mission.StatusCanceled:
+	case st.Completed():
 		return LaneDone
 	case st == mission.StatusFailed:
 		return LaneCall
