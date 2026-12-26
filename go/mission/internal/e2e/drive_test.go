@@ -145,7 +145,7 @@ func driveIn(t *testing.T, bin, script, out, dir string, env []string) (string, 
 	tmp := t.TempDir()
 	cmd := exec.Command(holoDrive, "-o", out, script)
 	cmd.Dir = dir
-	cmd.Env = append(append(os.Environ(), env...), "MISSION_BIN="+bin, "TMPDIR="+tmp, fmt.Sprintf("TZ=Etc/GMT%+d", time.Now().UTC().Hour()-14))
+	cmd.Env = append(append(os.Environ(), env...), "MISSION_BIN="+bin, "TMPDIR="+tmp)
 	output, err := cmd.CombinedOutput()
 
 	if left, _ := os.ReadDir(tmp); len(left) > 0 {
