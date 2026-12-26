@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/missions/specmd"
@@ -614,6 +615,9 @@ func (s *Server) serve(op string, req request) (object, error) {
 		name := str("name")
 		if str("teamId") != TeamID || name == "" {
 			return nil, fmt.Errorf("Argument Validation Error")
+		}
+		if utf8.RuneCountInString(name) > 80 {
+			return nil, fmt.Errorf("label name is too long (maximum is 80 characters)")
 		}
 		group, _ := in["isGroup"].(bool)
 		for _, l := range s.labels {
