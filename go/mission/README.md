@@ -713,8 +713,8 @@ phone, a long press opens the same menu.
 | Screen | Its own keys |
 |---|---|
 | Channel list | `]` next channel with unread |
-| Channel | `i` write, `r` reply, `]` next channel with unread |
-| Thread | `i` write, `a` answer, `m` maximize |
+| Channel | `i` write, `r` reply, `e` run its commands, `]` next channel with unread |
+| Thread | `i` write, `a` answer, `e` run its commands, `m` maximize |
 | Inbox | `d` done, `s` snooze, `r` reply, `a` answer |
 | Tags | `r` reply |
 | Tasks | `h` `l` state |
@@ -871,8 +871,10 @@ Missions, decisions and agents:
   filters. It only reads: listing a ticket changes nothing in Linear and starts no agent. The bus
   server reads Linear, so other machines need no key. `mission tickets [REPO] [--finished]`
   prints the same list.
-- `space` `e` lists the shell commands in the selected message. Pick some and press `enter` to
-  run them in Rex floats, or `y` to copy them, which also works outside Rex.
+- `e` in a channel or a thread lists the shell commands in the selected message's code blocks;
+  elsewhere it is `space` `e`. `space` picks, `enter` runs the picked ones in Rex floats and `q`
+  closes the list. `y` copies them, which also works outside Rex. Your own message with one
+  command runs at once, unless the command is flagged as risky.
 
 One breakpoint table sets the layout: a phone (below 60 columns) and a narrow terminal
 (60–99 columns, or 20 rows or fewer) get a drawer instead of the sidebar; 100 columns and
