@@ -39,6 +39,7 @@ const (
 
 type Sortie struct {
 	Number  int           `yaml:"number" json:"number"`
+	Request int64         `yaml:"request_id,omitempty" json:"request_id,omitempty"`
 	Captain string        `yaml:"captain,omitempty" json:"captain,omitempty"`
 	Started string        `yaml:"started_at,omitempty" json:"started_at,omitempty"`
 	Ended   string        `yaml:"ended_at,omitempty" json:"ended_at,omitempty"`
@@ -59,6 +60,7 @@ type Move struct {
 	Base    string
 	Note    string
 	At      string
+	Request int64
 }
 
 type Row struct {
@@ -70,6 +72,7 @@ type Row struct {
 
 var Transitions = []Row{
 	{StatusReady, "start", StatusRunning, "the general starts sortie 1"},
+	{StatusReady, "start_delegated", StatusRunning, "the commander starts sortie 1 on the general's explicit request"},
 	{StatusRunning, "claim", StatusRunning, "a ready step has attempts left this sortie"},
 	{StatusWaiting, "claim", StatusRunning, "a ready step does not need the pending checkpoint"},
 	{StatusRunning, "complete", StatusWaiting, "a checkpoint after the step is now pending"},
@@ -106,7 +109,7 @@ var Transitions = []Row{
 	{StatusRetrying, "close", StatusSucceeded, "the general closes the issue as completed"},
 }
 
-var Events = []string{"start", "claim", "complete", "fail", "question", "answer", "accept", "retry", "stop", "resume", "seat", "reopen", "cancel", "close"}
+var Events = []string{"start", "start_delegated", "claim", "complete", "fail", "question", "answer", "accept", "retry", "stop", "resume", "seat", "reopen", "cancel", "close"}
 
 type Role string
 
@@ -122,24 +125,25 @@ const (
 type Action string
 
 var Permissions = map[Action][]Role{
-	"define":   {RoleGeneral, RoleCommander},
-	"edit":     {RoleGeneral, RoleCommander},
-	"start":    {RoleGeneral},
-	"stop":     {RoleGeneral},
-	"resume":   {RoleGeneral},
-	"reopen":   {RoleGeneral},
-	"cancel":   {RoleGeneral},
-	"close":    {RoleGeneral},
-	"accept":   {RoleGeneral},
-	"answer":   {RoleGeneral},
-	"revive":   {RoleGeneral},
-	"import":   {RoleGeneral},
-	"retry":    {RoleGeneral, RoleCommander, RoleCaptain},
-	"pr":       {RoleGeneral, RoleCommander, RoleCaptain},
-	"claim":    {RoleCaptain, RoleTrooper},
-	"complete": {RoleCaptain, RoleTrooper, RoleScout, RoleJudge},
-	"fail":     {RoleCaptain, RoleTrooper, RoleScout, RoleJudge},
-	"post":     {RoleCaptain, RoleTrooper, RoleScout, RoleJudge},
+	"define":          {RoleGeneral, RoleCommander},
+	"edit":            {RoleGeneral, RoleCommander},
+	"start":           {RoleGeneral},
+	"start_delegated": {RoleCommander},
+	"stop":            {RoleGeneral},
+	"resume":          {RoleGeneral},
+	"reopen":          {RoleGeneral},
+	"cancel":          {RoleGeneral},
+	"close":           {RoleGeneral},
+	"accept":          {RoleGeneral},
+	"answer":          {RoleGeneral},
+	"revive":          {RoleGeneral},
+	"import":          {RoleGeneral},
+	"retry":           {RoleGeneral, RoleCommander, RoleCaptain},
+	"pr":              {RoleGeneral, RoleCommander, RoleCaptain},
+	"claim":           {RoleCaptain, RoleTrooper},
+	"complete":        {RoleCaptain, RoleTrooper, RoleScout, RoleJudge},
+	"fail":            {RoleCaptain, RoleTrooper, RoleScout, RoleJudge},
+	"post":            {RoleCaptain, RoleTrooper, RoleScout, RoleJudge},
 }
 
 var eventActions = map[string]Action{"question": "post", "seat": "claim"}
@@ -272,7 +276,7 @@ func orList[T ~string](s []T) string {
 
 func move(m Mission, s *State, mv Move) (MissionStatus, error) {
 	switch mv.Event {
-	case "start":
+	case "start", "start_delegated":
 		openSortie(m, s, SortieStart, MissionBranch(m.Slug), mv)
 		return StatusRunning, nil
 	case "claim":
@@ -477,7 +481,7 @@ func branch(m Mission, s State) string {
 
 func openSortie(m Mission, s *State, how, branch string, mv Move) {
 	s.Sortie++
-	s.Sorties = append(s.Sorties, Sortie{Number: s.Sortie, Captain: mv.Captain, Started: mv.At, How: how, Branch: branch})
+	s.Sorties = append(s.Sorties, Sortie{Number: s.Sortie, Request: mv.Request, Captain: mv.Captain, Started: mv.At, How: how, Branch: branch})
 }
 
 func closeSortie(s *State, outcome MissionStatus, at string) {

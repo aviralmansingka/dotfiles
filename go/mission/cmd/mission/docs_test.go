@@ -167,7 +167,7 @@ func TestLifecycleDocsMatchCLI(t *testing.T) {
 		t.Errorf("skill labels %v, want %v", labels, wantLabels)
 	}
 	ranks := markdownSection(t, skill, "## Ranks")
-	rows := regexp.MustCompile("(?m)^\\| `[a-z]+` \\|").FindAllString(ranks, -1)
+	rows := regexp.MustCompile("(?m)^\\| `[a-z_]+` \\|").FindAllString(ranks, -1)
 	if len(rows) != len(mission.Permissions) {
 		t.Errorf("permissions table has %d rows, want %d", len(rows), len(mission.Permissions))
 	}

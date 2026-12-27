@@ -124,8 +124,9 @@ func TestMissionStates(t *testing.T) {
 		"waiting accept waiting": func() (mission.Record, mission.Move) {
 			return apply(t, reviewing(apart), mv("claim", "S02"), mv("complete", "S02")), mv("accept")
 		},
-		"ready start running":   func() (mission.Record, mission.Move) { return fresh(one), mv("start") },
-		"running claim running": func() (mission.Record, mission.Move) { return started(one), mv("claim", "S01") },
+		"ready start running":           func() (mission.Record, mission.Move) { return fresh(one), mv("start") },
+		"ready start_delegated running": func() (mission.Record, mission.Move) { return fresh(one), mv("start_delegated") },
+		"running claim running":         func() (mission.Record, mission.Move) { return started(one), mv("claim", "S01") },
 		"running complete waiting": func() (mission.Record, mission.Move) {
 			return apply(t, started(gated), mv("claim", "S01")), mv("complete", "S01")
 		},
@@ -559,24 +560,25 @@ func TestLegacyLedgerStates(t *testing.T) {
 
 func TestPermissions(t *testing.T) {
 	want := map[mission.Action][]mission.Role{
-		"define":   {mission.RoleGeneral, mission.RoleCommander},
-		"edit":     {mission.RoleGeneral, mission.RoleCommander},
-		"start":    {mission.RoleGeneral},
-		"stop":     {mission.RoleGeneral},
-		"resume":   {mission.RoleGeneral},
-		"reopen":   {mission.RoleGeneral},
-		"cancel":   {mission.RoleGeneral},
-		"close":    {mission.RoleGeneral},
-		"accept":   {mission.RoleGeneral},
-		"answer":   {mission.RoleGeneral},
-		"revive":   {mission.RoleGeneral},
-		"import":   {mission.RoleGeneral},
-		"retry":    {mission.RoleGeneral, mission.RoleCommander, mission.RoleCaptain},
-		"pr":       {mission.RoleGeneral, mission.RoleCommander, mission.RoleCaptain},
-		"claim":    {mission.RoleCaptain, mission.RoleTrooper},
-		"complete": {mission.RoleCaptain, mission.RoleTrooper, mission.RoleScout, mission.RoleJudge},
-		"fail":     {mission.RoleCaptain, mission.RoleTrooper, mission.RoleScout, mission.RoleJudge},
-		"post":     {mission.RoleCaptain, mission.RoleTrooper, mission.RoleScout, mission.RoleJudge},
+		"define":          {mission.RoleGeneral, mission.RoleCommander},
+		"edit":            {mission.RoleGeneral, mission.RoleCommander},
+		"start":           {mission.RoleGeneral},
+		"start_delegated": {mission.RoleCommander},
+		"stop":            {mission.RoleGeneral},
+		"resume":          {mission.RoleGeneral},
+		"reopen":          {mission.RoleGeneral},
+		"cancel":          {mission.RoleGeneral},
+		"close":           {mission.RoleGeneral},
+		"accept":          {mission.RoleGeneral},
+		"answer":          {mission.RoleGeneral},
+		"revive":          {mission.RoleGeneral},
+		"import":          {mission.RoleGeneral},
+		"retry":           {mission.RoleGeneral, mission.RoleCommander, mission.RoleCaptain},
+		"pr":              {mission.RoleGeneral, mission.RoleCommander, mission.RoleCaptain},
+		"claim":           {mission.RoleCaptain, mission.RoleTrooper},
+		"complete":        {mission.RoleCaptain, mission.RoleTrooper, mission.RoleScout, mission.RoleJudge},
+		"fail":            {mission.RoleCaptain, mission.RoleTrooper, mission.RoleScout, mission.RoleJudge},
+		"post":            {mission.RoleCaptain, mission.RoleTrooper, mission.RoleScout, mission.RoleJudge},
 	}
 	if len(mission.Permissions) != len(want) {
 		t.Fatalf("permission table has %d actions, want %d", len(mission.Permissions), len(want))
@@ -616,6 +618,19 @@ func TestPermissions(t *testing.T) {
 	if d := wantCode(t, e, "forbidden"); !strings.Contains(d.Message, "general") {
 		t.Fatalf("commander start refused without naming the general: %s", d.Message)
 	}
+	for _, action := range []mission.Action{"start", "stop", "resume", "reopen", "cancel", "accept", "revive", "close", "answer", "import"} {
+		wantCode(t, mission.Allow(commander, action), "forbidden")
+	}
+	must(t, mission.Allow(commander, "start_delegated"))
+	d := mv("start_delegated")
+	d.Request = 41
+	st, e := mission.Transition(fresh(shape(1, nil)), d, commander)
+	must(t, e)
+	if st.Status != mission.StatusRunning || len(st.Sorties) != 1 || st.Sorties[0].Request != 41 {
+		t.Fatalf("delegated start records the request: %+v", st.Sorties)
+	}
+	_, e = mission.Transition(fresh(shape(1, nil)), mv("start_delegated"), general)
+	wantCode(t, e, "forbidden")
 }
 
 func TestLabels(t *testing.T) {

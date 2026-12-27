@@ -136,6 +136,15 @@ func authorize(cmd string, a Args) error {
 		}
 		return nil
 	}
+	if cmd == "start" && role == mission.RoleCommander {
+		if a.Get("source") == "" {
+			return mission.Problem("forbidden", "%s may not %s %s; only the %s may", role, cmd, a.At(1), mission.Who("start"))
+		}
+		if e := mission.Allow(profile, "start_delegated"); e != nil {
+			return e
+		}
+		return nil
+	}
 	action := mission.Action(cmd)
 	switch cmd {
 	case "run", "attach", "workspace", "release", "heartbeat":

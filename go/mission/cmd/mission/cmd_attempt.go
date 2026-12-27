@@ -97,8 +97,6 @@ func cmdRetry(a Args, s *app) (any, error) {
 
 func cmdCancel(a Args, s *app) (any, error) { return s.sorties().Cancel(a.At(1), a.Get("note")) }
 
-func cmdStart(a Args, s *app) (any, error) { return s.sorties().Start(a.At(1), busProfile(a)) }
-
 func cmdStop(a Args, s *app) (any, error) {
 	return s.sorties().Stop(a.At(1), a.Get("note"), busProfile(a))
 }

@@ -21,6 +21,8 @@ General:
   mission accept REPO/SLUG [C02] --note TEXT
       Accept checked evidence without rerunning checks; omit the id only when one waits
   mission start REPO/SLUG                 Seat the captain for sortie 1 of a ready mission
+  mission --as commander start REPO/SLUG --source MESSAGE
+      Start one ready mission on the general's verified request in commander
   mission stop REPO/SLUG [--note TEXT]    Stop the crew; claims and session ids are kept
   mission resume REPO/SLUG                Restart the stopped captain and runs in the same sortie
   mission reopen REPO/SLUG [--from scratch]

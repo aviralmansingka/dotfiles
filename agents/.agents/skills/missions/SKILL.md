@@ -26,6 +26,7 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 | `define` | general, commander |
 | `edit` | general, commander |
 | `start` | general |
+| `start_delegated` | commander |
 | `stop` | general |
 | `resume` | general |
 | `reopen` | general |
@@ -43,8 +44,10 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 | `post` | captain, trooper, scout, judge |
 
 The table lists permissions, not CLI verbs. Edit a definition with `define`.
-Answer a pending checkpoint with `accept`. Cody never starts, stops, resumes,
-reopens, cancels, or accepts, and never scouts a failure.
+Answer a pending checkpoint with `accept`. Cody starts one ready mission only
+with the general's verified request, with `mission --as commander start
+REPO/SLUG --source MESSAGE`. Cody never stops, resumes, reopens, cancels, or
+accepts, and never scouts a failure.
 
 ## General commands
 

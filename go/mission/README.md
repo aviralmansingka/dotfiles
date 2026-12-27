@@ -108,8 +108,9 @@ agent sessions do not leave the machine.
 ## Commands
 
 The human is the general. Cody is the commander and may define or edit missions
-and retry steps, but not start, stop, resume, reopen, accept, or cancel. An
-agent profile is never the general. `--as` and `MISSION_ACTOR` select a rank by
+and retry steps. He may start one ready mission only on the general's explicit
+request with `mission --as commander start REPO/SLUG --source MESSAGE`; he may
+not stop, resume, reopen, accept, or cancel. An agent profile is never the general. `--as` and `MISSION_ACTOR` select a rank by
 convention; they do not authenticate a human. See the skill for the full rank table.
 
 A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
@@ -127,6 +128,9 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 - `mission start REPO/SLUG` creates the captain's briefing and starts sortie 1.
   It seats one captain tab in the mission's project session in Rex, and creates the
   session if it is closed. Without a Rex server it starts headless. The captain dispatches troopers through the CLI.
+  The commander uses `mission --as commander start REPO/SLUG --source MESSAGE`:
+  it verifies the general's request, resolves the mission or linked ticket, asks
+  when ambiguous, never substitutes a host, and reports the result in `commander`.
 - `mission dispatch` also watches the captains its machine seated in Rex. A captain
   sends a heartbeat every 30 seconds while its Pi answers. After 2 minutes without one it is
   seated again, once, in the same sortie with the same Pi session; live troopers are
