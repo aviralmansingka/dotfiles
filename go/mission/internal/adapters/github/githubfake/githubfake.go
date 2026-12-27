@@ -60,7 +60,14 @@ type Server struct {
 	labels   map[string]string
 	requests map[string]int
 	fail     map[string]int
+	refuse   map[string]refusal
 	srv      *httptest.Server
+}
+
+type refusal struct {
+	n      int
+	status int
+	body   any
 }
 
 func New(t testing.TB, repo string) *Server {
@@ -71,7 +78,7 @@ func New(t testing.TB, repo string) *Server {
 
 func Start(repo string) *Server {
 	s := &Server{Repo: repo, now: time.Now().UTC().Truncate(time.Second), issues: map[int]*Issue{}, byID: map[int64]*Issue{},
-		next: 900, nextID: 5000, labels: map[string]string{}, requests: map[string]int{}, fail: map[string]int{}}
+		next: 900, nextID: 5000, labels: map[string]string{}, requests: map[string]int{}, fail: map[string]int{}, refuse: map[string]refusal{}}
 	s.srv = httptest.NewServer(s)
 	s.URL = s.srv.URL
 	return s
@@ -102,6 +109,12 @@ func (s *Server) FailNext(route string, n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.fail[route] = n
+}
+
+func (s *Server) RefuseNext(route string, n, status int, body any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refuse[route] = refusal{n: n, status: status, body: body}
 }
 
 func (s *Server) Issues() []Issue {
@@ -346,6 +359,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if s.fail[key] > 0 {
 			s.fail[key]--
 			http.Error(w, `{"message":"Server Error"}`, http.StatusBadGateway)
+			return
+		}
+		if ref := s.refuse[key]; ref.n > 0 {
+			ref.n--
+			s.refuse[key] = ref
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(ref.status)
+			json.NewEncoder(w).Encode(ref.body)
 			return
 		}
 		var n int
