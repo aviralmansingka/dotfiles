@@ -29,6 +29,9 @@ const busHelp = `Message bus (uses $MISSION_BUS or ~/.local/state/mission/bus.db
   mission channels [prefix] | channels create PATH [--private] | channels archive|restore PATH
   mission post CHANNEL|ID TEXT [--file F] [--attach PATH]... [--label k=v]... [--evidence PATH]...
       [--idempotency-key K]
+      A post may set mission.reason=failure, decision or checkpoint with
+      --label; the people it mentions then get it in their inbox as that
+      reason.
   mission reply ID TEXT [same options as post]
   mission attachment get ID|SHA256 [--output PATH]
       Print an attachment and the path of its stored bytes, or copy them to PATH.
@@ -577,11 +580,12 @@ func cliPost(ctx context.Context, s bus.Store, a Args, actor string) (bus.PostRe
 	} else {
 		in.Channel = target
 	}
-	_, labels, err := busLabels(a.Flags["label"], false)
+	labels, err := postLabels(a.Flags["label"])
 	if err != nil {
 		return zero, err
 	}
 	in.Labels = labels
+	in.Reserved = labels["mission.reason"] != ""
 	actors, err := s.Actors(ctx)
 	if err != nil {
 		return zero, err
@@ -703,6 +707,22 @@ func cliReadFilter(a Args) (bus.ReadFilter, error) {
 	var err error
 	f.LabelKeys, f.Labels, err = busLabels(a.Flags["label"], true)
 	return f, err
+}
+
+func postLabels(values []string) (map[string]string, error) {
+	labels := map[string]string{}
+	for _, v := range values {
+		k, val, exact := strings.Cut(v, "=")
+		if !exact {
+			return nil, mission.Problem("usage", "--label on posts requires k=v, got %q", v)
+		}
+		reserved := k == "mission.reason"
+		if err := bus.ValidLabels(map[string]string{k: val}, reserved); err != nil {
+			return nil, err
+		}
+		labels[k] = val
+	}
+	return labels, nil
 }
 
 func busLabels(values []string, reading bool) ([]string, map[string]string, error) {

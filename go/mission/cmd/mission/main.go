@@ -13,6 +13,7 @@ import (
 const help = `mission — work that survives the agent
 
 General:
+  mission --version                        Print the build revision and time
   mission list [--json]                    Unfinished missions, then finished in the last day
   mission define REPO/SLUG --file brief.md  Edit unmerged steps; merged and running steps are frozen
   mission propose REPO/SLUG --file brief.md --title TITLE --note WHY [--edit N]
@@ -151,6 +152,10 @@ func main() {
 }
 
 func execute(argv []string) int {
+	if len(argv) == 1 && (argv[0] == "--version" || argv[0] == "version") {
+		fmt.Println(versionLine())
+		return 0
+	}
 	if err := remoteUser(); err != nil {
 		return emit(nil, err)
 	}
