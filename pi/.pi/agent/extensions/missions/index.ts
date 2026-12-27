@@ -129,7 +129,7 @@ export default function missions(pi: ExtensionAPI, options: any = {}) {
   pi.on("message_end", guarded(async (event: any, ctx: any) => { await bridge.observeBusMessage(event?.message); await bridge.report(ctx, event?.message); }));
 
   const chatOnly = ["scout", "worker"].includes(bridge.env.PI_SUBAGENT_AGENT);
-  const actions = chatOnly ? [] : ["list", "define", "steps", "edit", "status", "start", "attach", "run", "open", "ask", "progress", "judge", "verify", "finish", "fail", "retry"];
+  const actions = chatOnly ? [] : ["list", "define", "steps", "edit", "status", "start", "attach", "run", "park", "unpark", "open", "ask", "progress", "judge", "verify", "finish", "fail", "retry"];
   pi.registerTool({
     name: "mission", label: "Mission", exposure: "deferred",
     description: (chatOnly ? "" : "Define and inspect vault missions, start a captain, or report and verify an owned step. ") +
@@ -147,6 +147,7 @@ export default function missions(pi: ExtensionAPI, options: any = {}) {
       step: Type.Optional(Type.String()), instructions: Type.Optional(Type.String()), acceptance: Type.Optional(Type.String()),
       checks: Type.Optional(Type.Array(Type.String())), agent: Type.Optional(Type.String()),
       brief: Type.Optional(Type.String()), note: Type.Optional(Type.String()), revision: Type.Optional(Type.Integer()),
+      on: Type.Optional(Type.String({ description: "For park: what the mission waits for: a mission handle, #N, or a GitHub issue or pull request URL." })),
       record: Type.Optional(Type.Boolean()), text: Type.Optional(Type.String()),
       options: Type.Optional(Type.Array(Type.String(), { description: "For ask: one choice each, as \"LABEL; DETAIL\". Prefer choices to an open question." })),
       multi: Type.Optional(Type.Boolean({ description: "For ask: the human may pick several options." })),

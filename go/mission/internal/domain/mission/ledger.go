@@ -427,7 +427,7 @@ func (s *State) SeatCaptain(n int, captain, session, machine string) {
 }
 
 func (s *State) ReviveCaptain(n int, last, at string) bool {
-	if s.Status != StatusRunning && s.Status != StatusWaiting || s.Sortie != n || s.Sorties[n-1].Revived != last {
+	if s.Status != StatusRunning && s.Status != StatusWaiting && s.Status != StatusParked || s.Sortie != n || s.Sorties[n-1].Revived != last {
 		return false
 	}
 	s.Sorties[n-1].Revived = at

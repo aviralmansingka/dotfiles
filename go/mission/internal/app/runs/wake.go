@@ -80,7 +80,7 @@ func (s Waker) converse(r mission.Record, cwd string, tagged bool) (session, blo
 	if err != nil {
 		return "", "", err
 	}
-	if open := r.State.Status == mission.StatusRunning || r.State.Status == mission.StatusWaiting; open && s.Reseat != nil {
+	if open := r.State.Status == mission.StatusRunning || r.State.Status == mission.StatusWaiting || r.State.Status == mission.StatusParked; open && s.Reseat != nil {
 		if err = s.Reseat(r.Handle); err != nil {
 			return "", "", err
 		}
