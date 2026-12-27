@@ -359,6 +359,11 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		d.insist(j, "end", func(ctx context.Context) error { return d.store.EndDispatch(ctx, j.ID, state, reason) })
 		d.logf("job %d %s #%d: %s %s", j.ID, j.Actor, j.Message, state, reason)
 	}
+	del, delegated := d.delegation(ctx, j)
+	if delegated && (del.State == bus.DelegationAcknowledged || del.State == bus.DelegationBlocked) {
+		end("skipped", "delegation already "+del.State)
+		return
+	}
 	if ac.Harness == "none" {
 		end("skipped", "no harness for this actor")
 		return
@@ -380,6 +385,18 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		end("skipped", "a live session holds the actor")
 		return
 	}
+	host := crew.Machine
+	if host == "" && d.Crew != nil {
+		host = d.Crew.Machine()
+	}
+	if delegated && crew.Unavailable == "" && !crew.Judging && crew.Session == "" {
+		crew.Unavailable = "no recorded session to resume"
+	}
+	if delegated && crew.Unavailable != "" {
+		d.block(ctx, j, del, host, crew.Unavailable)
+		end("failed", crew.Unavailable)
+		return
+	}
 	thread, err := d.context(ctx, j)
 	if err != nil {
 		d.insist(j, "retry", func(ctx context.Context) error {
@@ -398,6 +415,11 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		return
 	}
 	giveUp := func(reason string) {
+		if delegated {
+			d.block(ctx, j, del, host, reason)
+			end("failed", reason)
+			return
+		}
 		if _, perr := d.post(ctx, j, *m, j.Actor+" couldn't start: "+reason, map[string]string{"dispatch": "failed"}, "dispatch-"+strconv.FormatInt(j.ID, 10)+"-failed"); perr != nil {
 			d.logf("job %d: %v", j.ID, perr)
 		}
@@ -482,6 +504,48 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		})
 	}
 	end("done", fmt.Sprintf("replied #%d with %s in %s", posted.Message.ID, ac.Harness, time.Since(started).Round(time.Millisecond)))
+}
+
+func (d *Dispatcher) delegation(ctx context.Context, j bus.DispatchJob) (bus.Delegation, bool) {
+	q, ok := d.store.(bus.Delegator)
+	if !ok {
+		return bus.Delegation{}, false
+	}
+	del, err := q.DelegationByDelivery(ctx, j.Message)
+	if err != nil {
+		return bus.Delegation{}, false
+	}
+	return del, true
+}
+
+func (d *Dispatcher) block(ctx context.Context, j bus.DispatchJob, del bus.Delegation, host, reason string) {
+	host = cmp.Or(oneLine(host), "unknown")
+	reason = oneLine(reason)
+	err := d.insist(j, "block", func(ctx context.Context) error {
+		if b, ok := d.store.(bus.DelegationBlocker); ok {
+			_, _, err := b.BlockDelegation(ctx, del.Source, host, reason)
+			return err
+		}
+		_, err := d.store.Post(ctx, bus.PostInput{
+			Channel: bus.CommanderChannel,
+			Author:  del.Sender,
+			Text:    bus.DelegationBlockedText(del.Source, del.Recipient, host, reason),
+			Labels: map[string]string{
+				"kind":                "delegation-blocked",
+				"delegation.source":   strconv.FormatInt(del.Source, 10),
+				"delegation.target":   del.Recipient,
+				"delegation.delivery": strconv.FormatInt(del.Delivery, 10),
+				"delegation.host":     host,
+				"delegation.blocker":  reason,
+			},
+			Reserved:       true,
+			IdempotencyKey: "delegation/" + strconv.FormatInt(del.Source, 10) + "/blocked",
+		})
+		return err
+	})
+	if err != nil {
+		d.logf("job %d: block: %v", j.ID, err)
+	}
 }
 
 func stepOf(thread []bus.Message) string {

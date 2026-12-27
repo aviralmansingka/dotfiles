@@ -46,7 +46,15 @@ type Delegator interface {
 	Delegations(ctx context.Context) ([]Delegation, error)
 }
 
-const DelegationPosted = "posted"
+type DelegationBlocker interface {
+	BlockDelegation(ctx context.Context, source int64, host, reason string) (Message, bool, error)
+}
+
+const (
+	DelegationPosted       = "posted"
+	DelegationAcknowledged = "acknowledged"
+	DelegationBlocked      = "blocked"
+)
 
 func CheckDelegationSource(m Message, sender string) error {
 	if m.ID == 0 || m.DeletedAt != nil {
@@ -101,6 +109,19 @@ func DelegationText(source Message, note string) string {
 
 func DelegationReceipt(source int64, recipient string, delivery int64) string {
 	return fmt.Sprintf("Delegated request #%d to @%s: message #%d. Posted; no acknowledgment yet.", source, DelegationProfile(recipient), delivery)
+}
+
+func DelegationAck(source int64, recipient string, delivery, reply int64) string {
+	return fmt.Sprintf("Delegation request #%d to @%s: message #%d. Acknowledged by reply #%d.", source, DelegationProfile(recipient), delivery, reply)
+}
+
+func DelegationBlockedText(source int64, recipient, host, reason string) string {
+	host = strings.TrimSpace(host)
+	if host == "" {
+		host = "unknown"
+	}
+	reason = strings.Join(strings.Fields(reason), " ")
+	return fmt.Sprintf("Could not deliver request #%d to @%s on host %s: %s.", source, DelegationProfile(recipient), host, reason)
 }
 
 func DelegationNotFound(err error) bool { return errors.Is(err, ErrNotFound) }

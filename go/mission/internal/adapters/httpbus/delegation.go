@@ -7,11 +7,25 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-var _ bus.Delegator = (*Client)(nil)
+var (
+	_ bus.Delegator         = (*Client)(nil)
+	_ bus.DelegationBlocker = (*Client)(nil)
+)
 
 type delegationKey struct {
 	Source   int64 `json:"source,omitempty"`
 	Delivery int64 `json:"delivery,omitempty"`
+}
+
+type blockDelegationInput struct {
+	Source int64  `json:"source"`
+	Host   string `json:"host,omitempty"`
+	Reason string `json:"reason"`
+}
+
+type blockDelegationResult struct {
+	Message   bus.Message `json:"message"`
+	Duplicate bool        `json:"duplicate"`
 }
 
 func delegationMethods() map[string]method {
@@ -64,4 +78,9 @@ func (c *Client) DelegationByDelivery(ctx context.Context, delivery int64) (bus.
 
 func (c *Client) Delegations(ctx context.Context) ([]bus.Delegation, error) {
 	return get[[]bus.Delegation](c, ctx, "delegations", struct{}{})
+}
+
+func (c *Client) BlockDelegation(ctx context.Context, source int64, host, reason string) (bus.Message, bool, error) {
+	res, err := get[blockDelegationResult](c, ctx, "block_delegation", blockDelegationInput{Source: source, Host: host, Reason: reason})
+	return res.Message, res.Duplicate, err
 }
