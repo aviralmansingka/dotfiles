@@ -42,6 +42,7 @@ type MissionCard struct {
 	Gates     []MissionGate
 	Conflict  []MissionChange
 	Target    string
+	Parked    string
 	Waiting   int
 	SyncError string
 	Edits     []proposals.Note
@@ -63,6 +64,7 @@ type MissionStep struct {
 	Model      string
 	Running    string
 	Live       bool
+	Working    bool
 	Frozen     string
 	Judge      string
 	Judged     string
@@ -272,6 +274,22 @@ func (m *Model) shownMissions() []MissionCard {
 		}
 	}
 	return out
+}
+
+func (m *Model) missionsWorking() bool {
+	if !m.onMissions() || !m.watching() {
+		return false
+	}
+	working := func(c MissionCard) bool {
+		if mission.MissionStatus(c.Status) == mission.StatusParked {
+			return false
+		}
+		return slices.ContainsFunc(c.Steps, func(s MissionStep) bool { return s.Working })
+	}
+	if c, ok := m.openMission(); ok {
+		return working(c)
+	}
+	return slices.ContainsFunc(m.laneCards(LaneRunning), working)
 }
 
 func (m *Model) laneCards(l MissionLane) []MissionCard {
@@ -553,6 +571,20 @@ func (m *Model) missionAct(act action) tea.Cmd {
 		m.openEdits()
 	case actAnswer:
 		return m.answerMission()
+	case actOpenAgent:
+		if opened && !m.msn.edits {
+			return m.startOpenStepAgent()
+		}
+	case actOpenChat:
+		return m.openChat(c)
 	}
 	return nil
+}
+
+func (m *Model) openChat(c MissionCard) tea.Cmd {
+	if c.Handle == "" {
+		m.flash = "no mission selected"
+		return nil
+	}
+	return m.goView(view{kind: entryChannel, path: "m/" + c.Handle})
 }

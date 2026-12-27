@@ -144,10 +144,10 @@ func TestRunPickerWithoutRexYanks(t *testing.T) {
 	t.Parallel()
 	m, _ := runPicker(t, "aviral/captain-runs", agentCommands)
 	press(m, " e", "enter")
-	if m.runPick != nil || !strings.Contains(m.flash, "runs need Rex") {
-		t.Fatalf("enter without a runner: %q", m.flash)
+	if m.runPick == nil || !strings.Contains(screenText(m), "runs need Rex; y copies them instead") {
+		t.Fatalf("enter without a runner:\n%s", screenText(m))
 	}
-	press(m, " e", "y")
+	press(m, "y")
 	if m.runPick != nil || m.flash != "yanked go build ./...\ngo test ./...\ngit push --force-with-lease" {
 		t.Fatalf("y: %q", m.flash)
 	}
@@ -184,8 +184,68 @@ func TestRunPickerFitsAPhone(t *testing.T) {
 		t.Fatalf("e on a phone: %q", m.flash)
 	}
 	frame := strings.Join(assertFrame(t, m, 44, 22), "\n")
-	if !strings.Contains(frame, "Run commands") || !strings.Contains(frame, "go build") {
-		t.Fatalf("the picker does not show on a phone:\n%s", frame)
+	for _, want := range []string{"Run commands", "go build", "enter run 3 · space toggle · q close"} {
+		if !strings.Contains(frame, want) {
+			t.Fatalf("the picker lacks %q on a phone:\n%s", want, frame)
+		}
+	}
+}
+
+func TestRunKeyOpensThePickerInAChannelAndAThread(t *testing.T) {
+	t.Parallel()
+	for _, size := range [][2]int{{44, 22}, {140, 40}} {
+		s := tempStore(t)
+		root := post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain-runs", Text: "```bash\nmake root\n```"})
+		post(t, s, bus.PostInput{Channel: "general", Author: "aviral/captain-runs", Text: "```bash\nmake reply\n```", Re: root.ID})
+		runner := &fakeRunner{}
+		m := open(t, s, "aviral", size[0], size[1], WithCommandRunner(runner))
+		press(m, "G", "e")
+		if m.screen() != screenChannel || m.runPick == nil || m.runPick.msg.ID != root.ID {
+			t.Fatalf("%v: e in the channel opened %+v", size, m.runPick)
+		}
+		press(m, "q")
+		if m.runPick != nil {
+			t.Fatalf("%v: q does not close the picker", size)
+		}
+		press(m, "enter", "j", "e", "enter")
+		if m.screen() != screenThread || len(runner.runs) != 1 || runner.runs[0].Scripts[0] != "make reply" {
+			t.Fatalf("%v: e in the thread ran %+v", size, runner.runs)
+		}
+	}
+}
+
+func TestRunKeySaysWhenThereIsNothingToRun(t *testing.T) {
+	t.Parallel()
+	m, _ := runPicker(t, "bo", "nothing to run, only `inline` code")
+	press(m, "e")
+	if m.runPick != nil || m.flash != "no shell commands in this message" {
+		t.Fatalf("e without commands: picker %v, %q", m.runPick != nil, m.flash)
+	}
+}
+
+func TestAPhoneThreadShowsWhatTheRunKeySays(t *testing.T) {
+	t.Parallel()
+	s := tempStore(t)
+	post(t, s, bus.PostInput{Channel: "general", Author: "bo", Text: "nothing to run"})
+	m := open(t, s, "aviral", 44, 22)
+	press(m, "G", "enter", "e")
+	assertFrame(t, m, 44, 22)
+	if m.screen() != screenThread || !strings.Contains(screenText(m), "no shell commands in this message") {
+		t.Fatalf("e in a phone thread says nothing:\n%s", screenText(m))
+	}
+	press(m, "j")
+	if !strings.Contains(screenText(m), "‹ #general") {
+		t.Fatalf("the thread's title does not come back:\n%s", screenText(m))
+	}
+}
+
+func TestOwnRiskyCommandAsksFirst(t *testing.T) {
+	t.Parallel()
+	runner := &fakeRunner{}
+	m, _ := runPicker(t, "aviral", "```sh\nrm -rf build\n```", WithCommandRunner(runner))
+	press(m, "e")
+	if m.runPick == nil || len(runner.runs) != 0 {
+		t.Fatalf("e on your own risky command: picker %v, runs %+v", m.runPick != nil, runner.runs)
 	}
 }
 

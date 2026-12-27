@@ -15,6 +15,7 @@ const (
 	StatusReady     MissionStatus = "ready"
 	StatusRunning   MissionStatus = "running"
 	StatusWaiting   MissionStatus = "waiting"
+	StatusParked    MissionStatus = "parked"
 	StatusStopped   MissionStatus = "stopped"
 	StatusRetrying  MissionStatus = "retrying"
 	StatusSucceeded MissionStatus = "succeeded"
@@ -22,7 +23,7 @@ const (
 	StatusCanceled  MissionStatus = "canceled"
 )
 
-var Statuses = []MissionStatus{StatusReady, StatusRunning, StatusWaiting, StatusStopped, StatusRetrying, StatusSucceeded, StatusFailed, StatusCanceled}
+var Statuses = []MissionStatus{StatusReady, StatusRunning, StatusWaiting, StatusParked, StatusStopped, StatusRetrying, StatusSucceeded, StatusFailed, StatusCanceled}
 
 const (
 	legacyReview MissionStatus = "review"
@@ -58,6 +59,8 @@ type Move struct {
 	Captain string
 	Base    string
 	Note    string
+	Target  string
+	On      string
 	At      string
 }
 
@@ -87,26 +90,33 @@ var Transitions = []Row{
 	{StatusWaiting, "accept", StatusSucceeded, "the general accepts the checkpoint after the last step"},
 	{StatusWaiting, "retry", StatusRunning, "the pending checkpoint's step has attempts left"},
 	{StatusRunning, "retry", StatusRunning, "the unmerged step has attempts left"},
+	{StatusRunning, "park", StatusParked, "no checkpoint or question is pending and no run is still working"},
+	{StatusWaiting, "park", StatusParked, "no checkpoint or question is pending and no run is still working"},
+	{StatusParked, "unpark", StatusRunning, "what it waits for is settled, or someone sends it on"},
 	{StatusRunning, "stop", StatusStopped, "the general stops a running mission"},
 	{StatusWaiting, "stop", StatusStopped, "the general stops a waiting mission"},
+	{StatusParked, "stop", StatusStopped, "the general stops a parked mission"},
 	{StatusStopped, "resume", StatusRunning, "the mission was running before stop"},
 	{StatusStopped, "resume", StatusWaiting, "the mission was waiting before stop"},
+	{StatusStopped, "resume", StatusParked, "the mission was parked before stop"},
 	{StatusRetrying, "seat", StatusRunning, "a captain is seated for the next sortie"},
 	{StatusFailed, "reopen", StatusRunning, "the general reopens, from the current branch or from scratch"},
 	{StatusCanceled, "reopen", StatusRunning, "the general reopens, from the current branch or from scratch"},
 	{StatusReady, "cancel", StatusCanceled, "the general cancels"},
 	{StatusRunning, "cancel", StatusCanceled, "the general cancels"},
 	{StatusWaiting, "cancel", StatusCanceled, "the general cancels"},
+	{StatusParked, "cancel", StatusCanceled, "the general cancels"},
 	{StatusStopped, "cancel", StatusCanceled, "the general cancels"},
 	{StatusRetrying, "cancel", StatusCanceled, "the general cancels"},
 	{StatusReady, "close", StatusSucceeded, "the general closes the issue as completed"},
 	{StatusRunning, "close", StatusSucceeded, "the general closes the issue as completed"},
 	{StatusWaiting, "close", StatusSucceeded, "the general closes the issue as completed"},
+	{StatusParked, "close", StatusSucceeded, "the general closes the issue as completed"},
 	{StatusStopped, "close", StatusSucceeded, "the general closes the issue as completed"},
 	{StatusRetrying, "close", StatusSucceeded, "the general closes the issue as completed"},
 }
 
-var Events = []string{"start", "claim", "complete", "fail", "question", "answer", "accept", "retry", "stop", "resume", "seat", "reopen", "cancel", "close"}
+var Events = []string{"start", "claim", "complete", "fail", "question", "answer", "accept", "retry", "park", "unpark", "stop", "resume", "seat", "reopen", "cancel", "close"}
 
 type Role string
 
@@ -125,6 +135,8 @@ var Permissions = map[Action][]Role{
 	"define":   {RoleGeneral, RoleCommander},
 	"edit":     {RoleGeneral, RoleCommander},
 	"start":    {RoleGeneral},
+	"park":     {RoleGeneral, RoleCaptain},
+	"unpark":   {RoleGeneral, RoleCaptain},
 	"stop":     {RoleGeneral},
 	"resume":   {RoleGeneral},
 	"reopen":   {RoleGeneral},
@@ -236,7 +248,7 @@ func Transition(r Record, mv Move, actor string) (State, error) {
 	if s.Checkpoints == nil {
 		s.Checkpoints = map[string]CheckState{}
 	}
-	to, e := move(r.Mission, &s, mv)
+	to, e := move(r.Mission, &s, mv, actor)
 	if e != nil {
 		return State{}, e
 	}
@@ -270,7 +282,8 @@ func orList[T ~string](s []T) string {
 	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
 }
 
-func move(m Mission, s *State, mv Move) (MissionStatus, error) {
+func move(m Mission, s *State, mv Move, actor string) (MissionStatus, error) {
+	s.UnparkNote, s.UnparkActor = "", ""
 	switch mv.Event {
 	case "start":
 		openSortie(m, s, SortieStart, MissionBranch(m.Slug), mv)
@@ -347,6 +360,28 @@ func move(m Mission, s *State, mv Move) (MissionStatus, error) {
 		}
 		s.nextPending()
 		return StatusRunning, nil
+	case "park":
+		target := strings.TrimSpace(cmp.Or(mv.Target, mv.On))
+		if target == "" {
+			return "", Problem("usage", "park needs something to wait for: --on TARGET")
+		}
+		if s.Pending != "" || len(s.PendingReviews()) > 0 {
+			return "", Problem("invalid_move", "cannot park: a checkpoint is pending")
+		}
+		if s.Question != "" {
+			return "", Problem("invalid_move", "cannot park: a question is waiting for an answer")
+		}
+		for _, a := range s.Held() {
+			if lastReport(*a) != ProgressBlocked {
+				return "", Problem("invalid_move", "cannot park: run %s on %s is still working", a.ID, a.Step)
+			}
+		}
+		s.Parked = &Park{Target: target, Note: strings.TrimSpace(mv.Note), Actor: actor, At: cmp.Or(mv.At, Now())}
+		return StatusParked, nil
+	case "unpark":
+		s.Parked = nil
+		s.UnparkNote, s.UnparkActor = strings.TrimSpace(mv.Note), actor
+		return StatusRunning, nil
 	case "stop":
 		s.Stopped = s.Status
 		return StatusStopped, nil
@@ -372,11 +407,11 @@ func move(m Mission, s *State, mv Move) (MissionStatus, error) {
 		return StatusRunning, nil
 	case "cancel":
 		closeSortie(s, StatusCanceled, mv.At)
-		s.Stopped = ""
+		s.Stopped, s.Parked = "", nil
 		return StatusCanceled, nil
 	case "close":
 		closeSortie(s, StatusSucceeded, mv.At)
-		s.Stopped, s.Question, s.Pending, s.Current = "", "", "", ""
+		s.Stopped, s.Question, s.Pending, s.Current, s.Parked = "", "", "", "", nil
 		return StatusSucceeded, nil
 	}
 	return "", Problem("invalid_move", "%s is no mission move", mv.Event)
@@ -398,6 +433,16 @@ func failStep(m Mission, s *State, mv Move, ss StepState) MissionStatus {
 		return StatusRetrying
 	}
 	return StatusFailed
+}
+
+func lastReport(a Attempt) ProgressStatus {
+	if n := len(a.Progress); n > 0 {
+		return a.Progress[n-1].Status
+	}
+	if n := len(a.Reports); n > 0 {
+		return a.Reports[n-1].Status
+	}
+	return ProgressWorking
 }
 
 func settle(m Mission, s *State, mv Move) MissionStatus {

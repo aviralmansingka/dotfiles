@@ -208,7 +208,7 @@ func cmdHolotable(a Args, parseErr error) int {
 			return emit(nil, err)
 		}
 		go tasks.Run(ctx, every)
-		opts = append(opts, holotable.WithTasks(tasks), holotable.WithProjects(holotable.NewDemoProjects()), holotable.WithMissions(holotable.NewDemoMissions(time.Now())), holotable.WithMissionRepo("dotfiles"))
+		opts = append(opts, holotable.WithTasks(tasks), holotable.WithProjects(holotable.NewDemoProjects()), holotable.WithMissions(holotable.NewDemoMissions(time.Now())), holotable.WithMissionRepo("dotfiles"), holotable.WithTickets(holotable.NewDemoTickets(time.Now())))
 	}
 	if !a.Has("demo") {
 		go followTrackers(ctx, statePath(a), s, 10*time.Second, false, func(context.Context, error) {})
@@ -216,6 +216,7 @@ func cmdHolotable(a Args, parseErr error) int {
 		if projects, ok := holotableProjectSource(statePath(a), s); ok {
 			opts = append(opts, projects)
 		}
+		opts = append(opts, holotableTickets(ctx, s)...)
 		opts = append(opts, holotableMissions(statePath(a), s)...)
 		if st, err := storeOn(statePath(a), s); err == nil {
 			go followUsage(ctx, newApp(st, "mission holotable"), s, func(error) {})

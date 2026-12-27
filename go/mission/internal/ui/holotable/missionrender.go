@@ -15,6 +15,15 @@ import (
 
 var laneNames = map[MissionLane]string{LaneCall: "YOUR CALL", LaneRunning: "RUNNING", LaneReady: "READY", LaneDone: "DONE"}
 
+const parkedIcon = "⚑"
+
+func parkedNotice(c MissionCard) string {
+	if c.Parked == "" {
+		return "parked"
+	}
+	return "parked · waits for " + c.Parked
+}
+
 func (m *Model) missionLaneColor(l MissionLane) color.Color {
 	switch l {
 	case LaneCall:
@@ -32,10 +41,17 @@ func (m *Model) laneMark(l MissionLane) string {
 	return m.pal.fg(m.missionLaneColor(l)).Render(icon)
 }
 
+func (m *Model) liveColor(s MissionStep) color.Color {
+	if s.Working && !m.motion.off && !m.motion.blinkOn {
+		return m.pal.faint
+	}
+	return m.pal.stateClaimed
+}
+
 func (m *Model) stepIcon(s MissionStep) string {
 	switch {
 	case s.Live:
-		return m.pal.fg(m.pal.stateClaimed).Render("◉")
+		return m.pal.fg(m.liveColor(s)).Render("◉")
 	case s.Status == "passed":
 		return m.pal.fg(m.pal.muted).Render("✓")
 	case s.Status == "failed":
@@ -111,11 +127,8 @@ func (m *Model) currentStep(c MissionCard) (MissionStep, bool) {
 }
 
 func (m *Model) runsOn(s MissionStep) string {
-	if s.Live && s.Running == "" {
-		return m.pal.fg(m.pal.stateClaimed).Render("model not recorded")
-	}
-	if s.Running != "" {
-		run := m.pal.fg(m.pal.stateClaimed).Render(s.Running)
+	if s.Live || s.Running != "" {
+		run := m.pal.fg(m.pal.stateClaimed).Render(cmp.Or(s.Running, "default"))
 		if s.Model != "" && s.Model != s.Running {
 			run += m.pal.fg(m.pal.stateBlocked).Render(" ↻")
 		}
@@ -151,6 +164,12 @@ func (m *Model) cardLines(c MissionCard, in int) []string {
 			}
 		}
 	case LaneRunning:
+		if mission.MissionStatus(c.Status) == mission.StatusParked {
+			for _, row := range wrapWords(parkedIcon+" "+parkedNotice(c), max(1, in)) {
+				l = append(l, muted.Render(row))
+			}
+			break
+		}
 		live := slices.DeleteFunc(slices.Clone(c.Steps), func(s MissionStep) bool { return !s.Live })
 		if len(live) == 0 && ok {
 			live = append(live, cur)
@@ -266,7 +285,12 @@ func (m *Model) behindLines(cards []MissionCard, w int) []string {
 			out = append(out, m.pal.fg(m.pal.alert).Render(line)+muted.Render(" · "+why))
 		default:
 			out = append(out, m.pal.fg(m.pal.alert).Render(line))
-			for _, l := range wrapWords(why, w-2) {
+			rows := wrapWords(why, w-2)
+			if m.phone() && len(rows) > 3 {
+				rows = rows[:3]
+				rows[2] = strings.TrimRight(fit(rows[2], w-3), " ") + "…"
+			}
+			for _, l := range rows {
 				out = append(out, muted.Render("  "+l))
 			}
 		}
@@ -408,7 +432,7 @@ func (m *Model) keyHints(pairs ...string) string {
 func (m *Model) lanePill(c MissionCard) string {
 	name := laneNames[c.Lane]
 	switch mission.MissionStatus(c.Status) {
-	case mission.StatusStopped, mission.StatusFailed, mission.StatusCanceled:
+	case mission.StatusStopped, mission.StatusFailed, mission.StatusCanceled, mission.StatusParked:
 		name = strings.ToUpper(c.Status)
 	}
 	return m.pill(m.missionLaneColor(c.Lane), m.pal.pillText, true, name)
@@ -426,6 +450,11 @@ func (m *Model) missionHead(c MissionCard, in int) []string {
 	}
 	if c.Captain != "" {
 		head[1] += muted.Render("  ·  captain ") + m.pal.fg(m.pal.roleCaptain).Render(c.Captain)
+	}
+	if mission.MissionStatus(c.Status) == mission.StatusParked {
+		for _, row := range wrapWords(parkedIcon+" "+parkedNotice(c), in) {
+			head = append(head, muted.Render(row))
+		}
 	}
 	head = append(head, "")
 	for i, l := range wrapWords(c.Goal, in-7) {
@@ -610,12 +639,10 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 	}
 	tr := bright.Render("trooper  ") + muted.Render(s.Harness+" · ")
 	switch {
-	case s.Live && s.Running == "":
-		tr += muted.Render("the running attempt recorded no model")
 	case s.Live && s.Model != "" && s.Model != s.Running:
-		tr += m.pal.fg(m.pal.stateClaimed).Render(s.Running) + muted.Render(" now ") + m.pal.fg(m.pal.stateBlocked).Render("↻ ") + bright.Render(s.Model) + muted.Render(" next")
+		tr += m.pal.fg(m.pal.stateClaimed).Render(cmp.Or(s.Running, "default")) + muted.Render(" now ") + m.pal.fg(m.pal.stateBlocked).Render("↻ ") + bright.Render(s.Model) + muted.Render(" next")
 	case s.Live:
-		tr += m.pal.fg(m.pal.stateClaimed).Render(s.Running) + muted.Render(" now")
+		tr += m.pal.fg(m.pal.stateClaimed).Render(cmp.Or(s.Running, "default")) + muted.Render(" now")
 	default:
 		tr += text.Render(cmp.Or(s.Model, "default"))
 	}
@@ -646,13 +673,13 @@ func (m *Model) inspector(c MissionCard, w int) []string {
 			mark := muted.Render(a.Status)
 			switch {
 			case a.Active:
-				mark = m.pal.fg(m.pal.stateClaimed).Render("◉ running")
+				mark = m.pal.fg(m.liveColor(s)).Render("◉ running")
 			case a.Status == "succeeded":
 				mark = m.pal.fg(m.pal.stateReady).Render("✓")
 			case a.Status == "failed":
 				mark = m.pal.fg(m.pal.alert).Render("✗ failed")
 			}
-			row := muted.Render(fmt.Sprintf("#%d  ", n+1)) + text.Render(cmp.Or(a.Model, "model not recorded")) + "  " + mark
+			row := muted.Render(fmt.Sprintf("#%d  ", n+1)) + text.Render(cmp.Or(a.Model, "default")) + "  " + mark
 			if a.Agent != "" {
 				row += muted.Render("  " + a.Agent)
 			}

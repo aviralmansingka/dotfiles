@@ -13,7 +13,7 @@ sleep 0.3
 key G
 sleep 0.2
 
-key Space e
+key e
 wait /Run commands/
 expect /captain-runs \(agent\)/
 expect /\[x\] 3  git push --force-with-lease.*rewrites remote history/
@@ -29,11 +29,11 @@ sleep 0.2
 expect-not /runs 1 flagged/
 
 key Enter
-wait /runs need Rex/
+wait /runs need Rex; y copies them instead/
+key q
+sleep 0.2
 expect-not /Run commands/
 
-key space
-sleep 0.2
 key Space e
 wait /Run commands/
 key Escape

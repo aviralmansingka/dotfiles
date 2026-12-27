@@ -12,7 +12,7 @@ const endpoint = "https://api.linear.app/graphql"
 
 var defaults = map[mission.MissionStatus]string{
 	mission.StatusReady: "Todo", mission.StatusStopped: "Todo",
-	mission.StatusRunning: "In Progress", mission.StatusRetrying: "In Progress",
+	mission.StatusRunning: "In Progress", mission.StatusParked: "In Progress", mission.StatusRetrying: "In Progress",
 	mission.StatusWaiting: "In Review", mission.StatusSucceeded: "Done",
 	mission.StatusFailed: "Canceled", mission.StatusCanceled: "Canceled",
 }

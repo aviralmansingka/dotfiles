@@ -328,6 +328,8 @@ func (m *Model) swipe(g gesture) tea.Cmd {
 		m.focus = PaneSidebar
 	case right && from == zoneMission && m.msn.pick == nil && m.msn.note == nil:
 		m.closeCard()
+	case right && from == zoneMain && m.view.kind == entryTickets:
+		m.closeTicket()
 	}
 	return nil
 }

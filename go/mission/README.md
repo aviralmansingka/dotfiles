@@ -46,7 +46,7 @@ mission repo add scratch --checkout ~/scratch --tracker none
 GitHub uses `GITHUB_TOKEN` or the token from `gh auth token`. Linear uses
 `LINEAR_API_KEY` and a team key or UUID. Keep credentials out of the catalog.
 Repeat `--linear-state STATUS=NAME` to override these defaults:
-`ready` and `stopped` → Todo, `running` and `retrying` → In Progress,
+`ready` and `stopped` → Todo, `running`, `parked` and `retrying` → In Progress,
 `waiting` → In Review, `succeeded` → Done, `failed` and `canceled` → Canceled.
 A destination change fails with the names of missions with tickets or pending writes.
 
@@ -713,15 +713,16 @@ phone, a long press opens the same menu.
 | Screen | Its own keys |
 |---|---|
 | Channel list | `]` next channel with unread |
-| Channel | `i` write, `r` reply, `]` next channel with unread |
-| Thread | `i` write, `a` answer, `m` maximize |
+| Channel | `i` write, `r` reply, `e` run its commands, `o` open the agent, `]` next channel with unread |
+| Thread | `i` write, `a` answer, `e` run its commands, `o` open the agent, `m` maximize |
 | Inbox | `d` done, `s` snooze, `r` reply, `a` answer |
 | Tags | `r` reply |
 | Tasks | `h` `l` state |
 | Task | `a` accept, resume or unblock |
-| Missions | `h` `l` lane, `s` run, `n` new, `d` show or hide finished |
-| Mission | `s` run, `a` answer, `m` model, `e` spec edits |
+| Missions | `h` `l` lane, `s` run, `n` new, `d` show or hide finished, `c` open the chat |
+| Mission | `s` run, `a` answer, `m` model, `e` spec edits, `o` open the agent, `c` open the chat |
 | Spec edits | `a` accept or send back, `e` ask Cody |
+| Tickets | `d` open or finished |
 | Clones | `h` `l` day or turn, `w` range; inside a day also `+` `-` zoom and `o` open the agent |
 | Projects | `n` new, `x` mark |
 | Decisions | `1`–`9` pick, `i` your own words, `h` `l` next decision, `enter` send |
@@ -740,8 +741,8 @@ phone, a long press opens the same menu.
 
 Getting around (S05):
 
-- `g` goes to `i` Inbox, `c` Channels, `@` Tags, `t` Tasks, `m` Missions, `l` Clones, `p`
-  Projects, `s` Scheduled, `d` Decisions, `g` the top of the list and `o` back to where you
+- `g` goes to `i` Inbox, `c` Channels, `@` Tags, `t` Tasks, `m` Missions, `k` Tickets, `l`
+  Clones, `p` Projects, `s` Scheduled, `d` Decisions, `g` the top of the list and `o` back to where you
   were. `g c` focuses the sidebar's channels, with the cursor on the last one, so `j`/`k`
   and `enter` pick a channel.
 - `/` finds places by name, messages by their words, and actors; picking an actor filters
@@ -760,8 +761,10 @@ Getting around (S05):
 - `space` `+` lists 👍 ❤ 👀 ✅ 🎉 😄; `1`–`6` toggles your reaction. A click on a reaction
   pill toggles it too.
 - While the composer has text, Holotable marks you typing in that channel or thread, at
-  most every 2 s. Others typing there show faintly above the composer, as
-  `aviral is typing…`, until their 5 s presence lapses or they post. Agents use
+  most every 2 s. Others typing there show faintly above the composer, all by name after
+  one spinner (`⠋ cody, rex`), until their 5 s presence lapses or they post. On a phone
+  the names sit right above the action bar. `MISSION_HOLOTABLE_MOTION=off` shows a still
+  `●` instead. Agents use
   `mission typing`, and a Pi clone types in the thread of a mention while its turn runs.
 - `space` `L` toggles a label on the selected message: type `blocked`, `done` or `k=v` and
   press `enter`. Labels show as tags after the text; a card hides the ones its head
@@ -785,7 +788,7 @@ Getting around (S05):
 - `space` `v` views the selected message's attachment (`1`–`9` picks), and a click or tap on a
   `📎` chip or an image preview does the same: a full-screen box, or a `‹` sheet on a phone. `j`/`k`, `ctrl+d`/`ctrl+u`,
   `gg`/`G` and the wheel scroll it, `o` opens the file in the default app
-  (as `space` `o` does), and `esc` closes it. Images (PNG, JPEG, GIF, WebP) use kitty graphics
+  (as `space` `O` does), and `esc` closes it. Images (PNG, JPEG, GIF, WebP) use kitty graphics
   with Unicode placeholders in kitty and ghostty (`KITTY_WINDOW_ID`, a `TERM` naming
   either, or `TERM_PROGRAM=ghostty`), also inside tmux, where Holotable asks tmux for
   the client's terminal and wraps the graphics in DCS passthrough (`set -g
@@ -861,12 +864,20 @@ Missions, decisions and agents:
   archives or restores the marks together.
   The channels of missions that succeeded or were canceled sit under a `▸ N finished` row at the
   end of their section, with their unread count; `enter` or a tap on it shows or hides them.
-- `space` `O` opens the agent behind the selected message in Rex: it focuses or maximizes a
-  live pane, or revives a finished session, an ended captain's included. `o` on a Clones lane
-  does the same, or opens the thread of a dispatch turn.
-  Outside Rex it copies the `mission open --actor` command.
-- `space` `e` lists the shell commands in the selected message. Pick some and press `enter` to
-  run them in Rex floats, or `y` to copy them, which also works outside Rex.
+- `o` opens the agent behind the selected message in Rex, and `space` `o` does the same: it
+  focuses or maximizes a live pane, or revives a finished session, an ended captain's
+  included. `o` on a mission step opens that step's agent. `o` on a Clones lane does the
+  same, or opens the thread of a dispatch turn. Outside Rex it copies the
+  `mission open --actor` command.
+- **Tickets** (`g k`) lists every open ticket of the repos tracked in Linear, whether or not it is a
+  mission (◆ marks those). `enter` shows a ticket's text, `d` switches to finished ones and `/`
+  filters. It only reads: listing a ticket changes nothing in Linear and starts no agent. The bus
+  server reads Linear, so other machines need no key. `mission tickets [REPO] [--finished]`
+  prints the same list.
+- `e` in a channel or a thread lists the shell commands in the selected message's code blocks;
+  elsewhere it is `space` `e`. `space` picks, `enter` runs the picked ones in Rex floats and `q`
+  closes the list. `y` copies them, which also works outside Rex. Your own message with one
+  command runs at once, unless the command is flagged as risky.
 
 One breakpoint table sets the layout: a phone (below 60 columns) and a narrow terminal
 (60–99 columns, or 20 rows or fewer) get a drawer instead of the sidebar; 100 columns and

@@ -67,12 +67,18 @@ type motion struct {
 	folds          map[foldKey]*spring
 	fling          fling
 	ticking        bool
+	blinkOn        bool
+	blinkTicking   bool
 }
 
 type frameMsg struct{}
 
+type blinkMsg struct{}
+
+const blinkPeriod = 600 * time.Millisecond
+
 func newMotion() motion {
-	return motion{off: os.Getenv(MotionEnv) == "off", folds: map[foldKey]*spring{}, max: spring{k: &snappy}}
+	return motion{off: os.Getenv(MotionEnv) == "off", folds: map[foldKey]*spring{}, max: spring{k: &snappy}, blinkOn: true}
 }
 
 // fold is how far k's message is unfolded, aiming it at open. A message
@@ -111,6 +117,7 @@ func (mo *motion) step() {
 // still lands every spring on its target.
 func (mo *motion) still() {
 	mo.off = true
+	mo.blinkOn = true
 	mo.springs(func(s *spring) { s.pos, s.vel = s.to, 0 })
 }
 
@@ -133,6 +140,14 @@ func (m *Model) frame() tea.Cmd {
 	}
 	m.motion.ticking = true
 	return m.tick(time.Second/frameRate, func(time.Time) tea.Msg { return frameMsg{} })
+}
+
+func (m *Model) startBlink() tea.Cmd {
+	if m.motion.off || m.motion.blinkTicking || m.tick == nil || !m.missionsWorking() {
+		return nil
+	}
+	m.motion.blinkTicking = true
+	return m.tick(blinkPeriod, func(time.Time) tea.Msg { return blinkMsg{} })
 }
 
 // eased is n scaled by f, rounded to a whole column or row.

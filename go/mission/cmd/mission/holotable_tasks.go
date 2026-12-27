@@ -42,7 +42,7 @@ func holotableMissions(vault string, store missionBus) []holotable.Option {
 	s := newApp(st, "mission holotable")
 	s.Beats = storeBeats{store}
 	opts := []holotable.Option{
-		holotable.WithMissions(holotable.LedgerMissions{Source: &missionboard.Source{Views: s.views(), Definer: s.definer(), Edits: s.proposals(), Bus: store, Outbox: store, Repos: store}}),
+		holotable.WithMissions(holotable.LedgerMissions{Source: &missionboard.Source{Views: s.views(), Definer: s.definer(), Edits: s.proposals(), Bus: store, Beats: s.Beats, Outbox: store, Repos: store}}),
 		holotable.WithMissionModels(missionModels(os.Getenv("MISSION_MODELS"))),
 	}
 	if repos, err := st.Repos(); err == nil {

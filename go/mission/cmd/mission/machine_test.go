@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,45 @@ func TestARestartedMachineBringsBackItsCaptainAndRunningStep(t *testing.T) {
 	}
 	if back, e = (sortie.Recovery{Sorties: d.s.sorties()}).Recover(later); e != nil || len(back) != 0 {
 		t.Fatalf("a second pass recovered %+v, %v", back, e)
+	}
+}
+
+func TestARestartedMachineBringsBackItsParkedCaptainAndKeepsItParked(t *testing.T) {
+	d, _ := newPaneDesk(t)
+	d.ledger(t, func(r *mission.Record) {
+		r.State.Status = mission.StatusParked
+		r.State.Parked = &mission.Park{Target: "dotfiles/other", Note: "wait for the merge", Actor: "general", At: mission.Now()}
+		a := &r.State.Attempts[0]
+		a.Status, a.Ended, a.ProcessExited, a.PID = mission.AttemptRunning, "", false, os.Getpid()
+	})
+	later := time.Now().Add(time.Minute)
+	if back, e := (sortie.Recovery{Sorties: d.s.sorties()}).Recover(time.Time{}); e != nil || len(back) != 0 {
+		t.Fatalf("a seated captain was seated again: %+v, %v", back, e)
+	}
+	d.rex.restart()
+	d.rex.log = nil
+	back, e := (sortie.Recovery{Sorties: d.s.sorties()}).Recover(later)
+	must(t, e)
+	if len(back) != 1 || back[0].Handle != d.h {
+		t.Fatalf("recovered %+v", back)
+	}
+	windows := append(d.rex.args("session.new_window"), d.rex.args("session.new_split")...)
+	if len(windows) != 1 {
+		t.Fatalf("windows = %+v", windows)
+	}
+	if _, line := paneSpec(windows[0]); !strings.Contains(line, "'captain' '"+d.h+"' '--sortie' '1' '--resume'") {
+		t.Fatalf("the captain runs %s", line)
+	}
+	after := load(t, d.s, d.h)
+	if after.State.Status != mission.StatusParked || after.State.Parked == nil || after.State.Parked.Target != "dotfiles/other" {
+		t.Fatalf("after reboot: %s %+v", after.State.Status, after.State.Parked)
+	}
+	dir, e := d.s.Store.Dir(d.h)
+	must(t, e)
+	brief, e := os.ReadFile(filepath.Join(dir, "captain-brief.md"))
+	must(t, e)
+	if !strings.Contains(string(brief), "dotfiles/other") || !strings.Contains(string(brief), "Start nothing") {
+		t.Fatalf("parked captain brief:\n%s", brief)
 	}
 }
 

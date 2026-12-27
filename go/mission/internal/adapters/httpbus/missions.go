@@ -12,11 +12,11 @@ import (
 )
 
 var (
-	_ missions.Missions        = (*Client)(nil)
-	_ missions.Outbox          = (*Client)(nil)
-	_ missions.Repos           = (*Client)(nil)
-	_ missions.Projects        = (*Client)(nil)
-	_ missions.TrackerProjects = (*Client)(nil)
+	_ missions.Missions = (*Client)(nil)
+	_ missions.Outbox   = (*Client)(nil)
+	_ missions.Repos    = (*Client)(nil)
+	_ missions.Projects = (*Client)(nil)
+	_ missions.Trackers = (*Client)(nil)
 )
 
 const missionCallLimit = 16 << 20
@@ -60,6 +60,10 @@ type outboxRetryArgs struct {
 	ID     string    `json:"id"`
 	At     time.Time `json:"at"`
 	Cause  string    `json:"cause"`
+}
+
+type ticketsArgs struct {
+	Finished bool `json:"finished"`
 }
 
 type nameArgs struct {
@@ -116,6 +120,12 @@ func missionMethods() map[string]method {
 				return nil, fmt.Errorf("%w: this bus server reads no trackers", bus.ErrInvalid)
 			}
 			return h.Trackers.TrackerProjects(ctx)
+		}),
+		"mission_tracker_tickets": call(false, func(ctx context.Context, h *Handler, p string, a ticketsArgs) (any, error) {
+			if h.Trackers == nil {
+				return nil, fmt.Errorf("%w: this bus server reads no trackers", bus.ErrInvalid)
+			}
+			return h.Trackers.TrackerTickets(ctx, a.Finished)
 		}),
 		"mission_project_put": call(false, func(ctx context.Context, h *Handler, p string, pr mission.Project) (any, error) {
 			return nil, h.Backend.PutMissionProject(ctx, pr)
@@ -180,6 +190,10 @@ func (c *Client) MissionProjects(ctx context.Context) ([]mission.Project, error)
 
 func (c *Client) TrackerProjects(ctx context.Context) ([]mission.TrackerProject, error) {
 	return get[[]mission.TrackerProject](c, ctx, "mission_tracker_projects", struct{}{})
+}
+
+func (c *Client) TrackerTickets(ctx context.Context, finished bool) ([]mission.TrackerTicket, error) {
+	return get[[]mission.TrackerTicket](c, ctx, "mission_tracker_tickets", ticketsArgs{Finished: finished})
 }
 
 func (c *Client) PutMissionProject(ctx context.Context, p mission.Project) error {

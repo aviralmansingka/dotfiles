@@ -31,6 +31,7 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/missions"
 	"mission.local/prototype/internal/ports/proc"
+	"mission.local/prototype/internal/ports/pulls"
 )
 
 var beatInterval = 30 * time.Second
@@ -53,6 +54,7 @@ type app struct {
 	Version    func() string
 	Writer     string
 	Projects   missions.Projects
+	Pulls      pulls.Reader
 	Dispatches func() bool
 	First      func(session, window string) error
 }

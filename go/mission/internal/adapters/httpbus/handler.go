@@ -60,7 +60,7 @@ const Admin = "*"
 type Handler struct {
 	Backend  Backend
 	Tokens   map[string]string
-	Trackers missions.TrackerProjects
+	Trackers missions.Trackers
 	// MaxWait caps a long-poll; zero means MaxWait.
 	MaxWait time.Duration
 }

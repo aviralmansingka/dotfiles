@@ -86,6 +86,9 @@ func (m *Model) mainRows() int {
 		}
 		return max(1, rows)
 	}
+	if m.view.kind == entryTickets && m.mode == ModeNormal {
+		return max(1, m.height-head)
+	}
 	return max(1, m.height-head-len(m.dock(m.mainLaid(), false)))
 }
 
@@ -630,6 +633,8 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		lead, label = "  ◉ ", r.label
 	case entryMissions:
 		lead, label = "  ◆ ", r.label
+	case entryTickets:
+		lead, label = "  ▤ ", r.label
 	case entryScheduled:
 		lead, label = "  ⏲ ", r.label
 	case entryProjects:
@@ -650,7 +655,7 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		style = m.pal.fg(m.pal.faint)
 	case r.unread > 0:
 		style = m.pal.fg(m.pal.bright).Bold(true)
-	case r.kind == entryInbox || r.kind == entryThreads || r.kind == entryTasks || r.kind == entryScheduled || r.kind == entryProjects || r.kind == entryClones || r.kind == entryMissions:
+	case r.kind == entryInbox || r.kind == entryThreads || r.kind == entryTasks || r.kind == entryScheduled || r.kind == entryProjects || r.kind == entryClones || r.kind == entryMissions || r.kind == entryTickets:
 		style = m.pal.fg(m.pal.text)
 	}
 	if selected {
@@ -743,6 +748,11 @@ func (m *Model) paneHead(w int) (string, string) {
 		title, sub = "★ Thread #"+m.view.path, "followed thread"
 	case entryScheduled:
 		title, sub = "⏲ Scheduled", "enter cancels, edits or repeats one"
+	case entryTickets:
+		if _, ok := m.openTicket(); ok {
+			return "▤ " + m.tickets.open, m.ticketsSub()
+		}
+		return "▤ Tickets", m.ticketsSub()
 	case entryProjects:
 		return "▣ Projects", m.projectsSub()
 	case entryClones:
@@ -796,7 +806,7 @@ func (m *Model) mainPane(w, h int) []string {
 	case m.mode == ModeFilter || m.mode == ModeLabel:
 		lines = append(lines, list...)
 		lines = append(lines, m.composerBox(w, m.filter.View(), true, "")...)
-	case m.view.kind != entryTasks && m.view.kind != entryClones:
+	case m.view.kind != entryTasks && m.view.kind != entryClones && m.view.kind != entryTickets:
 		m.popup(list, w, false)
 		lines = append(lines, list...)
 		lines = append(lines, m.dock(w, false)...)
@@ -1117,6 +1127,8 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 		return m.taskLines(w)
 	case m.opened && m.view.kind == entryProjects:
 		return m.projectLines(w)
+	case m.opened && m.view.kind == entryTickets:
+		return m.ticketLines(w)
 	case m.opened && m.view.kind == entryClones:
 		return m.clonesLines(w)
 	case m.loading || !m.opened:

@@ -2,12 +2,14 @@ package linear
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
 	"mission.local/prototype/internal/adapters/linear/linearfake"
 	"mission.local/prototype/internal/ports/missions"
 	"mission.local/prototype/internal/ports/missions/missionstest"
+	"mission.local/prototype/internal/ports/missions/specmd"
 )
 
 func fakeSpecs(t *testing.T) (*Specs, *linearfake.Server) {
@@ -67,7 +69,70 @@ func missionViews(key, state string, assign bool) missions.View {
 	return missions.View{Items: []missions.ItemView{{Key: key, State: state, Assign: assign}}}
 }
 
+func TestALongModelNameStaysALabel(t *testing.T) {
+	s, _ := fakeSpecs(t)
+	ctx := context.Background()
+	model50 := strings.Repeat("m", 44)
+	model70 := strings.Repeat("n", 64)
+	spec := missionstest.SmokeSpec()
+	spec.Mission.Labels["captain_model"] = strings.Repeat("c", 60)
+	spec.Mission.Steps[0].Labels["model"] = model50
+	spec.Mission.Steps[1].Labels["model"] = model70
+	tk, err := s.Publish(ctx, spec, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := s.Fetch(ctx, tk, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if specmd.Hash(snap.Spec.Mission) != specmd.Hash(spec.Mission) {
+		t.Fatalf("fetched spec differs: %+v", snap.Spec.Mission)
+	}
+	if got := snap.Spec.Mission.Steps[0].Labels["model"]; got != model50 {
+		t.Fatalf("model %q, want %q", got, model50)
+	}
+	if got := snap.Spec.Mission.Steps[1].Labels["model"]; got != model70 {
+		t.Fatalf("model %q, want %q", got, model70)
+	}
+	if got := snap.Spec.Mission.Labels["captain_model"]; got != strings.Repeat("c", 60) {
+		t.Fatalf("captain_model %q", got)
+	}
+	tooLong := missionstest.SmokeSpec()
+	tooLong.Mission.Steps[3].Labels["model"] = strings.Repeat("x", 81)
+	if _, err := s.Publish(ctx, tooLong, &tk); err == nil {
+		t.Fatal("a label name over 80 characters was accepted")
+	}
+}
+
 func TestLiveCheckPassesAgainstTheFake(t *testing.T) {
 	s, _ := fakeSpecs(t)
 	missionstest.RunLive(t, s, "fake")
+}
+
+func TestParkedUsesInProgressUnlessOverridden(t *testing.T) {
+	for _, tc := range []struct {
+		name, override, want string
+	}{
+		{"default", "", "st-progress"},
+		{"override", "In Review", "st-review"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, lin := fakeSpecs(t)
+			if tc.override != "" {
+				s.States = map[string]string{"parked": tc.override}
+			}
+			ctx := context.Background()
+			tk, err := s.Publish(ctx, missionstest.SmokeSpec(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Project(ctx, tk, missionViews("", "parked", false)); err != nil {
+				t.Fatal(err)
+			}
+			if top, ok := lin.Issue(tk.ID); !ok || top.State != tc.want {
+				t.Fatalf("parked issue state = %+v, want %s", top, tc.want)
+			}
+		})
+	}
 }

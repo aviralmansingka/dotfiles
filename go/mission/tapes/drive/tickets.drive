@@ -1,0 +1,43 @@
+# The Tickets page under holotable --demo: every open Linear ticket by state,
+# one ticket's text, the finished ones and the filter, then the same by touch.
+# From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/tickets.drive
+size 140x40
+start holotable --demo
+wait /▤ Tickets/
+key g k
+wait /7 open/
+expect /In Progress 1/
+expect /SHOP-31 +Checkout loses the discount code +Urgent · ana/
+expect /◆ Warn when stock runs low/
+expect /Backlog 2/
+expect-not /SHOP-9/
+capture tickets-open
+key Enter
+wait /▤ SHOP-31/
+expect /WELCOME10/
+expect /view only/
+capture tickets-one
+key Escape
+wait /7 open/
+key d
+wait /2 finished/
+expect /SHOP-9 /
+expect-not /SHOP-31/
+capture tickets-finished
+key d
+wait /7 open/
+key /
+type stock
+key Enter
+wait /2 open of 7|1 open of 7/
+expect /SHOP-28/
+expect-not /SHOP-31/
+capture tickets-filter
+key Escape
+wait /7 open/
+
+size 48x40
+wait /≡ .*Tickets/
+expect /SHOP-31/
+capture tickets-phone

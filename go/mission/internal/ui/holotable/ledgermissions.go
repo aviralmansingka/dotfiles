@@ -71,14 +71,14 @@ func fromBoard(c missionboard.Card) MissionCard {
 	v := MissionCard{
 		Handle: c.Handle, Repo: c.Repo, Title: c.Title, Goal: c.Goal, Status: c.Status, Lane: MissionLane(c.Lane),
 		Ticket: c.Ticket, TicketURL: c.TicketURL, Captain: c.Captain, Revision: c.Revision, Created: c.Created,
-		Target: c.Target, Waiting: c.Waiting, SyncError: c.SyncError, Edits: c.Edits, Allows: c.Allows,
+		Target: c.Target, Parked: c.Parked, Waiting: c.Waiting, SyncError: c.SyncError, Edits: c.Edits, Allows: c.Allows,
 	}
 	for _, ch := range c.Conflict {
 		v.Conflict = append(v.Conflict, MissionChange(ch))
 	}
 	for _, s := range c.Steps {
 		st := MissionStep{ID: s.ID, Title: s.Title, Needs: s.Needs, Status: s.Status, Harness: s.Harness, Model: s.Model, Running: s.Running,
-			Live: s.Live, Frozen: s.Frozen, Judge: s.Judge, Judged: s.Judged, Agent: s.Agent, Budget: s.Budget, Acceptance: s.Acceptance, Retry: s.Retry}
+			Live: s.Live, Working: s.Working, Frozen: s.Frozen, Judge: s.Judge, Judged: s.Judged, Agent: s.Agent, Budget: s.Budget, Acceptance: s.Acceptance, Retry: s.Retry}
 		for _, ch := range s.Checks {
 			st.Checks = append(st.Checks, MissionCheck{Name: ch.Name, Verdict: ch.Verdict})
 		}

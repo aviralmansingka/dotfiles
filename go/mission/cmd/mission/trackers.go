@@ -14,11 +14,13 @@ import (
 	"mission.local/prototype/internal/adapters/linear"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/review"
+	"mission.local/prototype/internal/app/settle"
 	"mission.local/prototype/internal/app/trackersync"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/grant"
 	"mission.local/prototype/internal/ports/missions"
+	"mission.local/prototype/internal/ports/pulls"
 )
 
 func tracked(repo mission.Repo) bool { return repo.Tracker == "github" || repo.Tracker == "linear" }
@@ -34,7 +36,7 @@ func specsFor(repo mission.Repo) (missions.Specs, error) {
 		if gh != nil {
 			s.Token = func(ctx context.Context) (string, error) {
 				g, err := gh.Issue(ctx, grant.Request{Actor: "mission-sync", Repos: []string{repo.GitHubRepo},
-					Permissions: map[string]string{"issues": "write", "metadata": "read"}, Until: time.Now().Add(30 * time.Minute)})
+					Permissions: map[string]string{"issues": "write", "metadata": "read", "pull_requests": "read"}, Until: time.Now().Add(30 * time.Minute)})
 				return g.Env["GITHUB_TOKEN"], err
 			}
 		}
@@ -179,6 +181,11 @@ func (s *app) refresh(ctx context.Context, b bus.Links, full bool) (trackerPass,
 	if err := b.SetSyncCursor(ctx, trackerSystem, trackerTried, out.Next.Format(time.RFC3339Nano)); err != nil {
 		return out, err
 	}
+	errs := []error{s.syncTrackers(ctx, b, full, &out), s.settleParked(ctx)}
+	return out, errors.Join(errs...)
+}
+
+func (s *app) syncTrackers(ctx context.Context, b bus.Links, full bool, out *trackerPass) error {
 	sync := s.tracker()
 	var errs []error
 	for {
@@ -191,11 +198,11 @@ func (s *app) refresh(ctx context.Context, b bus.Links, full bool) (trackerPass,
 	}
 	pulled, err := cursorTime(ctx, b, trackerCursor)
 	if err != nil {
-		return out, errors.Join(append(errs, err)...)
+		return errors.Join(append(errs, err)...)
 	}
 	links, linked, err := s.trackerLinks(ctx, b)
 	if err != nil {
-		return out, errors.Join(append(errs, err)...)
+		return errors.Join(append(errs, err)...)
 	}
 	full = full || links != linked
 	out.Since = pulled.Add(-time.Minute)
@@ -203,13 +210,32 @@ func (s *app) refresh(ctx context.Context, b bus.Links, full bool) (trackerPass,
 		out.Since, full = out.Next.Add(-24*time.Hour), true
 	}
 	if err := sync.Pull(ctx, out.Since, full); err != nil {
-		return out, errors.Join(append(errs, err)...)
+		return errors.Join(append(errs, err)...)
 	}
 	errs = append(errs, b.SetSyncCursor(ctx, trackerSystem, trackerCursor, out.Next.Format(time.RFC3339Nano)))
 	if links != linked {
 		errs = append(errs, b.SetSyncCursor(ctx, trackerSystem, trackerLinks, links))
 	}
-	return out, errors.Join(errs...)
+	return errors.Join(errs...)
+}
+
+func (s *app) settleParked(ctx context.Context) error {
+	return (&settle.Settler{Ledger: s.ledger(), Reads: s.pullsReader()}).Pass(ctx)
+}
+
+func (s *app) pullsReader() pulls.Reader {
+	if s.Pulls != nil {
+		return s.Pulls
+	}
+	r := github.Reads{BaseURL: os.Getenv("MISSION_GITHUB_API_URL")}
+	if gh, err := githubIssuer(); err == nil && gh != nil {
+		r.Token = func(ctx context.Context, repo string) (string, error) {
+			g, err := gh.Issue(ctx, grant.Request{Actor: "mission-sync", Repos: []string{repo},
+				Permissions: map[string]string{"issues": "read", "metadata": "read", "pull_requests": "read"}, Until: time.Now().Add(30 * time.Minute)})
+			return g.Env["GITHUB_TOKEN"], err
+		}
+	}
+	return r
 }
 
 func (s *app) trackerLinks(ctx context.Context, b bus.Links) (links, linked string, err error) {
@@ -233,8 +259,19 @@ func (s *app) trackerLinks(ctx context.Context, b bus.Links) (links, linked stri
 
 func (s *app) refreshIfOlder(ctx context.Context, b bus.Links, age time.Duration) error {
 	repos, err := s.Store.Registry.MissionRepos(ctx)
-	if err != nil || !slices.ContainsFunc(repos, tracked) {
+	if err != nil {
 		return err
+	}
+	due := slices.ContainsFunc(repos, tracked)
+	if !due {
+		records, e := s.ledger().List()
+		if e != nil {
+			return e
+		}
+		due = slices.ContainsFunc(records, func(r mission.Record) bool { return r.State.Status == mission.StatusParked })
+	}
+	if !due {
+		return nil
 	}
 	tried, err := cursorTime(ctx, b, trackerTried)
 	if err != nil || time.Since(tried) < age {

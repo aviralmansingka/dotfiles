@@ -59,8 +59,8 @@ The host files say only what makes a host different:
 
 | Host file | Carries |
 | --- | --- |
-| `nix/hosts/homelab.nix` | user `avirus`, home, checkout `/home/avirus/dotfiles`, `sops.defaultSopsFile = secrets/homelab.yaml`, the personal Rex server (`services.rex` with its own Tailscale node `homelab-rex`), `claude-remote-control` |
-| `nix/hosts/devbox.nix` | user `aviral`, home, checkout `/home/aviral/dotfiles` (an assumption the owner confirms), Pi's KV path `shared/opengateway`, `sops.defaultSopsFile = secrets/devbox.yaml`, the personal Rex server (`services.rex` with its own Tailscale node `devbox-rex`), and the mission dispatcher that answers for the repos and missions homed here, `claude-remote-control` |
+| `nix/hosts/homelab.nix` | user `avirus`, home, checkout `/home/avirus/dotfiles`, `sops.defaultSopsFile = secrets/homelab.yaml`, the personal Rex server (`services.rex` with its own Tailscale node `homelab-rex`), `claude-remote-control`, the deploy timer as the first machine (`nix/services/dotfiles-deploy.nix`) |
+| `nix/hosts/devbox.nix` | user `aviral`, home, checkout `/home/aviral/dotfiles` (an assumption the owner confirms), Pi's KV path `shared/opengateway`, `sops.defaultSopsFile = secrets/devbox.yaml`, the personal Rex server (`services.rex` with its own Tailscale node `devbox-rex`), the mission dispatcher that answers for the repos and missions homed here, `claude-remote-control`, the deploy timer as a follower (`nix/services/dotfiles-deploy.nix`) |
 | `nix/hosts/fleet.nix` | user `ubuntu`, home `/home/ubuntu`; no checkout, so every link is pinned; no sops file |
 
 `nix/services/claude-remote-control.nix` keeps `claude remote-control` running in
@@ -301,17 +301,20 @@ What the owner should expect from the first switch of a host on this tree
 
 ## Hosts and profiles
 
-There is no target table and no push deploy. Each host names its own profile in
-`~/.config/fleet/profile` and switches itself from its own checkout. The valid
-profile names are `macbook`, `devbox`, `homelab` and `fleet` (every provisioned
-EC2 host); the flake's `homeConfigurations` hold their outputs, built by the
-constructors in `nix/lib/fleet.nix`.
+There is no target table and no push deploy. Each host pulls and switches itself
+from its own checkout: the homelab and the devbox run `dotfiles-deploy.timer`
+every two minutes (`nix/services/dotfiles-deploy.nix`, `docs/mission-deploy.md`
+section 8), and the Mac stays manual. Each host names its own profile in
+`~/.config/fleet/profile`. The valid profile names are `macbook`, `devbox`,
+`homelab` and `fleet` (every provisioned EC2 host); the flake's
+`homeConfigurations` hold their outputs, built by the constructors in
+`nix/lib/fleet.nix`.
 
 | Host | Profile | How it changes |
 | --- | --- | --- |
-| the MacBook | `macbook` | `just switch` in its checkout |
-| devbox | `devbox` | `just switch` in its checkout |
-| homelab | `homelab` | `just switch` in its checkout |
+| the MacBook | `macbook` | by hand: `just switch` in its checkout |
+| devbox | `devbox` | `dotfiles-deploy.timer` (follower: deploys the commit the homelab last reported healthy); `just switch` by hand |
+| homelab | `homelab` | `dotfiles-deploy.timer` (first: picks the newest green commit on `main`); `just switch` by hand |
 | a provisioned EC2 host | `fleet` | never: it stays on its creation revision; a new revision is a new host |
 
 ### The API's `rex` profile
@@ -404,7 +407,7 @@ is missing).
 | Mode | Holds |
 | --- | --- |
 | `core` | every output evaluates on its own system, the Mac included; core alone declares no unit, agent, secret or host path; core's packages are in every output |
-| `layers` | the devbox is the homelab minus the control-plane packages, with no OpenBao, provisioning or semianalysis unit, and no `WantedBy` beyond its own Rex server and mission dispatcher; the homelab starts the Pi daemons |
+| `layers` | the devbox is the homelab minus the control-plane packages, with no OpenBao, provisioning or semianalysis unit, and no `WantedBy` beyond its own Rex server, mission dispatcher and deploy timer; the homelab starts the Pi daemons; both declare `dotfiles-deploy.service` with `X-SwitchMethod = keep-old` and a store-path command, whose PATH holds every program `scripts/deploy` calls; the fleet and the Mac have no deploy unit |
 | `fleet` | only Rex's two units, no package outside core + linux + fleet, no sops secret, no CUDA path, Rex on `127.0.0.1:7297` behind `tailscale serve` on 443 |
 | `pi` | one Pi per output, the `nix/packages/pi` build (keyed where a KV path is set), settings as activation copies |
 | `links` | live links into each checkout, store links on the fleet, the link sets per output, web-fetch on the fleet, terminal-browser nowhere, the SSH rewrite on live hosts only |

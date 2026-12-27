@@ -44,6 +44,7 @@ const (
 	actZoomIn
 	actZoomOut
 	actOpenAgent
+	actOpenChat
 	actMark
 	actOpenFile
 	actYankFile
@@ -51,6 +52,7 @@ const (
 	actMarkRead
 	actMarkUnread
 	actMarkThrough
+	actRun
 )
 
 type screenID int
@@ -70,6 +72,8 @@ const (
 	screenEdits
 	screenClones
 	screenClonesDay
+	screenTickets
+	screenTicket
 	screenProjects
 )
 
@@ -88,6 +92,8 @@ var screenNames = map[screenID]string{
 	screenEdits:     "Spec edits",
 	screenClones:    "Clones",
 	screenClonesDay: "Clones, one day",
+	screenTickets:   "Tickets",
+	screenTicket:    "Ticket",
 	screenProjects:  "Projects",
 }
 
@@ -139,18 +145,22 @@ var screenKeys = map[screenID][]Binding{
 	screenChannel: {
 		bind(actInsert, "i", "write", "i"),
 		bind(actReply, "r", "reply to the message", "r"),
+		bind(actRun, "e", "run the message's commands", "e"),
+		bind(actOpenAgent, "o", "open the agent", "o"),
 		bind(actNextUnread, "]", "next channel with unread", "]"),
 		bind(actOpen, "enter", "open the thread or image", "enter"),
 		bind(actFind, "/", findOrFilter, "/"),
-		bind(actMenu, "space", "react, run, edit, delete, copy, …", "space"),
+		bind(actMenu, "space", "react, edit, delete, copy, …", "space"),
 	},
 	screenThread: {
 		bind(actInsert, "i", "write a reply", "i"),
 		bind(actAnswer, "a", "answer its decision or checkpoint", "a"),
 		bind(actMaximize, "m", "maximize or restore", "m"),
+		bind(actRun, "e", "run the message's commands", "e"),
+		bind(actOpenAgent, "o", "open the agent", "o"),
 		bind(actOpen, "enter", "open the image", "enter"),
 		bind(actEscape, "esc", "close the thread", "esc"),
-		bind(actMenu, "space", "react, run, edit, delete, copy, …", "space"),
+		bind(actMenu, "space", "react, edit, delete, copy, …", "space"),
 	},
 	screenInbox: {
 		bind(actDone, "d", "done: drop it from the inbox", "d"),
@@ -188,6 +198,7 @@ var screenKeys = map[screenID][]Binding{
 		bind(actAdvance, "s", "run: start, resume or reopen", "s"),
 		bind(actNew, "n", "new mission, written in $EDITOR", "n"),
 		bind(actToggleDone, "d", "show or hide finished missions", "d"),
+		bind(actOpenChat, "c", "open the chat", "c"),
 		bind(actFind, "/", "find a mission by ticket or title", "/"),
 		bind(actMenu, "space", "stop, cancel, brief, all repos", "space"),
 	},
@@ -196,6 +207,8 @@ var screenKeys = map[screenID][]Binding{
 		bind(actAnswer, "a", "answer what waits on you", "a"),
 		bind(actModel, "m", "change the step's model", "m"),
 		bind(actSpecEdits, "e", "spec edits with Cody", "e"),
+		bind(actOpenAgent, "o", "open the agent", "o"),
+		bind(actOpenChat, "c", "open the chat", "c"),
 		bind(actDown, "j k", "step", "j", "down"),
 		bind(actEscape, "esc", "back to the board", "esc"),
 		bind(actFind, "/", "find a mission by ticket or title", "/"),
@@ -224,6 +237,17 @@ var screenKeys = map[screenID][]Binding{
 		bind(actWindow, "w", "today, 7 days or all", "w"),
 		bind(actDown, "j k", "agent", "j", "down"),
 		bind(actOpen, "enter", "unfold or fold finished agents", "enter"),
+	},
+	screenTickets: {
+		bind(actToggleDone, "d", "finished or open tickets", "d"),
+		bind(actFind, "/", "filter these tickets", "/"),
+		bind(actMenu, "space", "copy its link", "space"),
+	},
+	screenTicket: {
+		bind(actDown, "j k", "scroll", "j", "down"),
+		bind(actEscape, "esc", "back to the tickets", "esc"),
+		bind(actFind, "/", "filter the tickets", "/"),
+		bind(actMenu, "space", "copy its link", "space"),
 	},
 	screenProjects: {
 		bind(actNew, "n", "new project", "n"),
@@ -298,6 +322,11 @@ func (m *Model) screen() screenID {
 		return screenTasks
 	case entryProjects:
 		return screenProjects
+	case entryTickets:
+		if _, ok := m.openTicket(); ok {
+			return screenTicket
+		}
+		return screenTickets
 	case entryMissions:
 		if _, ok := m.openMission(); !ok {
 			return screenBoard

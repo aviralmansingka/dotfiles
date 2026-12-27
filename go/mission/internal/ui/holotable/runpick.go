@@ -73,7 +73,7 @@ func (m *Model) startRun() tea.Cmd {
 	for _, c := range cmds {
 		p.rows = append(p.rows, runRow{shellCommand: c, checked: c.placeholder == "" && !c.untagged})
 	}
-	if len(p.rows) == 1 && msg.Author == m.actor && p.rows[0].checked && m.commands != nil {
+	if len(p.rows) == 1 && msg.Author == m.actor && p.rows[0].checked && p.rows[0].danger == "" && m.commands != nil {
 		return m.launchRun(p, []string{p.rows[0].script})
 	}
 	m.runPick = p
@@ -224,11 +224,11 @@ func (m *Model) runEditKey(msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) launchRun(p *runPick, scripts []string) tea.Cmd {
-	m.runPick = nil
 	if m.commands == nil {
-		m.flash = "runs need Rex: REX_BLOCK is unset; y in the picker yanks the commands"
+		p.note = "runs need Rex; y copies them instead"
 		return nil
 	}
+	m.runPick = nil
 	thread := p.msg.Re
 	if thread == 0 {
 		thread = p.msg.ID
@@ -358,7 +358,7 @@ func (m *Model) runPickStatus(w int) string {
 
 func (m *Model) runPickKeys() string {
 	n := len(m.runPick.checkedScripts())
-	pairs := []string{"space", "toggle", "a/n", "all/none", "i", "edit", "c", "cwd", "y", "yank", "enter", fmt.Sprintf("run %d", n), "A", "run all", "esc", "cancel"}
+	pairs := []string{"enter", fmt.Sprintf("run %d", n), "space", "toggle", "q", "close", "a/n", "all/none", "i", "edit", "c", "cwd", "y", "yank", "A", "run all"}
 	if m.runPick.input != nil {
 		pairs = []string{"enter", "save", "esc", "cancel"}
 	}

@@ -43,6 +43,8 @@ func (m *Model) menu() (string, []sheetItem) {
 			}
 		}
 		return screenNames[s], items
+	case screenTickets, screenTicket:
+		return m.ticketMenu()
 	case screenProjects:
 		return m.projectMenu()
 	}
@@ -159,7 +161,10 @@ func (m *Model) missionMenu(s screenID) (string, []sheetItem) {
 		return c.Handle, append(items, sheetItem{"e", "Ask Cody for a change…", func() tea.Cmd { return m.askCody(c) }})
 	}
 	if s == screenMission {
-		items = append(items, sheetItem{"m", "Change the model…", run(m.startPick)}, sheetItem{"e", "Spec edits", run(m.openEdits)})
+		items = append(items, sheetItem{"m", "Change the model…", run(m.startPick)}, sheetItem{"e", "Spec edits", run(m.openEdits)}, sheetItem{"o", "Open the step's agent", m.startOpenStepAgent})
+	}
+	if s == screenBoard || s == screenMission {
+		items = append(items, sheetItem{"c", "Open the chat", func() tea.Cmd { return m.openChat(c) }})
 	}
 	if c.Handle != "" {
 		for _, mv := range m.missionMoves(c) {
@@ -194,6 +199,9 @@ func (m *Model) openGo() {
 	items := []sheetItem{place("i", "Inbox", entryInbox), {"c", "Channels", m.focusChannels}, place("@", "Tags", entryThreads), place("t", "Tasks", entryTasks)}
 	if m.msn.src != nil {
 		items = append(items, place("m", "Missions", entryMissions))
+	}
+	if m.tickets.src != nil {
+		items = append(items, place("k", "Tickets", entryTickets))
 	}
 	items = append(items, place("l", "Clones", entryClones))
 	if m.projects != nil {
@@ -315,11 +323,11 @@ func (m *Model) messageMenu() (string, []sheetItem) {
 		add(true, "V", "Ask for changes…", func() tea.Cmd { return m.startDecide(handle, id, false) })
 	}
 	if t, isAgent := agentTarget(msg); isAgent && m.agents != nil {
-		add(true, "O", "Open "+t.who(), m.startOpenAgent)
+		add(true, "o", "Open "+t.who(), m.startOpenAgent)
 	}
 	add(len(shellCommands(msg.Text)) > 0, "e", "Run commands…", m.startRun)
 	add(len(msg.Attachments) > 0, "v", "View attachment", func() tea.Cmd { return m.fileKey(actViewFile) })
-	add(len(msg.Attachments) > 0, "o", "Open attachment", func() tea.Cmd { return m.fileKey(actOpenFile) })
+	add(len(msg.Attachments) > 0, "O", "Open attachment", func() tea.Cmd { return m.fileKey(actOpenFile) })
 	add(msg.Author == m.actor && live, "E", "Edit", m.startEdit)
 	add(msg.Author == m.actor && live, "D", "Delete", run(m.startDelete))
 	add(live, "L", "Label…", m.startLabel)

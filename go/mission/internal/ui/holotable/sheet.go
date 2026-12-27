@@ -30,6 +30,9 @@ func (m *Model) sheetHead(w int) string {
 		}
 		return fit(head, w)
 	}
+	if m.flash != "" {
+		return fit(head+m.pal.fg(m.pal.grey2).Render(m.flash), w)
+	}
 	ch := m.view.path
 	if len(m.thread) > 0 {
 		ch = m.thread[0].Channel
