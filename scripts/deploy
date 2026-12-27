@@ -1,0 +1,371 @@
+#!/usr/bin/env bash
+# Paths: scripts/deploy scripts/install-missions scripts/switch docs/mission-deploy.md
+set -uo pipefail
+
+MODE=run
+for arg in "$@"; do
+  case "$arg" in
+  --check) MODE=check ;;
+  -h | --help)
+    printf 'usage: %s [--check]\n' "$0"
+    exit 0
+    ;;
+  *)
+    printf 'deploy: unknown argument %s\n' "$arg" >&2
+    exit 2
+    ;;
+  esac
+done
+
+say() { printf 'deploy: %s\n' "$*"; }
+
+profile_file="${FLEET_PROFILE_FILE:-$HOME/.config/fleet/profile}"
+ROLE="${DEPLOY_ROLE:-}"
+if [ -z "$ROLE" ] && [ -r "$profile_file" ]; then
+  ROLE="$(tr -d '[:space:]' <"$profile_file")"
+fi
+if [ -z "$ROLE" ]; then
+  host="$(hostname 2>/dev/null || true)"
+  case "$host" in
+  *homelab*) ROLE=homelab ;;
+  *) ROLE=devbox ;;
+  esac
+fi
+case "$ROLE" in
+homelab | devbox) ;;
+*)
+  printf 'deploy: unknown role %s\n' "$ROLE" >&2
+  exit 2
+  ;;
+esac
+
+REPO="${DEPLOY_REPO:-$HOME/dotfiles}"
+REMOTE="${DEPLOY_REMOTE:-origin}"
+BRANCH="${DEPLOY_BRANCH:-main}"
+STATE="${DEPLOY_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-deploy}"
+BUS_CHANNEL="${DEPLOY_BUS_CHANNEL:-deploys}"
+MISSION="${DEPLOY_MISSION:-mission}"
+GO="${DEPLOY_GO:-go}"
+GH="${DEPLOY_GH:-gh}"
+HOME_MANAGER="${DEPLOY_HOME_MANAGER:-home-manager}"
+WORKFLOW="${DEPLOY_WORKFLOW:-CI}"
+CHECK_NAME="${DEPLOY_CHECK_NAME:-CI result}"
+WORKTREE_ROOT="${DEPLOY_WORKTREE_ROOT:-$STATE/worktrees}"
+MAX_ATTEMPTS="${DEPLOY_MAX_ATTEMPTS:-3}"
+REMOTE_REF="$REMOTE/$BRANCH"
+
+if [ "$MODE" = run ]; then
+  mkdir -p "$STATE"
+  if mkdir "$STATE/lock" 2>/dev/null; then
+    printf '%s\n' "$$" >"$STATE/lock/pid"
+    trap 'rm -rf "$STATE/lock"' EXIT
+  else
+    lock_pid="$(cat "$STATE/lock/pid" 2>/dev/null || true)"
+    if [ -n "$lock_pid" ] && kill -0 "$lock_pid" 2>/dev/null; then
+      say "another run is in progress"
+      exit 0
+    fi
+    rm -rf "$STATE/lock"
+    if mkdir "$STATE/lock" 2>/dev/null; then
+      printf '%s\n' "$$" >"$STATE/lock/pid"
+      trap 'rm -rf "$STATE/lock"' EXIT
+    else
+      say "another run is in progress"
+      exit 0
+    fi
+  fi
+fi
+
+report() {
+  local text="$1"
+  shift
+  "$MISSION" --json post "$BUS_CHANNEL" "$text" "$@" >/dev/null 2>&1 || true
+}
+
+refuse() {
+  local key="$1" message="$2"
+  if [ "$MODE" = check ]; then
+    say "would refuse ($key): $message"
+    exit 0
+  fi
+  local previous=""
+  if [ -f "$STATE/refusal" ]; then
+    previous="$(cat "$STATE/refusal")"
+  fi
+  if [ "$previous" != "$key" ]; then
+    report "deploy refused on $ROLE: $message" \
+      --label "kind=deploy" --label "result=refused" --label "machine=$ROLE" --label "reason=$key"
+    printf '%s\n' "$key" >"$STATE/refusal"
+  fi
+  say "refusing ($key): $message"
+  exit 0
+}
+
+is_failed() {
+  [ -f "$STATE/failed" ] && grep -qxF "$1" "$STATE/failed"
+}
+
+is_green() {
+  local sha="$1" payload
+  payload="$(cd "$REPO" && "$GH" api "repos/{owner}/{repo}/commits/$sha/check-runs?per_page=100" 2>/dev/null)" || return 1
+  printf '%s' "$payload" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+runs = data.get("check_runs", []) if isinstance(data, dict) else []
+for run in runs:
+    if run.get("name") != sys.argv[1]:
+        continue
+    if run.get("status") != "completed" or run.get("conclusion") != "success":
+        continue
+    if run.get("pull_requests"):
+        continue
+    sys.exit(0)
+sys.exit(1)
+' "$CHECK_NAME"
+}
+
+healthy_report_commit() {
+  local payload
+  payload="$("$MISSION" --json read "$BUS_CHANNEL" --last 200 2>/dev/null)" || return 1
+  printf '%s' "$payload" | python3 -c '
+import json, re, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+body = data.get("data", data) if isinstance(data, dict) else {}
+messages = body.get("messages", []) if isinstance(body, dict) else []
+healthy = {"ok", "healthy", "success", "succeeded"}
+for message in sorted(messages, key=lambda m: m.get("id", 0), reverse=True):
+    labels = message.get("labels") or {}
+    if labels.get("machine") != "homelab":
+        continue
+    if labels.get("kind") not in (None, "deploy", "deploy-result"):
+        continue
+    result = labels.get("result", labels.get("outcome", labels.get("status", "")))
+    if result not in healthy:
+        continue
+    commit = labels.get("commit", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        match = re.search(r"\b[0-9a-f]{40}\b", message.get("text", ""))
+        commit = match.group(0) if match else ""
+    if commit:
+        print(commit)
+        sys.exit(0)
+sys.exit(1)
+'
+}
+
+branch="$(git -C "$REPO" symbolic-ref --quiet --short HEAD 2>/dev/null || printf 'HEAD')"
+if [ "$branch" != "$BRANCH" ]; then
+  refuse "branch:$branch" "checkout is on branch $branch, not $BRANCH"
+fi
+
+status="$(git -C "$REPO" status --porcelain --untracked-files=no 2>/dev/null || true)"
+if [ -n "$status" ]; then
+  refuse "dirty" "checkout has changes to tracked files"
+fi
+
+remote_url="$(git -C "$REPO" config --get "remote.$REMOTE.url" 2>/dev/null || true)"
+fetch_main() {
+  if [ -z "$remote_url" ]; then
+    say "cannot read remote.$REMOTE.url"
+    return 1
+  fi
+  env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
+    git -C "$REPO" fetch --no-tags --quiet "$remote_url" \
+    "+refs/heads/$BRANCH:refs/remotes/$REMOTE/$BRANCH"
+}
+
+if [ "$MODE" = run ]; then
+  if ! fetch_main; then
+    say "fetch of $BRANCH failed"
+    exit 1
+  fi
+fi
+
+if ! git -C "$REPO" rev-parse --verify --quiet "$REMOTE_REF" >/dev/null; then
+  say "no $REMOTE_REF yet"
+  exit 0
+fi
+
+local_commits="$(git -C "$REPO" rev-list --count "$REMOTE_REF..HEAD" 2>/dev/null || printf '0')"
+if [ "$local_commits" != "0" ]; then
+  head_sha="$(git -C "$REPO" rev-parse HEAD)"
+  refuse "local-commits:$head_sha" "checkout has $local_commits local commit(s)"
+fi
+
+if [ "$MODE" = run ]; then
+  rm -f "$STATE/refusal"
+fi
+
+deployed=""
+if [ -f "$STATE/deployed" ]; then
+  deployed="$(tr -d '[:space:]' <"$STATE/deployed")"
+fi
+if [ -z "$deployed" ]; then
+  deployed="$(git -C "$REPO" rev-parse HEAD)"
+fi
+
+candidate=""
+if [ "$ROLE" = homelab ]; then
+  commits="$(git -C "$REPO" rev-list "$deployed..$REMOTE_REF" 2>/dev/null || true)"
+  for sha in $commits; do
+    if is_failed "$sha"; then
+      continue
+    fi
+    if is_green "$sha"; then
+      candidate="$sha"
+      break
+    fi
+  done
+  if [ -z "$candidate" ]; then
+    say "no green commit after $deployed"
+    exit 0
+  fi
+else
+  reported="$(healthy_report_commit || true)"
+  if [ -z "$reported" ]; then
+    say "waiting for a healthy homelab report in $BUS_CHANNEL"
+    exit 0
+  fi
+  if is_failed "$reported"; then
+    say "reported commit $reported already failed"
+    exit 0
+  fi
+  if ! git -C "$REPO" cat-file -e "$reported^{commit}" 2>/dev/null; then
+    say "refusing reported commit $reported: not in the repository"
+    exit 0
+  fi
+  if ! git -C "$REPO" merge-base --is-ancestor "$reported" "$REMOTE_REF" 2>/dev/null; then
+    say "refusing reported commit $reported: not on $BRANCH"
+    exit 0
+  fi
+  if [ "$reported" = "$deployed" ]; then
+    say "already at reported commit $reported"
+    exit 0
+  fi
+  if git -C "$REPO" merge-base --is-ancestor "$reported" "$deployed" 2>/dev/null; then
+    say "refusing reported commit $reported: older than $deployed"
+    exit 0
+  fi
+  if ! git -C "$REPO" merge-base --is-ancestor "$deployed" "$reported" 2>/dev/null; then
+    say "refusing reported commit $reported: not ahead of $deployed"
+    exit 0
+  fi
+  candidate="$reported"
+fi
+
+mission_changed=no
+if ! git -C "$REPO" diff --quiet "$deployed" "$candidate" -- go/mission 2>/dev/null; then
+  mission_changed=yes
+fi
+
+if [ "$MODE" = check ]; then
+  say "would build $candidate"
+  say "mission changed: $mission_changed"
+  say "would build mission with revision $candidate"
+  say "would build profile through $WORKTREE_ROOT/$candidate/scripts/switch --build"
+  exit 0
+fi
+
+BUILD_FAILURE=""
+BUILT_PROFILE=""
+PROFILE_CHANGED=yes
+
+cleanup_worktree() {
+  local worktree="$1"
+  git -C "$REPO" worktree remove --force "$worktree" >/dev/null 2>&1 || true
+  rm -rf "$worktree"
+  git -C "$REPO" worktree prune >/dev/null 2>&1 || true
+}
+
+build_commit() {
+  local sha="$1" base="$2"
+  local worktree="$WORKTREE_ROOT/$sha"
+  local tmp="$STATE/builds/.tmp.$sha.$$"
+  local final="$STATE/builds/$sha"
+  local built_at build_out built_profile running profile_line
+  mkdir -p "$STATE/builds" "$WORKTREE_ROOT"
+  cleanup_worktree "$worktree"
+  rm -rf "$tmp"
+  if ! git -C "$REPO" worktree add --detach "$worktree" "$sha" >/dev/null 2>&1; then
+    BUILD_FAILURE="worktree"
+    return 1
+  fi
+  mkdir -p "$tmp"
+  built_at="$(git -C "$worktree" log -1 --format=%cI 2>/dev/null || true)"
+  if ! (cd "$worktree/go/mission" && "$GO" build -trimpath \
+    -ldflags "-X main.buildRevision=$sha -X main.buildTime=$built_at" \
+    -o "$tmp/mission" ./cmd/mission) >/dev/null 2>&1; then
+    BUILD_FAILURE="mission"
+    cleanup_worktree "$worktree"
+    rm -rf "$tmp"
+    return 1
+  fi
+  chmod 755 "$tmp/mission"
+  if ! build_out="$(cd "$worktree" && FLEET_PROFILE_FILE="$profile_file" ./scripts/switch --build 2>&1)"; then
+    printf '%s\n' "$build_out" >&2
+    BUILD_FAILURE="profile"
+    cleanup_worktree "$worktree"
+    rm -rf "$tmp"
+    return 1
+  fi
+  built_profile="$(readlink "$worktree/result" 2>/dev/null || true)"
+  if [ -n "$built_profile" ]; then
+    built_profile="$(readlink -f "$built_profile" 2>/dev/null || printf '%s' "$built_profile")"
+  fi
+  if [ -z "$built_profile" ]; then
+    built_profile="$(printf '%s\n' "$build_out" | sed -n 's|.*\(/nix/store/[^ ]*home-manager-generation[^ ]*\).*|\1|p' | tail -1)"
+  fi
+  running="$("$HOME_MANAGER" generations 2>/dev/null | sed -n '1p' | sed 's/.*-> //' || true)"
+  if [ -n "$built_profile" ] && [ "$built_profile" = "$running" ]; then
+    PROFILE_CHANGED=no
+  else
+    PROFILE_CHANGED=yes
+  fi
+  printf '%s\n' "${built_profile:-unknown}" >"$tmp/profile"
+  profile_line="$built_profile"
+  printf 'mission_changed=%s\nprofile_changed=%s\nprofile=%s\n' \
+    "$mission_changed" "$PROFILE_CHANGED" "${profile_line:-unknown}" >"$tmp/meta"
+  rm -rf "$final"
+  mv "$tmp" "$final"
+  BUILT_PROFILE="${built_profile:-unknown}"
+  cleanup_worktree "$worktree"
+  return 0
+}
+
+record_failure() {
+  local sha="$1" reason="$2" attempts=0
+  mkdir -p "$STATE/attempts"
+  if [ -f "$STATE/attempts/$sha" ]; then
+    attempts="$(cat "$STATE/attempts/$sha")"
+  fi
+  attempts=$((attempts + 1))
+  printf '%s\n' "$attempts" >"$STATE/attempts/$sha"
+  if [ "$attempts" -ge "$MAX_ATTEMPTS" ]; then
+    touch "$STATE/failed"
+    if ! grep -qxF "$sha" "$STATE/failed"; then
+      printf '%s\n' "$sha" >>"$STATE/failed"
+    fi
+    report "deploy build failed on $ROLE for $sha after $attempts attempts: $reason" \
+      --label "kind=deploy" --label "result=failed" --label "machine=$ROLE" --label "commit=$sha"
+    say "build failed for $sha ($attempts/$MAX_ATTEMPTS); marked failed"
+  else
+    say "build failed for $sha ($attempts/$MAX_ATTEMPTS): $reason"
+  fi
+}
+
+if ! build_commit "$candidate" "$deployed"; then
+  record_failure "$candidate" "$BUILD_FAILURE"
+  exit 1
+fi
+rm -f "$STATE/attempts/$candidate"
+say "built $candidate"
+say "mission changed: $mission_changed"
+say "profile changed: $PROFILE_CHANGED"
+say "profile: $BUILT_PROFILE"
+say "staged mission: $STATE/builds/$candidate/mission"
