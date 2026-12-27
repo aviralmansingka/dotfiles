@@ -60,6 +60,10 @@ bg_pids=() app_pid= server_pid=
 cleanup() {
 	local app_pids
 	app_pids="$app_pid $([[ -z $app_pid ]] || pgrep -P "$app_pid")"
+	if [[ -n $app_pid ]]; then
+		tmux -S "$tmp/tmux.sock" send-keys -t holo C-c 2>/dev/null || true
+		sleep 0.3
+	fi
 	tmux -S "$tmp/tmux.sock" kill-server 2>/dev/null
 	for p in $app_pids $server_pid; do
 		for _ in {1..30}; do alive "$p" || break; sleep 0.1; done
@@ -83,7 +87,14 @@ else
 fi
 clean=(-u MISSION_HANDLE -u MISSION_RUN -u MISSION_ATTEMPT -u MISSION_STEP -u MISSION_BRIEF
 	-u MISSION_ARTIFACT -u MISSION_USER -u MISSION_SORTIE -u REX_SESSION -u REX_BLOCK -u REX_WINDOW)
-envs=(PATH="$tmp/bin:$PATH" USER=aviral MISSION_ACTOR= TERM=xterm-256color COLORTERM=truecolor
+IFS=: read -r -a path_dirs <<<"$PATH"
+safe_path=
+for d in "${path_dirs[@]}"; do
+	[[ -n $d && -x $d/rex ]] && continue
+	safe_path=${safe_path:+$safe_path:}$d
+done
+unset IFS
+envs=(PATH="$tmp/bin:$safe_path" USER=aviral MISSION_ACTOR= TERM=xterm-256color COLORTERM=truecolor
 	MISSION_BUS="$tmp/bus.db" MISSION_STATE="$tmp/mission" MISSION_HOLOTABLE_STATE="$tmp/holotable.json"
 	XDG_STATE_HOME="$tmp/state")
 printf 'set -g status off\nset -g remain-on-exit on\nset -g escape-time 0\n' >"$tmp/tmux.conf"

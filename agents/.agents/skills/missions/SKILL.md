@@ -26,6 +26,8 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 | `define` | general, commander |
 | `edit` | general, commander |
 | `start` | general |
+| `park` | general, captain |
+| `unpark` | general, captain |
 | `stop` | general |
 | `resume` | general |
 | `reopen` | general |
@@ -44,7 +46,15 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 
 The table lists permissions, not CLI verbs. Edit a definition with `define`.
 Answer a pending checkpoint with `accept`. Cody never starts, stops, resumes,
-reopens, cancels, or accepts, and never scouts a failure.
+reopens, cancels, parks, or accepts, and never scouts a failure.
+
+## Mission states
+
+| Status | Meaning |
+| --- | --- |
+| `parked` | Another mission, issue or pull request must settle first. Aviral has nothing to do. |
+| `waiting` | Aviral must answer, accept a checkpoint, or handle a blocked report. |
+| `stopped` | Aviral paused the mission. |
 
 ## General commands
 
@@ -54,6 +64,8 @@ reopens, cancels, or accepts, and never scouts a failure.
 | `mission define REPO/SLUG --file brief.md` | Create or edit a definition. Merged and running steps are frozen. |
 | `mission propose REPO/SLUG --file brief.md --title TITLE --note WHY` | Propose a spec change in the mission's edit thread. The general accepts it or sends it back on the Missions page. `--edit N` revises one that was sent back; `--output brief.md` writes the current brief. |
 | `mission start REPO/SLUG` | Start the first sortie and pass the generated captain briefing to Pi. |
+| `mission park REPO/SLUG --on TARGET --note TEXT` | Park until a mission, `#N` issue or pull request, or GitHub URL is settled. |
+| `mission unpark REPO/SLUG --note TEXT` | Send a parked mission on by hand. |
 | `mission stop REPO/SLUG --note TEXT` | Stop the crew; keep claims and sessions. The note is optional. |
 | `mission resume REPO/SLUG` | Resume the captain and stopped runs in the same sortie. For a remote owner, use the reported command on its host. |
 | `mission reopen REPO/SLUG [--from scratch]` | Start a fresh sortie of a failed or canceled mission. Scratch cuts a new branch from the recorded base. |
@@ -122,6 +134,16 @@ A STEP is `S01` inside `$MISSION_HANDLE`, `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 | `mission heartbeat REPO/SLUG` | Update the machine-local heartbeat for `$MISSION_RUN`. The wrapper does this for its trooper. |
 | `mission open STEP [RUN] [--go]` | Focus a live run or show its transcript or resume command. `--go` runs the command locally when supported. |
 | `mission attach REPO/SLUG [STEP] --harness H --session-id ID [--session-file PATH]` | Register an existing session for a step. Do not attach a second owner or wrap a running Pi session. |
+
+Before the first step, and before each later one, check whether the brief or the
+step says to wait for something that is not there yet, such as another mission's
+merge. If nothing else can run, use `mission park REPO/SLUG --on TARGET --note TEXT`,
+then end your turn. Do not poll or sleep. Do not park for something only the
+general can do; use `mission ask` as today. If a trooper reports `blocked` on
+other work, park the mission. Do not fail the step, which spends an attempt. When
+woken, read what happened. After a merge, bring the new main into the mission
+branch if the step needs it, then go on. After bad news, decide whether the
+mission can still go on, and ask the general if not.
 
 Each project has one Rex session, named after the project in `mission project
 list`, or after the repository when no project covers the mission. The captain

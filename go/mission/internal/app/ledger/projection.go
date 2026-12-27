@@ -21,6 +21,7 @@ const (
 type ledgerPost struct {
 	step, attempt, event, key, text string
 	checkpoint                      string
+	unparkActor                     string
 }
 
 type ledgerSnapshot struct {
@@ -101,11 +102,19 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 		switch r.State.Status {
 		case mission.StatusStopped, mission.StatusSucceeded, mission.StatusFailed, mission.StatusCanceled:
 			name = string(r.State.Status)
+		case mission.StatusParked:
+			if s.status == mission.StatusStopped {
+				name = "resumed"
+			} else {
+				name = "parked"
+			}
 		case mission.StatusRetrying:
 			name = "retried"
 		case mission.StatusRunning, mission.StatusWaiting:
 			if s.status == mission.StatusStopped {
 				name = "resumed"
+			} else if s.status == mission.StatusParked {
+				name = "unparked"
 			} else if s.status == mission.StatusReady && r.State.Sortie > s.sortie {
 				name = "started"
 			} else if s.status.Finished() && r.State.Sortie > s.sortie {
@@ -114,7 +123,20 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 		}
 	}
 	if name != "" {
-		add("", "", name, fmt.Sprintf("%d/mission/%s", r.State.Revision+1, name), r.Handle+" "+name)
+		text := r.Handle + " " + name
+		if name == "parked" && r.State.Parked != nil {
+			text = r.Handle + " parked · waits for " + r.State.Parked.Target
+			if r.State.Parked.Note != "" {
+				text += ": " + r.State.Parked.Note
+			}
+		}
+		if name == "unparked" && r.State.UnparkNote != "" {
+			text = r.State.UnparkNote
+		}
+		add("", "", name, fmt.Sprintf("%d/mission/%s", r.State.Revision+1, name), text)
+		if name == "unparked" {
+			posts[len(posts)-1].unparkActor = r.State.UnparkActor
+		}
 	}
 	if pr := r.State.PullRequest; pr != nil {
 		switch {
@@ -175,6 +197,14 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 			in.Text = p.text
 			in.Labels = map[string]string{"kind": pullRequestEvent, "mission.event": p.event}
 		}
+		if p.event == "unparked" && p.unparkActor != "" && p.unparkActor != CaptainName(*r) {
+			if a, actorErr := Actor(""); actorErr == nil {
+				in.Author = a
+			}
+			if c, actorErr := Actor(CaptainName(*r)); actorErr == nil {
+				in.Mentions = []string{c}
+			}
+		}
 		reason := ""
 		switch {
 		case p.event == "failed" && (p.step != "" || !runFailed):
@@ -193,6 +223,14 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 				e = b.CreateChannel(context.Background(), in.Channel, false, general)
 			}
 			in.Mentions, in.Labels["mission.reason"] = []string{general}, reason
+		}
+		if e == nil {
+			for _, id := range in.Mentions {
+				if re := b.RegisterActor(context.Background(), id, ""); re != nil {
+					e = re
+					break
+				}
+			}
 		}
 		if e == nil {
 			_, e = PostOnce(context.Background(), b, in)

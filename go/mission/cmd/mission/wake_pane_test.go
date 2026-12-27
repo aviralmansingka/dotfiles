@@ -115,6 +115,28 @@ func TestATaggedCaptainOfAnOpenMissionTakesItsSeatAgain(t *testing.T) {
 	}
 }
 
+func TestATaggedCaptainOfAParkedMissionTakesItsSeatAgain(t *testing.T) {
+	d, crew := newPaneDesk(t)
+	d.ledger(t, func(r *mission.Record) {
+		r.State.Status = mission.StatusParked
+		r.State.Parked = &mission.Park{Target: "dotfiles/other", Note: "wait for the merge", Actor: "general", At: mission.Now()}
+	})
+	before := load(t, d.s, d.h)
+	d.rex.windows["dotfiles"], d.rex.floats = nil, nil
+	d.wake(t, crew, "aviral/captain-test-mission")
+	windows := d.rex.args("session.new_window")
+	if len(windows) != 1 {
+		t.Fatalf("windows = %+v", windows)
+	}
+	if _, line := paneSpec(windows[0]); !strings.Contains(line, "'captain' '"+d.h+"' '--sortie' '1' '--resume'") {
+		t.Fatalf("the captain runs %s", line)
+	}
+	after := load(t, d.s, d.h)
+	if after.State.Status != mission.StatusParked || after.State.Sorties[0].Session != before.State.Sorties[0].Session {
+		t.Fatalf("after tag: %s %+v", after.State.Status, after.State.Sorties)
+	}
+}
+
 func TestARevivedCaptainKeepsItsToolsAndRunsNoStep(t *testing.T) {
 	d, _ := newPaneDesk(t)
 	d.ledger(t, func(r *mission.Record) { r.State.Status = mission.StatusSucceeded })

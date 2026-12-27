@@ -22,6 +22,9 @@ General:
   mission accept REPO/SLUG [C02] --note TEXT
       Accept checked evidence without rerunning checks; omit the id only when one waits
   mission start REPO/SLUG                 Seat the captain for sortie 1 of a ready mission
+  mission park REPO/SLUG --on TARGET --note TEXT
+      Park until TARGET is done; TARGET is a mission handle, #N or a GitHub issue or pull request URL
+  mission unpark REPO/SLUG --note TEXT      Send a parked mission on by hand
   mission stop REPO/SLUG [--note TEXT]    Stop the crew; claims and session ids are kept
   mission resume REPO/SLUG                Restart the stopped captain and runs in the same sortie
   mission reopen REPO/SLUG [--from scratch]
@@ -282,6 +285,10 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdStart(a, s)
 	case "stop":
 		return cmdStop(a, s)
+	case "park":
+		return cmdPark(a, s)
+	case "unpark":
+		return cmdUnpark(a, s)
 	case "resume":
 		return cmdResume(a, s)
 	case "captain":

@@ -492,7 +492,7 @@ export function missionResult(args, result, failed = false, expanded = false) {
 }
 
 export function missionGuard(text) {
-  return /^(No active mission step\. Inspect the board with mission steps\.|Restore the mission attachment before changing repository files\.|The general stopped this mission\.|Mission tracking must recover before work continues: |Review \S+ is waiting\. Decide with: )/.test(text);
+  return /^(No active mission step\. Inspect the board with mission steps\.|Restore the mission attachment before changing repository files\.|This mission is parked\. Start nothing\.|The general stopped this mission\.|Mission tracking must recover before work continues: |Review \S+ is waiting\. Decide with: )/.test(text);
 }
 
 export function delivery(content) {
