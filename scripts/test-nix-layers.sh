@@ -114,7 +114,7 @@ in layer"
 PI_DAEMONS=(pi-stt-worker pi-telegram pi-whatsapp whatsapp-bridge vault-auto-sync)
 MISSION_DAEMONS=(mission-slack mission-dispatch-commander)
 DIRECT_DEVICE_HOSTS=(homelab devbox)
-DEVBOX_HOST_UNITS='["sops-nix.service", "rex.service", "mission-dispatch-commander.service", "claude-remote-control.service"]'
+DEVBOX_HOST_UNITS='["sops-nix.service", "rex.service", "mission-dispatch-commander.service", "claude-remote-control.service", "dotfiles-deploy.service", "dotfiles-deploy.timer"]'
 DEVBOX_HOST_SECRETS='["openbao-approle.json"]'
 
 STACK_APPLY="ls: let
@@ -197,6 +197,69 @@ in {
   controlPlane = stack ls.\"control-plane\".\${x};
   fleet = stack ls.fleet.\${x};
 }"
+
+DEPLOY_APPLY="hcs: let
+  inherit (builtins) attrNames concatMap isList mapAttrs substring stringLength toString;
+  kinds = [ \"services\" \"timers\" \"sockets\" \"paths\" \"targets\" \"slices\" \"mounts\" \"automounts\" ];
+  one = hc: let
+    c = hc.config;
+    su = c.systemd.user or { };
+    units = concatMap (k:
+      let kind = substring 0 (stringLength k - 1) k; set = su.\${k} or { }; in
+      map (n: \"\${n}.\${kind}\") (attrNames set)) kinds;
+    svc = su.services.dotfiles-deploy or null;
+    timer = su.timers.dotfiles-deploy or null;
+  in {
+    inherit units;
+    agents = attrNames (c.launchd.agents or { });
+    service = if svc == null then null else {
+      switchMethod = svc.Unit.X-SwitchMethod or null;
+      command = map toString (if isList svc.Service.ExecStart then svc.Service.ExecStart else [ svc.Service.ExecStart ]);
+      environment = map toString svc.Service.Environment;
+      type = svc.Service.Type or null;
+    };
+    timer = if timer == null then null else {
+      schedule = map toString (if isList timer.Timer.OnCalendar then timer.Timer.OnCalendar else [ timer.Timer.OnCalendar ]);
+      unit = toString (timer.Timer.Unit or \"\");
+      wantedBy = map toString (timer.Install.WantedBy or [ ]);
+    };
+  };
+in mapAttrs (_: one) hcs"
+
+DEPLOY_PROGRAM_DIRS=(
+  "nix=/nix/var/nix/profiles/default/bin"
+  "go=%h/.nix-profile/bin"
+  "home-manager=%h/.nix-profile/bin"
+  "gh=%h/.nix-profile/bin"
+  "git=%h/.nix-profile/bin"
+  "npm=%h/.nix-profile/bin"
+  "rex=%h/.nix-profile/bin"
+  "bao=%h/.nix-profile/bin"
+  "mission=%h/.local/bin"
+  "cat=/usr/bin"
+  "chmod=/usr/bin"
+  "cp=/usr/bin"
+  "date=/usr/bin"
+  "dirname=/usr/bin"
+  "env=/usr/bin"
+  "grep=/usr/bin"
+  "hostname=/usr/bin"
+  "kill=/usr/bin"
+  "ls=/usr/bin"
+  "mkdir=/usr/bin"
+  "mv=/usr/bin"
+  "printf=/usr/bin"
+  "python3=/usr/bin"
+  "readlink=/usr/bin"
+  "rm=/usr/bin"
+  "sed=/usr/bin"
+  "sleep=/usr/bin"
+  "sort=/usr/bin"
+  "systemctl=/usr/bin"
+  "tail=/usr/bin"
+  "touch=/usr/bin"
+  "tr=/usr/bin"
+)
 
 PI_APPLY="hcs: let
   $GET_NAME
@@ -307,6 +370,8 @@ if [ "$RUN_LAYERS" = 1 ]; then
   dump_pid=$!
   nix_eval "$tmp/stacks.json" fleet.layers "$STACK_APPLY" &
   stacks_pid=$!
+  nix_eval "$tmp/deploy.json" homeConfigurations "$DEPLOY_APPLY" &
+  deploy_pid=$!
 fi
 
 if [ "$RUN_PI" = 1 ]; then
@@ -457,6 +522,20 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
     if [[ " $w " == *" default.target "* ]]; then pass "(4) $h: claude-remote-control.service WantedBy default.target"; else fail "(4) $h: claude-remote-control.service WantedBy [${w}], expected default.target"; fi
   done
 
+  for h in homelab devbox; do
+    for u in dotfiles-deploy.service dotfiles-deploy.timer; do
+      if jq -e --arg h "$h" --arg u "$u" '.[$h].systemdUserUnits | has($u)' "$D" >/dev/null; then
+        pass "(4) $h: declares $u"
+      else
+        fail "(4) $h: no $u unit"
+      fi
+    done
+    w="$(jq -r --arg h "$h" '.[$h].systemdUserUnits["dotfiles-deploy.timer"] // [] | join(" ")' "$D")"
+    if [[ " $w " == *" timers.target "* ]]; then pass "(4) $h: dotfiles-deploy.timer WantedBy timers.target"; else fail "(4) $h: dotfiles-deploy.timer WantedBy [${w}], expected timers.target"; fi
+    w="$(jq -r --arg h "$h" '.[$h].systemdUserUnits["dotfiles-deploy.service"] // [] | join(" ")' "$D")"
+    if [ -z "$w" ]; then pass "(4) $h: dotfiles-deploy.service has no WantedBy"; else fail "(4) $h: dotfiles-deploy.service WantedBy [${w}], expected none"; fi
+  done
+
   for d in "${PI_DAEMONS[@]}" "${MISSION_DAEMONS[@]}"; do
     w="$(jq -r --arg u "$d.service" '.homelab.systemdUserUnits[$u] // empty | join(" ")' "$D")"
     if ! jq -e --arg u "$d.service" '.homelab.systemdUserUnits | has($u)' "$D" >/dev/null; then
@@ -467,6 +546,57 @@ if [ "$RUN_LAYERS" = 1 ] && [ "$layers_ok" = 1 ]; then
       fail "(4) homelab: $d.service WantedBy [${w}], expected default.target"
     fi
   done
+fi
+
+if [ "$RUN_LAYERS" = 1 ]; then
+  if wait "$deploy_pid"; then
+    DJ="$tmp/deploy.json"
+    for h in homelab devbox; do
+      method="$(jq -r --arg h "$h" '.[$h].service.switchMethod // "null"' "$DJ")"
+      if [ "$method" = keep-old ]; then
+        pass "(D1) $h: dotfiles-deploy.service X-SwitchMethod = keep-old"
+      else
+        fail "(D1) $h: dotfiles-deploy.service X-SwitchMethod = $method, expected keep-old"
+      fi
+      n="$(jq -r --arg h "$h" '.[$h].service.command | length' "$DJ")"
+      cmd="$(jq -r --arg h "$h" '.[$h].service.command | join(" ")' "$DJ")"
+      if [ "$n" = 1 ] && [[ "$cmd" =~ ^/nix/store/[a-z0-9]{32}-[a-z0-9._+-]+$ ]]; then
+        pass "(D1) $h: dotfiles-deploy.service ExecStart is the store path $cmd"
+      else
+        fail "(D1) $h: dotfiles-deploy.service ExecStart is [$cmd], expected one store path"
+      fi
+      type="$(jq -r --arg h "$h" '.[$h].service.type // "null"' "$DJ")"
+      if [ "$type" = oneshot ]; then pass "(D2) $h: dotfiles-deploy.service Type = oneshot"; else fail "(D2) $h: dotfiles-deploy.service Type = $type, expected oneshot"; fi
+      role="$(jq -r --arg h "$h" '.[$h].service.environment | map(select(startswith("DEPLOY_ROLE="))) | join(",")' "$DJ")"
+      if [ "$role" = "DEPLOY_ROLE=$h" ]; then pass "(D2) $h: dotfiles-deploy.service sets DEPLOY_ROLE=$h"; else fail "(D2) $h: dotfiles-deploy.service sets [$role], expected DEPLOY_ROLE=$h"; fi
+      unit="$(jq -r --arg h "$h" '.[$h].timer.unit' "$DJ")"
+      if [ "$unit" = dotfiles-deploy.service ]; then pass "(D2) $h: dotfiles-deploy.timer runs dotfiles-deploy.service"; else fail "(D2) $h: dotfiles-deploy.timer runs [$unit], expected dotfiles-deploy.service"; fi
+      schedule="$(jq -r --arg h "$h" '.[$h].timer.schedule | join(",")' "$DJ")"
+      if [ "$schedule" = "*:0/2" ]; then pass "(D2) $h: dotfiles-deploy.timer OnCalendar = *:0/2"; else fail "(D2) $h: dotfiles-deploy.timer OnCalendar = [$schedule], expected *:0/2"; fi
+      wanted="$(jq -r --arg h "$h" '.[$h].timer.wantedBy | join(",")' "$DJ")"
+      if [ "$wanted" = timers.target ]; then pass "(D2) $h: dotfiles-deploy.timer WantedBy timers.target"; else fail "(D2) $h: dotfiles-deploy.timer WantedBy [$wanted], expected timers.target"; fi
+      path="$(jq -r --arg h "$h" '.[$h].service.environment | map(select(startswith("PATH="))) | join("") | sub("^PATH="; "")' "$DJ")"
+      missing=""
+      for entry in "${DEPLOY_PROGRAM_DIRS[@]}"; do
+        prog="${entry%%=*}"
+        dir="${entry#*=}"
+        p="${prog//-/_}"
+        grep -qiE "(^|[^A-Za-z0-9_/-])$p([^A-Za-z0-9_]|$)" "$REPO/scripts/deploy" || missing="$missing $prog(not called)"
+        case ":$path:" in *":$dir:"*) ;; *) missing="$missing $prog($dir)" ;; esac
+      done
+      if [ -z "$missing" ]; then
+        pass "(D3) $h: dotfiles-deploy.service PATH finds all ${#DEPLOY_PROGRAM_DIRS[@]} programs scripts/deploy calls"
+      else
+        fail "(D3) $h: dotfiles-deploy.service PATH is [$path], lacks:$missing"
+      fi
+    done
+    for h in fleet macbook; do
+      got="$(jq -r --arg h "$h" '([.[$h].units[] | select(startswith("dotfiles-deploy"))] + [.[$h].agents[] | select(startswith("dotfiles-deploy"))]) | join(", ")' "$DJ")"
+      if [ -z "$got" ]; then pass "(D4) $h: no dotfiles-deploy unit or agent"; else fail "(D4) $h: has $got"; fi
+    done
+  else
+    fail "(D) homeConfigurations do not evaluate for the deploy units: $(nix_error "$tmp/deploy.json")"
+  fi
 fi
 
 if [ "$RUN_FLEET" = 1 ]; then
@@ -496,6 +626,8 @@ if [ "$RUN_FLEET" = 1 ] && [ "$fleet_ok" = 1 ]; then
   else
     pass "(F1) fleet: no user unit beyond bare Home Manager's except $(jq -r 'join(" and ")' <<<"$FLEET_REX_UNITS")"
   fi
+  got="$(jq -r '.units | keys | map(select(startswith("dotfiles-deploy"))) | join(", ")' "$F")"
+  if [ -z "$got" ]; then pass "(F1) fleet: no dotfiles-deploy unit"; else fail "(F1) fleet: has $got"; fi
 
   outside="$(jq -r --slurpfile st "$FS" '(.packages | unique) - ($st[0].fleet.packages | unique) | join(", ")' "$F")"
   if [ -z "$outside" ]; then
