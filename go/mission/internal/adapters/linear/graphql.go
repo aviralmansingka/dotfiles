@@ -6,8 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
+	"unicode/utf8"
+)
+
+const (
+	reasonLimit = 300
+	bodyLimit   = 8 << 10
 )
 
 type api struct {
@@ -35,6 +42,9 @@ func (a api) query(query string, variables fields, data any) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		if reason := refusal(resp.Body, a.key); reason != "" {
+			return errors.New(clip(fmt.Sprintf("linear: HTTP %d: %s", resp.StatusCode, reason), reasonLimit))
+		}
 		return fmt.Errorf("linear: HTTP %d", resp.StatusCode)
 	}
 	result := struct {
@@ -45,12 +55,42 @@ func (a api) query(query string, variables fields, data any) error {
 		return errors.New("linear: invalid GraphQL response")
 	}
 	if len(result.Errors) > 0 {
-		return fmt.Errorf("linear: GraphQL request failed: %s", result.Errors[0])
+		reason := clip(result.Errors[0].String(), reasonLimit)
+		if a.key != "" {
+			reason = strings.ReplaceAll(reason, a.key, "[redacted]")
+		}
+		return errors.New(clip(fmt.Sprintf("linear: GraphQL request failed: %s", reason), reasonLimit))
 	}
 	if result.Data == nil {
 		return errors.New("linear: GraphQL request failed")
 	}
 	return nil
+}
+
+func clip(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n-1]) + "…"
+}
+
+func refusal(r io.Reader, secret string) string {
+	data, err := io.ReadAll(io.LimitReader(r, bodyLimit))
+	if err != nil || len(data) == 0 {
+		return ""
+	}
+	var result struct {
+		Errors []graphQLError
+	}
+	if json.Unmarshal(data, &result) != nil || len(result.Errors) == 0 {
+		return ""
+	}
+	reason := clip(result.Errors[0].String(), reasonLimit)
+	if secret != "" {
+		reason = strings.ReplaceAll(reason, secret, "[redacted]")
+	}
+	return reason
 }
 
 type graphQLError struct {

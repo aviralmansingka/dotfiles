@@ -13,12 +13,16 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/missions/specmd"
 )
 
-const Bot = "mission-bot[bot]"
+const (
+	Bot        = "mission-bot[bot]"
+	labelLimit = 50
+)
 
 type Comment struct {
 	ID        int64
@@ -56,15 +60,32 @@ type Server struct {
 	labels   map[string]string
 	requests map[string]int
 	fail     map[string]int
+	refuse   map[string]refusal
+	srv      *httptest.Server
+}
+
+type refusal struct {
+	n      int
+	status int
+	body   any
 }
 
 func New(t testing.TB, repo string) *Server {
-	s := &Server{Repo: repo, now: time.Now().UTC().Truncate(time.Second), issues: map[int]*Issue{}, byID: map[int64]*Issue{},
-		next: 900, nextID: 5000, labels: map[string]string{}, requests: map[string]int{}, fail: map[string]int{}}
-	srv := httptest.NewServer(s)
-	t.Cleanup(srv.Close)
-	s.URL = srv.URL
+	s := Start(repo)
+	t.Cleanup(s.Stop)
 	return s
+}
+
+func Start(repo string) *Server {
+	s := &Server{Repo: repo, now: time.Now().UTC().Truncate(time.Second), issues: map[int]*Issue{}, byID: map[int64]*Issue{},
+		next: 900, nextID: 5000, labels: map[string]string{}, requests: map[string]int{}, fail: map[string]int{}, refuse: map[string]refusal{}}
+	s.srv = httptest.NewServer(s)
+	s.URL = s.srv.URL
+	return s
+}
+
+func (s *Server) Stop() {
+	s.srv.Close()
 }
 
 func (s *Server) tick() time.Time {
@@ -88,6 +109,12 @@ func (s *Server) FailNext(route string, n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.fail[route] = n
+}
+
+func (s *Server) RefuseNext(route string, n, status int, body any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refuse[route] = refusal{n: n, status: status, body: body}
 }
 
 func (s *Server) Issues() []Issue {
@@ -334,6 +361,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"message":"Server Error"}`, http.StatusBadGateway)
 			return
 		}
+		if ref := s.refuse[key]; ref.n > 0 {
+			ref.n--
+			s.refuse[key] = ref
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(ref.status)
+			json.NewEncoder(w).Encode(ref.body)
+			return
+		}
 		var n int
 		if len(m) > 1 {
 			n, _ = strconv.Atoi(m[1])
@@ -358,6 +393,21 @@ func page[T any](r *http.Request, all []T) []T {
 	}
 	lo := min((pg-1)*per, len(all))
 	return all[lo:min(lo+per, len(all))]
+}
+
+func tooLongLabel(labels []string) (string, bool) {
+	for _, l := range labels {
+		if utf8.RuneCountInString(l) > labelLimit {
+			return l, true
+		}
+	}
+	return "", false
+}
+
+func labelRefusal(name string) (int, any) {
+	return http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed", "errors": []map[string]string{
+		{"resource": "Label", "field": "name", "code": "invalid", "value": name},
+	}}
 }
 
 func (s *Server) serve(key string, n int, r *http.Request, p payload, login string) (int, any) {
@@ -408,6 +458,9 @@ func (s *Server) serve(key string, n int, r *http.Request, p payload, login stri
 		var labels, assignees []string
 		if p.Labels != nil {
 			labels = *p.Labels
+			if name, bad := tooLongLabel(labels); bad {
+				return labelRefusal(name)
+			}
 		}
 		if p.Assignees != nil {
 			assignees = *p.Assignees
@@ -424,6 +477,11 @@ func (s *Server) serve(key string, n int, r *http.Request, p payload, login stri
 		it, ok := s.issues[n]
 		if !ok {
 			return http.StatusNotFound, notFound
+		}
+		if p.Labels != nil {
+			if name, bad := tooLongLabel(*p.Labels); bad {
+				return labelRefusal(name)
+			}
 		}
 		if p.Title != nil {
 			it.Title = *p.Title
@@ -547,6 +605,11 @@ func (s *Server) serve(key string, n int, r *http.Request, p payload, login stri
 		}
 		return http.StatusOK, out
 	case "POST labels":
+		if utf8.RuneCountInString(p.Name) > labelLimit {
+			return http.StatusUnprocessableEntity, map[string]any{"message": "Validation Failed", "errors": []map[string]string{
+				{"resource": "Label", "field": "name", "code": "custom", "message": "name is too long (maximum is 50 characters)"},
+			}}
+		}
 		if _, ok := s.labels[strings.ToLower(p.Name)]; ok {
 			return http.StatusUnprocessableEntity, map[string]string{"message": "Validation Failed"}
 		}

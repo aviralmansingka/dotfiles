@@ -270,7 +270,12 @@ func (m *Model) behindLines(cards []MissionCard, w int) []string {
 			out = append(out, m.pal.fg(m.pal.alert).Render(line)+muted.Render(" · "+why))
 		default:
 			out = append(out, m.pal.fg(m.pal.alert).Render(line))
-			for _, l := range wrapWords(why, w-2) {
+			rows := wrapWords(why, w-2)
+			if m.phone() && len(rows) > 3 {
+				rows = rows[:3]
+				rows[2] = strings.TrimRight(fit(rows[2], w-3), " ") + "…"
+			}
+			for _, l := range rows {
 				out = append(out, muted.Render("  "+l))
 			}
 		}
