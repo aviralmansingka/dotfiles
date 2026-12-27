@@ -254,6 +254,13 @@ func (s *Source) task(r mission.Record, row views.StepRow) Task {
 			t.Reason = endNote(last, "run-failed")
 		}
 	}
+	if r.State.Status == mission.StatusParked && t.State == Ready {
+		target := "its target"
+		if r.State.Parked != nil && r.State.Parked.Target != "" {
+			target = r.State.Parked.Target
+		}
+		t.State, t.Reason = Waiting, "parked · waits for "+target
+	}
 	if last != nil && mission.Active(*last) {
 		t.Run = last.ID
 	}

@@ -328,11 +328,76 @@ test("a commander tab answers only what is handed to it, and holds no presence",
 
 test("a seated captain closes when quiet only once its mission has succeeded", async () => {
   const { MissionBridge } = await import("./core.mjs");
-  let status = "waiting";
+  let status = "parked";
   const run = async () => JSON.stringify({ ok: true, data: { state: { status } } });
   const captain = new MissionBridge({ env: { MISSION_ACTOR: "captain-demo", MISSION_HANDLE: "dotfiles/demo", MISSION_QUIET_EXIT: "1800" }, run });
   assert.equal(captain.quietAfter(), 1_800_000);
-  assert.equal(await captain.finished(), false);
+  for (const held of ["parked", "waiting", "running", "ready"]) {
+    status = held;
+    assert.equal(await captain.finished(), false, `${held} stays open after the idle time`);
+  }
   status = "succeeded";
   assert.equal(await captain.finished(), true);
+});
+
+function missionBrief(root, title) {
+  const file = join(root, title.toLowerCase().replace(/\W+/g, "-") + ".md");
+  const definition = { title, goal: title, kind: "research", steps: [{ title: "Inspect", labels: { harness: "pi", model: "tiny" } }] };
+  writeFileSync(file, "---\n" + JSON.stringify(definition) + "\n---\nBrief\n", { mode: 0o600 });
+  return file;
+}
+
+async function parkedBus(t, prefix) {
+  const root = busRoot(t, prefix), repo = join(root, "repo"), binDir = join(root, "bin");
+  mkdirSync(repo);
+  mkdirSync(binDir);
+  writeFileSync(join(binDir, "rex"), `#!/bin/sh
+if [ "$1" = "--version" ]; then echo fake-rex; exit 0; fi
+if [ "$1" = "api" ] && [ "$2" = "call" ]; then
+  case "$3" in
+    session.list) echo '{"sessions":[{"label":"dotfiles","session_id":"session:repo"}]}' ;;
+    session.view) echo '{"windows":[]}' ;;
+    session.new_window) echo '{"window_id":"window:repo","block_ids":["block:captain"]}' ;;
+    target.resolve) echo '{"results":[]}' ;;
+    *) echo '{}' ;;
+  esac
+  exit 0
+fi
+echo '{}'
+`, { mode: 0o755 });
+  const cli = async (...args) => JSON.parse((await exec(bin, ["--json", ...args, "--as", ""], { env: { ...busEnv(root), PATH: `${binDir}:${process.env.PATH}` }, encoding: "utf8" })).stdout);
+  await cli("repo", "add", "dotfiles", "--checkout", repo, "--tracker", "none");
+  await cli("define", "dotfiles/target", "--file", missionBrief(root, "Target"));
+  await cli("define", "dotfiles/waits", "--file", missionBrief(root, "Waits"));
+  await cli("cancel", "dotfiles/target", "--note", "gone");
+  await cli("start", "dotfiles/waits");
+  await cli("park", "dotfiles/waits", "--on", "dotfiles/target", "--note", "wait for target");
+  return { root, cli };
+}
+
+test("an idle captain is woken once when its parked mission goes on", needsCLI, async t => {
+  const { root, cli } = await parkedBus(t, "pi-mission-unpark-");
+  const captain = await clone(root, "captain-waits", { hello: false, turns: false, env: { MISSION_HANDLE: "dotfiles/waits", MISSION_SORTIE: "1" } });
+  assert.ok(await until(() => captain.calls.some(args => args.includes("--wait")), 2000), "the captain watches the bus");
+  await cli("tracker", "sync", "--once");
+  assert.ok(await until(() => captain.delivered.length > 0, 2000), "the unpark event wakes the idle captain");
+  assert.match(captain.delivered[0].content, /dotfiles\/target was canceled/);
+  assert.deepEqual(captain.delivered[0].options, { deliverAs: "followUp", triggerTurn: true });
+  await captain.events.message_end({ message: { role: "custom", ...captain.delivered[0] } }, captain.ctx);
+  await captain.events.turn_end({}, captain.ctx);
+  await sleep(1200);
+  await captain.events.turn_end({}, captain.ctx);
+  await sleep(300);
+  assert.equal(captain.delivered.length, 1, "the captain is woken once");
+});
+
+test("a captain started after the unpark event still gets it", needsCLI, async t => {
+  const { root, cli } = await parkedBus(t, "pi-mission-later-");
+  await cli("tracker", "sync", "--once");
+  const captain = await clone(root, "captain-waits", { hello: false, turns: false, env: { MISSION_HANDLE: "dotfiles/waits", MISSION_SORTIE: "1" } });
+  assert.ok(await until(() => captain.delivered.length > 0, 2000), "the returned captain reads the unpark event");
+  assert.match(captain.delivered[0].content, /dotfiles\/target was canceled/);
+  await captain.events.message_end({ message: { role: "custom", ...captain.delivered[0] } }, captain.ctx);
+  await sleep(1200);
+  assert.equal(captain.delivered.length, 1);
 });

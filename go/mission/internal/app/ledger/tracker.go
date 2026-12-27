@@ -42,6 +42,8 @@ func (s *Ledger) trackerEvents(r mission.Record, posts []ledgerPost, defined boo
 			e.Kind, e.Decision = "checkpoint-decided", decisions
 		case "started", "stopped", "resumed", "retried":
 			e.Kind = map[string]string{"started": "start", "stopped": "stop", "resumed": "resume", "retried": "retry"}[p.event]
+		case "parked", "unparked":
+			e.Kind = "update"
 		case "succeeded", "canceled":
 			e.Kind = p.event
 		case pullRequestEvent, pullRequestFailedEvent:

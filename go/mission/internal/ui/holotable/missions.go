@@ -42,6 +42,7 @@ type MissionCard struct {
 	Gates     []MissionGate
 	Conflict  []MissionChange
 	Target    string
+	Parked    string
 	Waiting   int
 	SyncError string
 	Edits     []proposals.Note
@@ -280,6 +281,9 @@ func (m *Model) missionsWorking() bool {
 		return false
 	}
 	working := func(c MissionCard) bool {
+		if mission.MissionStatus(c.Status) == mission.StatusParked {
+			return false
+		}
 		return slices.ContainsFunc(c.Steps, func(s MissionStep) bool { return s.Working })
 	}
 	if c, ok := m.openMission(); ok {

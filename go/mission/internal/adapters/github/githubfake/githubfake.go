@@ -47,6 +47,13 @@ type Issue struct {
 	Comments    []*Comment
 }
 
+type Pull struct {
+	Number int
+	Title  string
+	State  string
+	Merged bool
+}
+
 type Server struct {
 	Repo string
 	URL  string
@@ -54,6 +61,7 @@ type Server struct {
 	mu       sync.Mutex
 	now      time.Time
 	issues   map[int]*Issue
+	pulls    map[int]*Pull
 	byID     map[int64]*Issue
 	next     int
 	nextID   int64
@@ -77,7 +85,7 @@ func New(t testing.TB, repo string) *Server {
 }
 
 func Start(repo string) *Server {
-	s := &Server{Repo: repo, now: time.Now().UTC().Truncate(time.Second), issues: map[int]*Issue{}, byID: map[int64]*Issue{},
+	s := &Server{Repo: repo, now: time.Now().UTC().Truncate(time.Second), issues: map[int]*Issue{}, pulls: map[int]*Pull{}, byID: map[int64]*Issue{},
 		next: 900, nextID: 5000, labels: map[string]string{}, requests: map[string]int{}, fail: map[string]int{}, refuse: map[string]refusal{}}
 	s.srv = httptest.NewServer(s)
 	s.URL = s.srv.URL
@@ -142,6 +150,35 @@ func (s *Server) htmlURL(n int) string {
 	return fmt.Sprintf("https://github.com/%s/issues/%d", s.Repo, n)
 }
 
+func (s *Server) PullURL(n int) string {
+	return fmt.Sprintf("https://github.com/%s/pull/%d", s.Repo, n)
+}
+
+func (s *Server) OpenPull(number int, title string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pulls[number] = &Pull{Number: number, Title: title, State: "open"}
+	s.nextID++
+}
+
+func (s *Server) MergePull(number int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, ok := s.pulls[number]; ok {
+		p.State, p.Merged = "closed", true
+		s.tick()
+	}
+}
+
+func (s *Server) ClosePull(number int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, ok := s.pulls[number]; ok {
+		p.State, p.Merged = "closed", false
+		s.tick()
+	}
+}
+
 func (s *Server) find(t mission.Ticket, key string) (*Issue, error) {
 	n, _ := strconv.Atoi(t.ID)
 	parent, ok := s.issues[n]
@@ -184,6 +221,13 @@ func (s *Server) Open(title, body string) mission.Ticket {
 	defer s.mu.Unlock()
 	it := s.create(title, body, []string{"mission"}, nil)
 	return mission.Ticket{Tracker: "github", ID: strconv.Itoa(it.Number), URL: s.htmlURL(it.Number), Adopted: true}
+}
+
+func (s *Server) NewIssue(title, body string) mission.Ticket {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	it := s.create(title, body, nil, nil)
+	return mission.Ticket{Tracker: "github", ID: strconv.Itoa(it.Number), URL: s.htmlURL(it.Number)}
 }
 
 func (s *Server) Notes(t mission.Ticket, key string) []string {
@@ -308,6 +352,7 @@ var routes = []struct {
 }{
 	{"issues", regexp.MustCompile(`^/issues$`)},
 	{"issue", regexp.MustCompile(`^/issues/(\d+)$`)},
+	{"pull", regexp.MustCompile(`^/pulls/(\d+)$`)},
 	{"sub_issues", regexp.MustCompile(`^/issues/(\d+)/sub_issues$`)},
 	{"sub_issues/priority", regexp.MustCompile(`^/issues/(\d+)/sub_issues/priority$`)},
 	{"comments", regexp.MustCompile(`^/issues/(\d+)/comments$`)},
@@ -468,11 +513,26 @@ func (s *Server) serve(key string, n int, r *http.Request, p payload, login stri
 		it := s.create(*p.Title, deref(p.Body), labels, assignees)
 		return http.StatusCreated, s.issueJSON(it)
 	case "GET issue":
+		if p, ok := s.pulls[n]; ok {
+			return http.StatusOK, map[string]any{"id": int64(p.Number), "number": p.Number, "html_url": s.PullURL(p.Number), "title": p.Title,
+				"state": p.State, "pull_request": map[string]string{"url": s.PullURL(p.Number)}, "updated_at": s.now.Format(time.RFC3339)}
+		}
 		it, ok := s.issues[n]
 		if !ok {
 			return http.StatusNotFound, notFound
 		}
 		return http.StatusOK, s.issueJSON(it)
+	case "GET pull":
+		p, ok := s.pulls[n]
+		if !ok {
+			return http.StatusNotFound, notFound
+		}
+		var mergedAt any
+		if p.Merged {
+			mergedAt = s.now.Format(time.RFC3339)
+		}
+		return http.StatusOK, map[string]any{"number": p.Number, "html_url": s.PullURL(p.Number), "title": p.Title,
+			"state": p.State, "merged": p.Merged, "merged_at": mergedAt}
 	case "PATCH issue":
 		it, ok := s.issues[n]
 		if !ok {

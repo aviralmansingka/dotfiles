@@ -46,7 +46,7 @@ mission repo add scratch --checkout ~/scratch --tracker none
 GitHub uses `GITHUB_TOKEN` or the token from `gh auth token`. Linear uses
 `LINEAR_API_KEY` and a team key or UUID. Keep credentials out of the catalog.
 Repeat `--linear-state STATUS=NAME` to override these defaults:
-`ready` and `stopped` → Todo, `running` and `retrying` → In Progress,
+`ready` and `stopped` → Todo, `running`, `parked` and `retrying` → In Progress,
 `waiting` → In Review, `succeeded` → Done, `failed` and `canceled` → Canceled.
 A destination change fails with the names of missions with tickets or pending writes.
 

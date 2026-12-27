@@ -15,6 +15,15 @@ import (
 
 var laneNames = map[MissionLane]string{LaneCall: "YOUR CALL", LaneRunning: "RUNNING", LaneReady: "READY", LaneDone: "DONE"}
 
+const parkedIcon = "⚑"
+
+func parkedNotice(c MissionCard) string {
+	if c.Parked == "" {
+		return "parked"
+	}
+	return "parked · waits for " + c.Parked
+}
+
 func (m *Model) missionLaneColor(l MissionLane) color.Color {
 	switch l {
 	case LaneCall:
@@ -155,6 +164,12 @@ func (m *Model) cardLines(c MissionCard, in int) []string {
 			}
 		}
 	case LaneRunning:
+		if mission.MissionStatus(c.Status) == mission.StatusParked {
+			for _, row := range wrapWords(parkedIcon+" "+parkedNotice(c), max(1, in)) {
+				l = append(l, muted.Render(row))
+			}
+			break
+		}
 		live := slices.DeleteFunc(slices.Clone(c.Steps), func(s MissionStep) bool { return !s.Live })
 		if len(live) == 0 && ok {
 			live = append(live, cur)
@@ -417,7 +432,7 @@ func (m *Model) keyHints(pairs ...string) string {
 func (m *Model) lanePill(c MissionCard) string {
 	name := laneNames[c.Lane]
 	switch mission.MissionStatus(c.Status) {
-	case mission.StatusStopped, mission.StatusFailed, mission.StatusCanceled:
+	case mission.StatusStopped, mission.StatusFailed, mission.StatusCanceled, mission.StatusParked:
 		name = strings.ToUpper(c.Status)
 	}
 	return m.pill(m.missionLaneColor(c.Lane), m.pal.pillText, true, name)
@@ -435,6 +450,11 @@ func (m *Model) missionHead(c MissionCard, in int) []string {
 	}
 	if c.Captain != "" {
 		head[1] += muted.Render("  ·  captain ") + m.pal.fg(m.pal.roleCaptain).Render(c.Captain)
+	}
+	if mission.MissionStatus(c.Status) == mission.StatusParked {
+		for _, row := range wrapWords(parkedIcon+" "+parkedNotice(c), in) {
+			head = append(head, muted.Render(row))
+		}
 	}
 	head = append(head, "")
 	for i, l := range wrapWords(c.Goal, in-7) {

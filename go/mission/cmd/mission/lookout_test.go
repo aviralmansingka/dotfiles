@@ -120,6 +120,24 @@ func TestASilentCaptainIsRevivedOnceWithItsSession(t *testing.T) {
 	}
 }
 
+func TestASilentCaptainOfAParkedMissionIsRevivedAndStaysParked(t *testing.T) {
+	d := newLookoutDesk(t)
+	d.ledger(t, func(r *mission.Record) {
+		r.State.Status = mission.StatusParked
+		r.State.Parked = &mission.Park{Target: "dotfiles/other", Note: "wait for the merge", Actor: "general", At: mission.Now()}
+	})
+	d.rex.close(d.captainB)
+	back, e := d.until(t, 0, ledger.LiveWindow)
+	must(t, e)
+	if len(back) != 1 || back[0].Handle != d.h || len(d.seated()) != 1 {
+		t.Fatalf("revived %+v, seated %q", back, d.seated())
+	}
+	after := load(t, d.s, d.h)
+	if after.State.Status != mission.StatusParked || after.State.Parked == nil || after.State.Parked.Target != "dotfiles/other" {
+		t.Fatalf("after revival: %s %+v", after.State.Status, after.State.Parked)
+	}
+}
+
 func TestAHungCaptainsPaneClosesAfterItsReplacementOpens(t *testing.T) {
 	d := newLookoutDesk(t)
 	back, e := d.until(t, 0, ledger.LiveWindow)

@@ -106,7 +106,7 @@ func (s *State) RecordProgress(a *Attempt, p Progress, actor string, judge *Judg
 		a.Events = append(a.Events, Event{ID: UID("event-"), Type: "judge", At: p.At, SessionID: judge.ID, SessionFile: judge.File, Tool: "mission", Summary: "verdict row " + p.ID})
 	}
 	a.Updated = p.At
-	if s.Status == StatusStopped {
+	if s.Status == StatusStopped || s.Status == StatusParked {
 		return
 	}
 	s.Status = StatusRunning
@@ -149,7 +149,7 @@ func (s *State) RecordHook(a *Attempt, ev Event, finger string) (bool, error) {
 	ev.Fingerprint = finger
 	a.Events = append(a.Events, ev)
 	a.Updated = ev.At
-	if s.Status != StatusStopped && s.Holds(*a) && (ev.Type == "question" || ev.Type == "session-end" && a.Execution == "pi") {
+	if s.Status != StatusStopped && s.Status != StatusParked && s.Holds(*a) && (ev.Type == "question" || ev.Type == "session-end" && a.Execution == "pi") {
 		s.Status = StatusWaiting
 	}
 	return true, nil

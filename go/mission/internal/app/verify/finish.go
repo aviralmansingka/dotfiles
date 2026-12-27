@@ -33,6 +33,9 @@ func (s *Verifier) finish(h, id string, failed bool, note string) (mission.Recor
 		if e = r.RequireOpen(); e != nil {
 			return r, e
 		}
+		if e = r.RequireResumed(); e != nil {
+			return r, e
+		}
 		if r.State.Pending != "" && r.State.Checkpoints[r.State.Pending].Attempt != id && len(r.State.Held()) == 0 {
 			return r, mission.Problem("review_pending", "review %s is waiting. Decide with:\n  %s", r.State.Pending, mission.AcceptCommand(r.Handle, r.State.Pending, ""))
 		}
@@ -73,6 +76,9 @@ func (s *Verifier) finish(h, id string, failed bool, note string) (mission.Recor
 	var retire func() error
 	r, e := s.Ledger.Update(h, func(r *mission.Record) error {
 		if e := r.RequireOpen(); e != nil {
+			return e
+		}
+		if e := r.RequireResumed(); e != nil {
 			return e
 		}
 		a, e := mission.FindAttempt(&r.State, id)
@@ -158,6 +164,9 @@ func (s *Verifier) Fail(h, stepID, run, note string, brief *ledger.Briefing) (mi
 	prep := s.preparing()
 	r, e := prep.Ledger.Update(h, func(r *mission.Record) error {
 		if e := r.RequireOpen(); e != nil {
+			return e
+		}
+		if e := r.RequireResumed(); e != nil {
 			return e
 		}
 		a, e := r.ClaimedRun(stepID, run)
