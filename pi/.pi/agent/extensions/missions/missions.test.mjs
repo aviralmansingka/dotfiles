@@ -1556,7 +1556,7 @@ test("captain wakes once when a completion event is replayed", needsCLI, async t
   assert.equal(delivery.sent.length, 1);
   assert.equal(readFileSync(launches, "utf8").trim().split("\n").length, 1);
   assert.equal((await f.bridge.call(["steps", f.handle, "--record"])).state.attempts.filter(a => a.step === "S02").length, 1);
-  assert.equal(reads.length, 3, "each controlled poll replays the same real event");
+  assert.equal(reads.filter(args => args.includes("mission.event=completed")).length, 3, "each controlled poll replays the same real event");
 });
 
 test("mission lifecycle hooks do not deliver legacy asks", async t => {

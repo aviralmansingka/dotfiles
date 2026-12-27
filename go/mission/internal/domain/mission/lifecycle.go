@@ -283,6 +283,7 @@ func orList[T ~string](s []T) string {
 }
 
 func move(m Mission, s *State, mv Move, actor string) (MissionStatus, error) {
+	s.UnparkNote, s.UnparkActor = "", ""
 	switch mv.Event {
 	case "start":
 		openSortie(m, s, SortieStart, MissionBranch(m.Slug), mv)
@@ -379,6 +380,7 @@ func move(m Mission, s *State, mv Move, actor string) (MissionStatus, error) {
 		return StatusParked, nil
 	case "unpark":
 		s.Parked = nil
+		s.UnparkNote, s.UnparkActor = strings.TrimSpace(mv.Note), actor
 		return StatusRunning, nil
 	case "stop":
 		s.Stopped = s.Status

@@ -230,6 +230,8 @@ type State struct {
 	Outbox      []PendingSync         `yaml:"outbox,omitempty" json:"-"`
 	Runtime     *RuntimeBinding       `yaml:"runtime,omitempty" json:"runtime,omitempty"`
 	Parked      *Park                 `yaml:"parked,omitempty" json:"parked,omitempty"`
+	UnparkNote  string                `yaml:"-" json:"-"`
+	UnparkActor string                `yaml:"-" json:"-"`
 	Schema      int                   `yaml:"schema_version" json:"schema_version"`
 	Mission     string                `yaml:"mission" json:"mission"`
 	Revision    int                   `yaml:"revision" json:"revision"`

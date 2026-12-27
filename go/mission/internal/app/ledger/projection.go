@@ -21,6 +21,7 @@ const (
 type ledgerPost struct {
 	step, attempt, event, key, text string
 	checkpoint                      string
+	unparkActor                     string
 }
 
 type ledgerSnapshot struct {
@@ -129,7 +130,13 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 				text += ": " + r.State.Parked.Note
 			}
 		}
+		if name == "unparked" && r.State.UnparkNote != "" {
+			text = r.State.UnparkNote
+		}
 		add("", "", name, fmt.Sprintf("%d/mission/%s", r.State.Revision+1, name), text)
+		if name == "unparked" {
+			posts[len(posts)-1].unparkActor = r.State.UnparkActor
+		}
 	}
 	if pr := r.State.PullRequest; pr != nil {
 		switch {
@@ -190,6 +197,14 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 			in.Text = p.text
 			in.Labels = map[string]string{"kind": pullRequestEvent, "mission.event": p.event}
 		}
+		if p.event == "unparked" && p.unparkActor != "" && p.unparkActor != CaptainName(*r) {
+			if a, actorErr := Actor(""); actorErr == nil {
+				in.Author = a
+			}
+			if c, actorErr := Actor(CaptainName(*r)); actorErr == nil {
+				in.Mentions = []string{c}
+			}
+		}
 		reason := ""
 		switch {
 		case p.event == "failed" && (p.step != "" || !runFailed):
@@ -208,6 +223,14 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 				e = b.CreateChannel(context.Background(), in.Channel, false, general)
 			}
 			in.Mentions, in.Labels["mission.reason"] = []string{general}, reason
+		}
+		if e == nil {
+			for _, id := range in.Mentions {
+				if re := b.RegisterActor(context.Background(), id, ""); re != nil {
+					e = re
+					break
+				}
+			}
 		}
 		if e == nil {
 			_, e = PostOnce(context.Background(), b, in)

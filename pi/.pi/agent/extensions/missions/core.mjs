@@ -449,7 +449,7 @@ export class MissionBridge {
       request.warned = true;
       ctx.ui.notify(`Mission bus message ${request.id} remains pending${request.tagged ? " and unread" : ""}; delivery was not observed. Check Pi errors before recovering the session.`, "warning");
     }
-    const completion = message => captain && message.channel === "m/" + handle && message.labels?.["mission.event"] === "completed";
+    const completion = message => captain && message.channel === "m/" + handle && ["completed", "unparked"].includes(message.labels?.["mission.event"]);
     const deliver = (message, tagged = false) => this.deliverBus(pi, ctx, message, { tagged, completion: completion(message) });
     session.polling = (async () => {
       let failure;
@@ -467,8 +467,13 @@ export class MissionBridge {
       } catch (e) { failure = e; }
       if (captain && session.active) {
         try {
-          const events = await this.busCall(["read", "m/" + handle, "--label", "mission.event=completed", "--after", String(session.after)]);
-          for (const message of events.messages) {
+          const after = session.after, events = [];
+          for (const label of ["completed", "unparked"]) {
+            const r = await this.busCall(["read", "m/" + handle, "--label", "mission.event=" + label, "--after", String(after)]);
+            events.push(...r.messages);
+          }
+          events.sort((a, b) => a.id - b.id);
+          for (const message of events) {
             if (!session.active) return;
             if (!completion(message)) continue;
             deliver(message);
