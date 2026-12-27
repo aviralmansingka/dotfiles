@@ -56,6 +56,13 @@ func (r Record) RequireOpen() error {
 }
 
 func (r Record) RequireResumed() error {
+	if r.State.Status == StatusParked {
+		target := "its target"
+		if r.State.Parked != nil && r.State.Parked.Target != "" {
+			target = r.State.Parked.Target
+		}
+		return Problem("mission_parked", "%s is parked, waiting for %s; send it on with mission unpark %s --note TEXT", r.Handle, target, r.Handle)
+	}
 	if r.State.Status != StatusStopped {
 		return nil
 	}
@@ -166,7 +173,9 @@ func (r *Record) StartAttempt(st Step, a Attempt, version string) *Attempt {
 	r.State.Attempts = append(r.State.Attempts, a)
 	r.State.Active = a.ID
 	r.State.Current = st.ID
-	r.State.Status = StatusRunning
+	if r.State.Status != StatusParked {
+		r.State.Status = StatusRunning
+	}
 	r.State.Steps[st.ID] = StepState{Status: StepRunning, Attempt: a.ID, Attempts: ss.Attempts + 1, Base: ss.Base}
 	return &r.State.Attempts[len(r.State.Attempts)-1]
 }
@@ -199,11 +208,13 @@ func (s *State) EndRun(a *Attempt, status AttemptStatus, note, heartbeat string)
 			s.Active, s.Current = last.ID, last.Step
 			return
 		}
-		if s.Sortie == 0 {
-			s.Status = StatusReady
-		}
-		if s.Pending != "" && s.Status == StatusRunning {
-			s.Status = StatusWaiting
+		if s.Status != StatusParked {
+			if s.Sortie == 0 {
+				s.Status = StatusReady
+			}
+			if s.Pending != "" && s.Status == StatusRunning {
+				s.Status = StatusWaiting
+			}
 		}
 	}
 }
@@ -264,6 +275,9 @@ func (s *State) nextPending() {
 
 func (r *Record) advance(force bool) error {
 	r.State.nextPending()
+	if r.State.Status == StatusParked {
+		return nil
+	}
 	if r.State.Active != "" {
 		return nil
 	}
@@ -320,6 +334,9 @@ func (r *Record) CompleteRun(a *Attempt, note, heartbeat string) error {
 }
 
 func (r *Record) FailRun(a *Attempt, note, heartbeat string) error {
+	if r.State.Status == StatusParked {
+		return r.RequireResumed()
+	}
 	r.State.EndRun(a, AttemptFailed, note, heartbeat)
 	ss := r.State.Steps[a.Step]
 	ss.Status, ss.Attempt = StepRunning, a.ID
@@ -440,6 +457,9 @@ func (s State) Decided(id string, ruling Ruling, actor, note string) bool {
 }
 
 func (r *Record) Decide(id string, ruling Ruling, actor, note string) error {
+	if r.State.Status == StatusParked {
+		return r.RequireResumed()
+	}
 	cs := r.State.Checkpoints[id]
 	cs.Actor = actor
 	cs.Note = note
@@ -701,7 +721,10 @@ func (r *Record) AdoptAttempts(found []Attempt) int {
 		})
 		if owner < 0 {
 			if len(owners) == 0 {
-				r.State.Active, r.State.Current, r.State.Status = a.ID, a.Step, StatusRunning
+				r.State.Active, r.State.Current = a.ID, a.Step
+				if r.State.Status != StatusParked {
+					r.State.Status = StatusRunning
+				}
 			}
 			owners = append(owners, a.ID)
 			r.State.Steps[a.Step] = StepState{Status: StepRunning, Attempt: a.ID}

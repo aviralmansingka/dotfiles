@@ -201,7 +201,11 @@ func missionLine(r ledger.RecordView) string {
 	} else if r.State.PullRequestFailed() {
 		needs = []string{"pull request: " + mission.PullRequestCommand(r.Handle)}
 	}
-	line := fmt.Sprintf("%s %s · sortie %d/%d · captain %s · %s attempt %d/%d", r.Handle, r.State.Status, r.State.Sortie, r.Mission.SortieBudget(), captain, step, attempts, budget)
+	line := fmt.Sprintf("%s %s", r.Handle, r.State.Status)
+	if r.State.Status == mission.StatusParked && r.State.Parked != nil {
+		line += " · waits for " + r.State.Parked.Target
+	}
+	line += fmt.Sprintf(" · sortie %d/%d · captain %s · %s attempt %d/%d", r.State.Sortie, r.Mission.SortieBudget(), captain, step, attempts, budget)
 	if url := r.State.PullRequestURL(); url != "" {
 		line += " · " + url
 	}

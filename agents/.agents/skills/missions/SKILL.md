@@ -26,6 +26,8 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 | `define` | general, commander |
 | `edit` | general, commander |
 | `start` | general |
+| `park` | general, captain |
+| `unpark` | general, captain |
 | `stop` | general |
 | `resume` | general |
 | `reopen` | general |
@@ -44,7 +46,7 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 
 The table lists permissions, not CLI verbs. Edit a definition with `define`.
 Answer a pending checkpoint with `accept`. Cody never starts, stops, resumes,
-reopens, cancels, or accepts, and never scouts a failure.
+reopens, cancels, parks, or accepts, and never scouts a failure.
 
 ## General commands
 
@@ -54,6 +56,8 @@ reopens, cancels, or accepts, and never scouts a failure.
 | `mission define REPO/SLUG --file brief.md` | Create or edit a definition. Merged and running steps are frozen. |
 | `mission propose REPO/SLUG --file brief.md --title TITLE --note WHY` | Propose a spec change in the mission's edit thread. The general accepts it or sends it back on the Missions page. `--edit N` revises one that was sent back; `--output brief.md` writes the current brief. |
 | `mission start REPO/SLUG` | Start the first sortie and pass the generated captain briefing to Pi. |
+| `mission park REPO/SLUG --on TARGET --note TEXT` | Park until a mission, `#N` issue or pull request, or GitHub URL is settled. |
+| `mission unpark REPO/SLUG --note TEXT` | Send a parked mission on by hand. |
 | `mission stop REPO/SLUG --note TEXT` | Stop the crew; keep claims and sessions. The note is optional. |
 | `mission resume REPO/SLUG` | Resume the captain and stopped runs in the same sortie. For a remote owner, use the reported command on its host. |
 | `mission reopen REPO/SLUG [--from scratch]` | Start a fresh sortie of a failed or canceled mission. Scratch cuts a new branch from the recorded base. |

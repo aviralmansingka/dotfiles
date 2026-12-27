@@ -39,6 +39,7 @@ func parseArgs(argv []string) (Args, error) {
 	values["harness"] = true
 	values["pid"] = true
 	values["state"] = true
+	values["on"] = true
 	values["text"] = true
 	values["as"] = true
 	for _, k := range []string{"instructions", "acceptance", "checks", "output"} {

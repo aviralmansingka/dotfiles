@@ -101,11 +101,19 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 		switch r.State.Status {
 		case mission.StatusStopped, mission.StatusSucceeded, mission.StatusFailed, mission.StatusCanceled:
 			name = string(r.State.Status)
+		case mission.StatusParked:
+			if s.status == mission.StatusStopped {
+				name = "resumed"
+			} else {
+				name = "parked"
+			}
 		case mission.StatusRetrying:
 			name = "retried"
 		case mission.StatusRunning, mission.StatusWaiting:
 			if s.status == mission.StatusStopped {
 				name = "resumed"
+			} else if s.status == mission.StatusParked {
+				name = "unparked"
 			} else if s.status == mission.StatusReady && r.State.Sortie > s.sortie {
 				name = "started"
 			} else if s.status.Finished() && r.State.Sortie > s.sortie {
@@ -114,7 +122,14 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 		}
 	}
 	if name != "" {
-		add("", "", name, fmt.Sprintf("%d/mission/%s", r.State.Revision+1, name), r.Handle+" "+name)
+		text := r.Handle + " " + name
+		if name == "parked" && r.State.Parked != nil {
+			text = r.Handle + " parked · waits for " + r.State.Parked.Target
+			if r.State.Parked.Note != "" {
+				text += ": " + r.State.Parked.Note
+			}
+		}
+		add("", "", name, fmt.Sprintf("%d/mission/%s", r.State.Revision+1, name), text)
 	}
 	if pr := r.State.PullRequest; pr != nil {
 		switch {
