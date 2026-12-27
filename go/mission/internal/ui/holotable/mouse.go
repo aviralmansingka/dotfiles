@@ -186,18 +186,34 @@ func (m *Model) sheetHit(x, y int) hit {
 }
 
 func (m *Model) dockHit(d, x, w int, thread bool) hit {
-	if m.barShown(thread) {
-		if d < m.touchRows() {
+	typing := len(m.typingRow(thread, w))
+	barShown := m.barShown(thread)
+	if barShown {
+		tall := m.touchRows() == 2
+		barRow := typing
+		if tall {
+			barRow++
+		}
+		if d == barRow || tall && d == 0 {
 			return hit{zone: zoneBar, row: m.barSlotAt(x, w)}
 		}
-		d -= m.touchRows()
+		if d < barRow {
+			return hit{row: -1}
+		}
+		d -= barRow + 1
 	}
 	ta, name, dz, side := &m.composer, m.mainKey, zoneMainDock, 0
 	if thread {
 		ta, name, dz, side = &m.reply, m.threadKey, zoneThreadDock, 1
 	}
 	if m.sendMark(name, "") != "" {
-		pre := len(m.scheduledRows(thread, w)) + len(m.typingRow(thread, w))
+		pre := len(m.scheduledRows(thread, w))
+		if !barShown {
+			pre += typing
+		}
+		if e := m.editing; e != nil && e.thread == thread {
+			pre++
+		}
 		if dr := m.drafts[name]; dr != nil {
 			if dr.replyTo != 0 {
 				pre++

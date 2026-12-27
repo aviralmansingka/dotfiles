@@ -204,7 +204,7 @@ func TestTypingShowsAndExpires(t *testing.T) {
 		t.Fatal(err)
 	}
 	follow(t, m)
-	if f := frameText(m); !strings.Contains(f, "bo is typing…") {
+	if f := frameText(m); !strings.Contains(f, typingStill+" bo") {
 		t.Fatalf("no typing row:\n%s", f)
 	}
 	if err := s.Typing(ctx, "cy/pi", "general", mine.ID); err != nil {
@@ -213,12 +213,12 @@ func TestTypingShowsAndExpires(t *testing.T) {
 	selectRoot(t, m, mine.ID)
 	press(m, "enter")
 	follow(t, m)
-	if f := frameText(m); !strings.Contains(f, "bo is typing…") || !strings.Contains(f, "pi is typing…") {
+	if f := frameText(m); !strings.Contains(f, typingStill+" bo") || !strings.Contains(f, typingStill+" pi") {
 		t.Fatalf("thread typing row missing:\n%s", f)
 	}
 	pinNow(t, at.Add(bus.TypingTTL+time.Second))
 	mouse(m, typersTickMsg{})
-	if f := frameText(m); strings.Contains(f, "is typing") {
+	if f := frameText(m); strings.Contains(f, typingStill+" bo") || strings.Contains(f, typingStill+" pi") {
 		t.Fatalf("typing did not expire:\n%s", f)
 	}
 }

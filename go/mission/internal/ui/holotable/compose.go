@@ -779,11 +779,22 @@ func (m *Model) dock(w int, thread bool) []string {
 	}
 	d := m.drafts[name]
 	var lines []string
+	typing := m.typingRow(thread, w)
 	if m.barShown(thread) {
-		lines = append(lines, m.actionBar(w)...)
+		bar := m.actionBar(w)
+		if len(bar) > 1 {
+			lines = append(lines, bar[0])
+			lines = append(lines, typing...)
+			lines = append(lines, bar[1:]...)
+		} else {
+			lines = append(lines, typing...)
+			lines = append(lines, bar...)
+		}
+		lines = append(lines, m.scheduledRows(thread, w)...)
+	} else {
+		lines = append(lines, m.scheduledRows(thread, w)...)
+		lines = append(lines, typing...)
 	}
-	lines = append(lines, m.scheduledRows(thread, w)...)
-	lines = append(lines, m.typingRow(thread, w)...)
 	if e := m.editing; e != nil && e.thread == thread {
 		mu := m.pal.fg(m.pal.muted)
 		lines = append(lines, fit("  "+mu.Render(fmt.Sprintf("✎ editing message %d · enter saves · esc cancels", e.id)), w))
