@@ -1,0 +1,850 @@
+#!/usr/bin/env bash
+# Paths: scripts/deploy scripts/install-missions scripts/switch docs/mission-deploy.md
+set -uo pipefail
+
+MODE=run
+for arg in "$@"; do
+  case "$arg" in
+  --check) MODE=check ;;
+  -h | --help)
+    printf 'usage: %s [--check]\n' "$0"
+    exit 0
+    ;;
+  *)
+    printf 'deploy: unknown argument %s\n' "$arg" >&2
+    exit 2
+    ;;
+  esac
+done
+
+say() { printf 'deploy: %s\n' "$*"; }
+
+profile_file="${FLEET_PROFILE_FILE:-$HOME/.config/fleet/profile}"
+ROLE="${DEPLOY_ROLE:-}"
+if [ -z "$ROLE" ] && [ -r "$profile_file" ]; then
+  ROLE="$(tr -d '[:space:]' <"$profile_file")"
+fi
+if [ -z "$ROLE" ]; then
+  host="$(hostname 2>/dev/null || true)"
+  case "$host" in
+  *homelab*) ROLE=homelab ;;
+  *) ROLE=devbox ;;
+  esac
+fi
+case "$ROLE" in
+homelab | devbox) ;;
+*)
+  printf 'deploy: unknown role %s\n' "$ROLE" >&2
+  exit 2
+  ;;
+esac
+
+REPO="${DEPLOY_REPO:-$HOME/dotfiles}"
+REMOTE="${DEPLOY_REMOTE:-origin}"
+BRANCH="${DEPLOY_BRANCH:-main}"
+STATE="${DEPLOY_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-deploy}"
+BUS_CHANNEL="${DEPLOY_BUS_CHANNEL:-deploys}"
+MISSION="${DEPLOY_MISSION:-mission}"
+MISSION_BIN="${DEPLOY_MISSION_BIN:-$HOME/.local/bin/mission}"
+GO="${DEPLOY_GO:-go}"
+GH="${DEPLOY_GH:-gh}"
+HOME_MANAGER="${DEPLOY_HOME_MANAGER:-home-manager}"
+WORKFLOW="${DEPLOY_WORKFLOW:-CI}"
+CHECK_NAME="${DEPLOY_CHECK_NAME:-CI result}"
+WORKTREE_ROOT="${DEPLOY_WORKTREE_ROOT:-$STATE/worktrees}"
+MAX_ATTEMPTS="${DEPLOY_MAX_ATTEMPTS:-3}"
+REMOTE_REF="$REMOTE/$BRANCH"
+SYSTEMCTL="${DEPLOY_SYSTEMCTL:-systemctl}"
+REX="${DEPLOY_REX:-rex}"
+BAO="${DEPLOY_BAO:-bao}"
+NPM="${DEPLOY_NPM:-npm}"
+BUS="${DEPLOY_BUS:-$HOME/.local/state/mission/bus.db}"
+TURN_WAIT="${DEPLOY_TURN_WAIT_SECONDS:-900}"
+TURN_POLL="${DEPLOY_TURN_POLL_SECONDS:-5}"
+STARTED_AT="$(date +%s)"
+if [ -n "${DEPLOY_UNITS:-}" ]; then
+  read -r -a UNITS <<<"$DEPLOY_UNITS"
+elif [ "$ROLE" = homelab ]; then
+  UNITS=(mission-dispatch-commander.service mission-slack.service mission-serve.service mission-backup.service mission-backup-files.timer)
+else
+  UNITS=(mission-dispatch-commander.service)
+fi
+
+if [ "$MODE" = run ]; then
+  mkdir -p "$STATE"
+  if mkdir "$STATE/lock" 2>/dev/null; then
+    printf '%s\n' "$$" >"$STATE/lock/pid"
+    trap 'rm -rf "$STATE/lock"' EXIT
+  else
+    lock_pid="$(cat "$STATE/lock/pid" 2>/dev/null || true)"
+    if [ -n "$lock_pid" ] && kill -0 "$lock_pid" 2>/dev/null; then
+      say "another run is in progress"
+      exit 0
+    fi
+    rm -rf "$STATE/lock"
+    if mkdir "$STATE/lock" 2>/dev/null; then
+      printf '%s\n' "$$" >"$STATE/lock/pid"
+      trap 'rm -rf "$STATE/lock"' EXIT
+    else
+      say "another run is in progress"
+      exit 0
+    fi
+  fi
+fi
+
+report() {
+  local text="$1"
+  shift
+  "$MISSION" --json --as captain-deploy post "$BUS_CHANNEL" "$text" "$@" >/dev/null 2>&1
+}
+
+human_actor() {
+  local actor="${MISSION_USER:-}"
+  if [ -z "$actor" ]; then
+    actor="$("$MISSION" --json whoami 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    print((d.get("data") or {}).get("actor", ""))
+except Exception:
+    pass
+' 2>/dev/null || true)"
+  fi
+  [ -n "$actor" ] || actor="${USER:-aviral}"
+  printf '%s\n' "${actor%%/*}"
+}
+
+refuse() {
+  local key="$1" message="$2"
+  if [ "$MODE" = check ]; then
+    say "would refuse ($key): $message"
+    exit 0
+  fi
+  local previous=""
+  if [ -f "$STATE/refusal" ]; then
+    previous="$(cat "$STATE/refusal")"
+  fi
+  if [ "$previous" != "$key" ]; then
+    report "deploy refused on $ROLE: $message" \
+      --label "kind=deploy" --label "result=refused" --label "machine=$ROLE" --label "reason=$key"
+    printf '%s\n' "$key" >"$STATE/refusal"
+  fi
+  say "refusing ($key): $message"
+  exit 0
+}
+
+is_failed() {
+  [ -f "$STATE/failed" ] && grep -qxF "$1" "$STATE/failed"
+}
+
+is_green() {
+  local sha="$1" payload
+  payload="$(cd "$REPO" && "$GH" api "repos/{owner}/{repo}/commits/$sha/check-runs?per_page=100" 2>/dev/null)" || return 1
+  printf '%s' "$payload" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+runs = data.get("check_runs", []) if isinstance(data, dict) else []
+for run in runs:
+    if run.get("name") != sys.argv[1]:
+        continue
+    if run.get("status") != "completed" or run.get("conclusion") != "success":
+        continue
+    if run.get("pull_requests"):
+        continue
+    sys.exit(0)
+sys.exit(1)
+' "$CHECK_NAME"
+}
+
+healthy_report_commit() {
+  local payload
+  payload="$("$MISSION" --json read "$BUS_CHANNEL" --last 200 2>/dev/null)" || return 1
+  printf '%s' "$payload" | python3 -c '
+import json, re, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+body = data.get("data", data) if isinstance(data, dict) else {}
+messages = body.get("messages", []) if isinstance(body, dict) else []
+healthy = {"ok", "healthy", "success", "succeeded"}
+for message in sorted(messages, key=lambda m: m.get("id", 0), reverse=True):
+    labels = message.get("labels") or {}
+    if labels.get("machine") != "homelab":
+        continue
+    if labels.get("kind") not in (None, "deploy", "deploy-result"):
+        continue
+    result = labels.get("result", labels.get("outcome", labels.get("status", "")))
+    if result not in healthy:
+        continue
+    commit = labels.get("commit", "")
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        match = re.search(r"\b[0-9a-f]{40}\b", message.get("text", ""))
+        commit = match.group(0) if match else ""
+    if commit:
+        print(commit)
+        sys.exit(0)
+sys.exit(1)
+'
+}
+
+branch="$(git -C "$REPO" symbolic-ref --quiet --short HEAD 2>/dev/null || printf 'HEAD')"
+if [ "$branch" != "$BRANCH" ]; then
+  refuse "branch:$branch" "checkout is on branch $branch, not $BRANCH"
+fi
+
+status="$(git -C "$REPO" status --porcelain --untracked-files=no 2>/dev/null || true)"
+if [ -n "$status" ]; then
+  refuse "dirty" "checkout has changes to tracked files"
+fi
+
+remote_url="$(git -C "$REPO" config --get "remote.$REMOTE.url" 2>/dev/null || true)"
+fetch_main() {
+  if [ -z "$remote_url" ]; then
+    say "cannot read remote.$REMOTE.url"
+    return 1
+  fi
+  env GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 \
+    git -C "$REPO" fetch --no-tags --quiet "$remote_url" \
+    "+refs/heads/$BRANCH:refs/remotes/$REMOTE/$BRANCH"
+}
+
+if [ "$MODE" = run ]; then
+  if ! fetch_main; then
+    say "fetch of $BRANCH failed"
+    exit 1
+  fi
+fi
+
+if ! git -C "$REPO" rev-parse --verify --quiet "$REMOTE_REF" >/dev/null; then
+  say "no $REMOTE_REF yet"
+  exit 0
+fi
+
+local_commits="$(git -C "$REPO" rev-list --count "$REMOTE_REF..HEAD" 2>/dev/null || printf '0')"
+if [ "$local_commits" != "0" ]; then
+  head_sha="$(git -C "$REPO" rev-parse HEAD)"
+  refuse "local-commits:$head_sha" "checkout has $local_commits local commit(s)"
+fi
+
+if [ "$MODE" = run ]; then
+  rm -f "$STATE/refusal"
+fi
+
+deployed=""
+if [ -f "$STATE/deployed" ]; then
+  deployed="$(tr -d '[:space:]' <"$STATE/deployed")"
+fi
+if [ -z "$deployed" ]; then
+  deployed="$(git -C "$REPO" rev-parse HEAD)"
+fi
+
+candidate=""
+if [ "$ROLE" = homelab ]; then
+  commits="$(git -C "$REPO" rev-list "$deployed..$REMOTE_REF" 2>/dev/null || true)"
+  for sha in $commits; do
+    if is_failed "$sha"; then
+      continue
+    fi
+    if is_green "$sha"; then
+      candidate="$sha"
+      break
+    fi
+  done
+  if [ -z "$candidate" ]; then
+    say "no green commit after $deployed"
+    exit 0
+  fi
+else
+  reported="$(healthy_report_commit || true)"
+  if [ -z "$reported" ]; then
+    say "waiting for a healthy homelab report in $BUS_CHANNEL"
+    exit 0
+  fi
+  if is_failed "$reported"; then
+    say "reported commit $reported already failed"
+    exit 0
+  fi
+  if ! git -C "$REPO" cat-file -e "$reported^{commit}" 2>/dev/null; then
+    say "refusing reported commit $reported: not in the repository"
+    exit 0
+  fi
+  if ! git -C "$REPO" merge-base --is-ancestor "$reported" "$REMOTE_REF" 2>/dev/null; then
+    say "refusing reported commit $reported: not on $BRANCH"
+    exit 0
+  fi
+  if [ "$reported" = "$deployed" ]; then
+    say "already at reported commit $reported"
+    exit 0
+  fi
+  if git -C "$REPO" merge-base --is-ancestor "$reported" "$deployed" 2>/dev/null; then
+    say "refusing reported commit $reported: older than $deployed"
+    exit 0
+  fi
+  if ! git -C "$REPO" merge-base --is-ancestor "$deployed" "$reported" 2>/dev/null; then
+    say "refusing reported commit $reported: not ahead of $deployed"
+    exit 0
+  fi
+  candidate="$reported"
+fi
+
+mission_changed=no
+if ! git -C "$REPO" diff --quiet "$deployed" "$candidate" -- go/mission 2>/dev/null; then
+  mission_changed=yes
+fi
+
+if [ "$MODE" = check ]; then
+  say "would build $candidate"
+  say "mission changed: $mission_changed"
+  say "would build mission with revision $candidate"
+  say "would build profile through $WORKTREE_ROOT/$candidate/scripts/switch --build"
+  exit 0
+fi
+
+BUILD_FAILURE=""
+BUILT_PROFILE=""
+PROFILE_CHANGED=yes
+
+cleanup_worktree() {
+  local worktree="$1"
+  git -C "$REPO" worktree remove --force "$worktree" >/dev/null 2>&1 || true
+  rm -rf "$worktree"
+  git -C "$REPO" worktree prune >/dev/null 2>&1 || true
+}
+
+build_commit() {
+  local sha="$1" base="$2"
+  local worktree="$WORKTREE_ROOT/$sha"
+  local tmp="$STATE/builds/.tmp.$sha.$$"
+  local final="$STATE/builds/$sha"
+  local built_at build_out built_profile running profile_line
+  mkdir -p "$STATE/builds" "$WORKTREE_ROOT"
+  cleanup_worktree "$worktree"
+  rm -rf "$tmp"
+  if ! git -C "$REPO" worktree add --detach "$worktree" "$sha" >/dev/null 2>&1; then
+    BUILD_FAILURE="worktree"
+    return 1
+  fi
+  mkdir -p "$tmp"
+  built_at="$(git -C "$worktree" log -1 --format=%cI 2>/dev/null || true)"
+  if ! (cd "$worktree/go/mission" && "$GO" build -trimpath \
+    -ldflags "-X main.buildRevision=$sha -X main.buildTime=$built_at" \
+    -o "$tmp/mission" ./cmd/mission) >/dev/null 2>&1; then
+    BUILD_FAILURE="mission"
+    cleanup_worktree "$worktree"
+    rm -rf "$tmp"
+    return 1
+  fi
+  chmod 755 "$tmp/mission"
+  if ! build_out="$(cd "$worktree" && FLEET_PROFILE_FILE="$profile_file" ./scripts/switch --build 2>&1)"; then
+    printf '%s\n' "$build_out" >&2
+    BUILD_FAILURE="profile"
+    cleanup_worktree "$worktree"
+    rm -rf "$tmp"
+    return 1
+  fi
+  built_profile="$(readlink "$worktree/result" 2>/dev/null || true)"
+  if [ -n "$built_profile" ]; then
+    built_profile="$(readlink -f "$built_profile" 2>/dev/null || printf '%s' "$built_profile")"
+  fi
+  if [ -z "$built_profile" ]; then
+    built_profile="$(printf '%s\n' "$build_out" | sed -n 's|.*\(/nix/store/[^ ]*home-manager-generation[^ ]*\).*|\1|p' | tail -1)"
+  fi
+  running="$("$HOME_MANAGER" generations 2>/dev/null | sed -n '1p' | sed 's/.*-> //; s/ *(current)$//' | tr -d '\r' || true)"
+  if [ -n "$built_profile" ] && [ "$built_profile" = "$running" ]; then
+    PROFILE_CHANGED=no
+  else
+    PROFILE_CHANGED=yes
+  fi
+  printf '%s\n' "${built_profile:-unknown}" >"$tmp/profile"
+  profile_line="$built_profile"
+  printf 'mission_changed=%s\nprofile_changed=%s\nprofile=%s\n' \
+    "$mission_changed" "$PROFILE_CHANGED" "${profile_line:-unknown}" >"$tmp/meta"
+  rm -rf "$final"
+  mv "$tmp" "$final"
+  BUILT_PROFILE="${built_profile:-unknown}"
+  cleanup_worktree "$worktree"
+  return 0
+}
+
+record_failure() {
+  local sha="$1" reason="$2" attempts=0
+  mkdir -p "$STATE/attempts"
+  if [ -f "$STATE/attempts/$sha" ]; then
+    attempts="$(cat "$STATE/attempts/$sha")"
+  fi
+  attempts=$((attempts + 1))
+  printf '%s\n' "$attempts" >"$STATE/attempts/$sha"
+  if [ "$attempts" -ge "$MAX_ATTEMPTS" ]; then
+    touch "$STATE/failed"
+    if ! grep -qxF "$sha" "$STATE/failed"; then
+      printf '%s\n' "$sha" >>"$STATE/failed"
+    fi
+    report "deploy build failed on $ROLE for $sha after $attempts attempts: $reason" \
+      --label "kind=deploy" --label "result=failed" --label "machine=$ROLE" --label "commit=$sha"
+    say "build failed for $sha ($attempts/$MAX_ATTEMPTS); marked failed"
+  else
+    say "build failed for $sha ($attempts/$MAX_ATTEMPTS): $reason"
+  fi
+}
+
+current_generation() {
+  "$HOME_MANAGER" generations 2>/dev/null | sed -n '1p' | sed 's/.*-> //; s/ *(current)$//' | tr -d '\r'
+}
+
+merge_titles() {
+  git -C "$REPO" log --reverse --format=%s "$deployed..$candidate" 2>/dev/null |
+    python3 -c 'import sys; print("; ".join(l.strip() for l in sys.stdin if l.strip()))'
+}
+
+fast_forward_to() {
+  say "fast-forwarding checkout to $1"
+  git -C "$REPO" merge --ff-only "$1" >/dev/null 2>&1
+}
+
+replace_mission() {
+  local src="$1" dst="$MISSION_BIN" dir tmp
+  dir="$(dirname "$dst")"
+  mkdir -p "$dir"
+  tmp="$dir/.mission.deploy.$$"
+  cp "$src" "$tmp" || return 1
+  chmod 755 "$tmp"
+  mv -f "$tmp" "$dst"
+}
+
+run_switch() {
+  say "running the switch for the profile"
+  (cd "$REPO" && FLEET_PROFILE_FILE="$profile_file" ./scripts/switch) >/dev/null 2>&1
+}
+
+run_npm() {
+  if [ "$lock_changed" != yes ]; then
+    return 0
+  fi
+  say "running npm ci in pi/.pi/agent/extensions/web-fetch"
+  if ! (cd "$REPO/pi/.pi/agent/extensions/web-fetch" && "$NPM" ci) >/dev/null 2>&1; then
+    INSTALL_FAILURE="npm ci failed"
+    return 1
+  fi
+}
+
+rex_pid() {
+  "$REX" server status 2>/dev/null | sed -n 's/^pid:[[:space:]]*//p' | sed -n '1p'
+}
+
+doctor_baseline_file="$STATE/doctor-baseline"
+doctor_collect_baseline() {
+  "$MISSION" --json doctor 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+checks = ((d.get("data") or {}).get("checks")) or []
+for c in checks:
+    if c.get("name") == "trackers":
+        continue
+    if c.get("ok"):
+        print(c.get("name"))
+' 2>/dev/null | sort -u >"$doctor_baseline_file"
+}
+
+doctor_regressed() {
+  "$MISSION" --json doctor 2>/dev/null | python3 -c '
+import json, sys
+base = [l.strip() for l in open(sys.argv[1]) if l.strip()]
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    print("doctor did not answer")
+    sys.exit(0)
+checks = ((d.get("data") or {}).get("checks")) or []
+after = {}
+for c in checks:
+    if c.get("name") == "trackers":
+        continue
+    after.setdefault(c.get("name"), []).append(bool(c.get("ok")))
+bad = [name for name in base if not after.get(name) or not all(after[name])]
+if bad:
+    print("doctor check failed: " + ", ".join(bad))
+' "$doctor_baseline_file"
+}
+
+running_turns() {
+  "$MISSION" --json dispatch --running 2>/dev/null | python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    print(0)
+    sys.exit(0)
+body = d.get("data") if isinstance(d, dict) and isinstance(d.get("data"), dict) else d
+jobs = (body or {}).get("jobs") or []
+print(sum(1 for j in jobs if isinstance(j, dict) and j.get("state", "running") == "running"))
+' 2>/dev/null || printf '0'
+}
+
+wait_for_turns() {
+  local deadline remaining
+  deadline=$(( $(date +%s) + TURN_WAIT ))
+  while :; do
+    remaining="$(running_turns)"
+    [ -n "$remaining" ] || remaining=0
+    if [ "$remaining" = "0" ]; then
+      return 0
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      say "running turns still present after ${TURN_WAIT}s; going on"
+      return 0
+    fi
+    say "waiting for $remaining running turn(s)"
+    sleep "$TURN_POLL"
+  done
+}
+
+bus_schema_version() {
+  python3 - "$1" <<SQLPY
+import sqlite3, sys
+try:
+    c = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True)
+    print(c.execute("SELECT COALESCE(MAX(version), 0) FROM schema_version").fetchone()[0])
+except Exception:
+    print(0)
+SQLPY
+}
+
+copy_bus_db() {
+  mkdir -p "$(dirname "$2")"
+  rm -f "$2" "$2-wal" "$2-shm"
+  python3 - "$1" "$2" <<SQLPY
+import sqlite3, sys
+src = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True)
+dst = sqlite3.connect(sys.argv[2])
+src.backup(dst)
+dst.close()
+src.close()
+SQLPY
+}
+
+check_bus_migration() {
+  [ -f "$BUS" ] || return 0
+  local copy="$STATE/bus-migration-$$.db" rc after
+  schema_before="$(bus_schema_version "$BUS")"
+  if ! copy_bus_db "$BUS" "$copy" >/dev/null 2>&1; then
+    rm -f "$copy" "$copy-wal" "$copy-shm"
+    INSTALL_FAILURE="copied bus could not be opened"
+    return 1
+  fi
+  say "opening a copy of the bus with the new mission"
+  (MISSION_BUS="$copy" "$STATE/builds/$candidate/mission" --json channels >/dev/null 2>&1)
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    rm -f "$copy" "$copy-wal" "$copy-shm"
+    INSTALL_FAILURE="new mission could not open a copy of the bus (exit $rc)"
+    return 1
+  fi
+  after="$(bus_schema_version "$copy")"
+  if [ "${after:-0}" -gt "${schema_before:-0}" ]; then
+    schema_changed=yes
+    say "bus schema changed: $schema_before -> $after"
+  fi
+  rm -f "$copy" "$copy-wal" "$copy-shm"
+  return 0
+}
+
+read_active_units() {
+  active_before=()
+  local u state
+  for u in "${UNITS[@]}"; do
+    state="$("$SYSTEMCTL" --user is-active "$u" 2>/dev/null || true)"
+    if [ "$state" = "active" ]; then
+      active_before+=("$u")
+    fi
+  done
+}
+
+stop_units() {
+  local u
+  for u in "${UNITS[@]}"; do
+    say "stopping $u"
+    "$SYSTEMCTL" --user stop "$u" >/dev/null 2>&1 || true
+  done
+}
+
+start_units() {
+  local u
+  for u in "${active_before[@]}"; do
+    say "starting $u"
+    "$SYSTEMCTL" --user start "$u" >/dev/null 2>&1 || true
+  done
+}
+
+prune_backups() {
+  local dirs=()
+  mapfile -t dirs < <(ls -1d "$STATE/backups"/* 2>/dev/null | sort -V)
+  while [ "${#dirs[@]}" -gt 5 ]; do
+    rm -rf "${dirs[0]}"
+    dirs=("${dirs[@]:1}")
+  done
+}
+
+make_backup_set() {
+  mkdir -p "$STATE/backups"
+  local id=1 last name
+  last="$(ls -1 "$STATE/backups" 2>/dev/null | grep -E '^[0-9]+$' | sort -n | tail -1 || true)"
+  if [ -n "$last" ]; then
+    id=$((last + 1))
+  fi
+  BACKUP_DIR="$STATE/backups/$id"
+  mkdir -p "$BACKUP_DIR"
+  [ -f "$MISSION_BIN" ] && cp -p "$MISSION_BIN" "$BACKUP_DIR/mission"
+  printf '%s\n' "$deployed" >"$BACKUP_DIR/commit"
+  printf '%s\n' "${old_generation:-}" >"$BACKUP_DIR/generation"
+  if [ "$ROLE" = homelab ] && [ -f "$BUS" ]; then
+    mkdir -p "$BACKUP_DIR/bus"
+    for name in "$BUS" "$BUS-wal" "$BUS-shm" "$(dirname "$BUS")/.$(basename "$BUS")-litestream"; do
+      [ -e "$name" ] && cp -a "$name" "$BACKUP_DIR/bus/"
+    done
+  fi
+  prune_backups
+}
+
+check_services() {
+  local u state
+  for u in "${active_before[@]}"; do
+    state="$("$SYSTEMCTL" --user is-active "$u" 2>/dev/null || true)"
+    if [ "$state" != "active" ]; then
+      CHECK_FAILURE="${CHECK_FAILURE:+$CHECK_FAILURE; }service $u is ${state:-unknown}"
+    fi
+  done
+}
+
+check_version() {
+  local expected="$1" out
+  out="$("$MISSION_BIN" --version 2>/dev/null || true)"
+  if [ -z "$out" ] || ! printf '%s' "$out" | grep -q "$expected"; then
+    CHECK_FAILURE="${CHECK_FAILURE:+$CHECK_FAILURE; }mission version is not $expected"
+  fi
+}
+
+check_rex_pid() {
+  local now
+  now="$(rex_pid)"
+  if [ -z "$now" ] || [ "$now" != "$rex_pid_before" ]; then
+    CHECK_FAILURE="${CHECK_FAILURE:+$CHECK_FAILURE; }rex pid changed (${rex_pid_before:-?} -> ${now:-?})"
+  fi
+}
+
+check_openbao() {
+  if [ "$ROLE" = homelab ] && [ "$("$BAO" status -field=sealed 2>/dev/null || true)" != "false" ]; then
+    CHECK_FAILURE="${CHECK_FAILURE:+$CHECK_FAILURE; }OpenBao is sealed"
+  fi
+}
+
+check_doctor() {
+  local bad
+  bad="$(doctor_regressed)"
+  if [ -n "$bad" ]; then
+    CHECK_FAILURE="${CHECK_FAILURE:+$CHECK_FAILURE; }$bad"
+  fi
+}
+
+run_checks() {
+  CHECK_FAILURE=""
+  check_services
+  check_version "$1"
+  check_rex_pid
+  check_openbao
+  check_doctor
+}
+
+rollback() {
+  local aside ts f
+  say "rolling back"
+  stop_units
+  if [ -n "$BACKUP_DIR" ] && [ -f "$BACKUP_DIR/mission" ]; then
+    replace_mission "$BACKUP_DIR/mission" || true
+  fi
+  say "restoring checkout to $deployed"
+  git -C "$REPO" reset --hard "$deployed" >/dev/null 2>&1 || true
+  if [ "$PROFILE_CHANGED" = yes ] && [ -n "$old_generation" ] && [ -x "$old_generation/activate" ]; then
+    say "activating the earlier generation"
+    "$old_generation/activate" >/dev/null 2>&1 || true
+  fi
+  if [ "$schema_changed" = yes ] && [ -n "$BACKUP_DIR" ] && [ -d "$BACKUP_DIR/bus" ]; then
+    ts="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    aside="$BUS.after-deploy-$ts"
+    mkdir -p "$aside"
+    for f in "$BUS" "$BUS-wal" "$BUS-shm" "$(dirname "$BUS")/.$(basename "$BUS")-litestream"; do
+      [ -e "$f" ] && mv "$f" "$aside/"
+    done
+    for f in "$BACKUP_DIR/bus"/* "$BACKUP_DIR/bus"/.[!.]*; do
+      [ -e "$f" ] || continue
+      cp -a "$f" "$(dirname "$BUS")/$(basename "$f")"
+    done
+  fi
+  start_units
+  run_checks "$deployed"
+  ROLLBACK_FAILURE="$CHECK_FAILURE"
+}
+
+mark_failed() {
+  touch "$STATE/failed"
+  if ! grep -qxF "$1" "$STATE/failed"; then
+    printf '%s\n' "$1" >>"$STATE/failed"
+  fi
+}
+
+report_success() {
+  local commit="$1" text
+  duration=$(( $(date +%s) - STARTED_AT ))
+  text="deploy ok on $ROLE: $commit
+merges: $titles
+took ${duration}s
+open holotable windows need reopening"
+  if [ "$mission_changed" = yes ]; then
+    text="$text
+mission changed: the Mac needs git pull and ./scripts/install-missions by hand"
+  fi
+  if [ "$rex_changed" = yes ]; then
+    text="$text
+rex waits for a restart by hand"
+  fi
+  if [ "$grants_changed" = yes ]; then
+    text="$text
+openbao grants changed: run openbao-hosts converge"
+  fi
+  report "$text" --label "kind=deploy" --label "result=ok" --label "machine=$ROLE" --label "commit=$commit"
+}
+
+report_failure() {
+  local commit="$1" what="$2" now="$3" human text plain
+  duration=$(( $(date +%s) - STARTED_AT ))
+  human="$(human_actor)"
+  text="@$human deploy failed on $ROLE: $commit
+merges: $titles
+took ${duration}s
+what failed: $what
+what runs now: $now"
+  if ! report "$text" --label "kind=deploy" --label "result=failed" --label "machine=$ROLE" --label "commit=$commit" --label "mission.reason=failure"; then
+    plain="deploy failed on $ROLE: $commit
+merges: $titles
+took ${duration}s
+what failed: $what
+what runs now: $now"
+    report "$plain" --label "kind=deploy" --label "result=failed" --label "machine=$ROLE" --label "commit=$commit" --label "mission.reason=failure" || true
+  fi
+}
+
+fail_before_install() {
+  local reason="$1"
+  mark_failed "$candidate"
+  say "deploy failed: $reason"
+  report_failure "$candidate" "$reason" "$deployed (unchanged)"
+  exit 1
+}
+
+fail_after_install() {
+  local reason="$1" now
+  ROLLBACK_FAILURE=""
+  rollback
+  mark_failed "$candidate"
+  now="$deployed (rolled back)"
+  if [ -n "$ROLLBACK_FAILURE" ]; then
+    now="$deployed (rolled back; checks failed: $ROLLBACK_FAILURE)"
+  fi
+  say "deploy failed: $reason"
+  report_failure "$candidate" "$reason" "$now"
+  exit 1
+}
+
+if ! build_commit "$candidate" "$deployed"; then
+  record_failure "$candidate" "$BUILD_FAILURE"
+  exit 1
+fi
+rm -f "$STATE/attempts/$candidate"
+say "built $candidate"
+say "mission changed: $mission_changed"
+say "profile changed: $PROFILE_CHANGED"
+say "profile: $BUILT_PROFILE"
+say "staged mission: $STATE/builds/$candidate/mission"
+
+titles="$(merge_titles)"
+grants_changed=no
+if git -C "$REPO" diff --name-only "$deployed" "$candidate" 2>/dev/null | grep -Eq '^nix/services/openbao-[^/]*\.(json|hcl)$'; then
+  grants_changed=yes
+fi
+lock_changed=no
+if ! git -C "$REPO" diff --quiet "$deployed" "$candidate" -- pi/.pi/agent/extensions/web-fetch/package-lock.json 2>/dev/null; then
+  lock_changed=yes
+fi
+rex_changed=no
+schema_before=0
+schema_changed=no
+BACKUP_DIR=""
+rex_pid_before=""
+old_generation=""
+active_before=()
+CHECK_FAILURE=""
+INSTALL_FAILURE=""
+
+if [ "$mission_changed" = no ] && [ "$PROFILE_CHANGED" = no ]; then
+  say "no restarts needed: mission and profile unchanged"
+  if ! fast_forward_to "$candidate"; then
+    fail_before_install "checkout could not fast-forward"
+  fi
+  if ! run_npm; then
+    fail_before_install "$INSTALL_FAILURE"
+  fi
+  printf '%s\n' "$candidate" >"$STATE/deployed"
+  report_success "$candidate"
+  exit 0
+fi
+
+rex_pid_before="$(rex_pid)"
+doctor_collect_baseline
+old_generation="$(current_generation)"
+read_active_units
+wait_for_turns
+if [ "$ROLE" = homelab ]; then
+  if ! check_bus_migration; then
+    fail_before_install "$INSTALL_FAILURE"
+  fi
+fi
+stop_units
+make_backup_set
+if ! fast_forward_to "$candidate"; then
+  fail_after_install "checkout could not fast-forward"
+fi
+if ! replace_mission "$STATE/builds/$candidate/mission"; then
+  fail_after_install "mission could not be replaced"
+fi
+if [ "$PROFILE_CHANGED" = yes ]; then
+  if ! run_switch; then
+    fail_after_install "switch failed"
+  fi
+fi
+start_units
+if ! run_npm; then
+  fail_after_install "$INSTALL_FAILURE"
+fi
+new_generation="$(current_generation)"
+if [ "$PROFILE_CHANGED" = yes ] && [ -n "$old_generation" ] && [ -n "$new_generation" ]; then
+  old_rex=""
+  new_rex=""
+  [ -e "$old_generation/bin/rex" ] && old_rex="$(readlink -f "$old_generation/bin/rex" 2>/dev/null || true)"
+  [ -e "$new_generation/bin/rex" ] && new_rex="$(readlink -f "$new_generation/bin/rex" 2>/dev/null || true)"
+  if [ -n "$new_rex" ] && [ "$old_rex" != "$new_rex" ]; then
+    rex_changed=yes
+  fi
+fi
+run_checks "$candidate"
+if [ -n "$CHECK_FAILURE" ]; then
+  fail_after_install "$CHECK_FAILURE"
+fi
+printf '%s\n' "$candidate" >"$STATE/deployed"
+report_success "$candidate"
+exit 0

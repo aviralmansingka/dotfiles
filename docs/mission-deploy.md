@@ -233,3 +233,56 @@ current one lives in the bus database (table `credentials`), AES-GCM sealed unde
 `FAIL linear … invalid_grant` means the refresh token was revoked or the chain broke: rerun step 2.
 To rotate the client secret, rotate it on the app's page, then rerun step 2 (Enter keeps the client
 ID). Rerunning step 2 keeps the state key; delete the entry first to change it.
+
+## 8. Deploys by themselves (homelab, devbox)
+
+Every merge to `main` reaches the homelab and then the devbox without anyone touching them.
+`dotfiles-deploy.timer` runs `scripts/deploy` from the Nix store every two minutes on both machines.
+`nix/hosts/homelab.nix` and `nix/hosts/devbox.nix` import `nix/services/dotfiles-deploy.nix`, which
+sets the role of the machine (`DEPLOY_ROLE=homelab` or `devbox`). Fleet hosts and the Mac do not get
+the unit, so the Mac stays manual.
+
+- **Homelab, first.** It picks the newest commit on `main` whose `CI result` check is green. The devbox
+  deploys only the commit the homelab last reported healthy.
+- **The timer waits.** A run takes as long as it takes; the timer does not start a second run while
+  one is going. The unit runs with `X-SwitchMethod = keep-old`, so a switch it makes does not stop
+  the deploy that runs it.
+- **A green commit that touches neither `go/mission` nor the profile** only moves the checkout.
+- **Rex is never restarted.** If a deploy brings a new Rex, the report says it waits for a restart by
+  hand. Open holotable windows keep the old version until they are reopened.
+- **Successful deploys** post in the bus channel `deploys`.
+
+**Pause.** On the machine, stop the timer:
+
+```sh
+systemctl --user stop dotfiles-deploy.timer
+```
+
+A run that is already going finishes. **Go on** with `systemctl --user start dotfiles-deploy.timer`.
+To pause a machine for good, remove its import of `nix/services/dotfiles-deploy.nix` and switch.
+
+**Deploy by hand.** Start the same unit once, or run the script in the checkout:
+
+```sh
+systemctl --user start dotfiles-deploy.service
+~/dotfiles/scripts/deploy
+```
+
+The manual way stays available for a paused machine: `git pull --ff-only && ./scripts/install-missions`,
+then `just switch` when Nix changed, then the restarts in sections 1 to 3. `scripts/deploy --check`
+says what a run would pick and build, and changes nothing.
+
+**A failure in the inbox.** A message with `mission.reason=failure` names the failed commit, what
+failed and what runs now. The commit is marked failed and is not tried again; the next green commit
+is tried. A failed build changes nothing and is tried three times before it reports. A failed check
+after installing puts the old binary, checkout, Nix generation and, if the new version migrated the
+bus, the bus snapshot back. `what runs now: <commit> (rolled back)` means the old version is live
+again.
+
+The report also says when the Mac needs `git pull --ff-only` and `./scripts/install-missions`, when
+Rex waits for a restart, and when a file under `nix/services/openbao-*.json` or `*.hcl` changed: run
+`openbao-hosts converge` on the lab. A checkout with local changes, local commits or another branch
+is not touched; that report comes once and deploys go on when the checkout is clean.
+
+**If the bus stays down.** A rollback that cannot bring the bus services back leaves nothing to
+report with. The reason is then only in `journalctl --user -u dotfiles-deploy` on the homelab.

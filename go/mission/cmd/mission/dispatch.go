@@ -21,6 +21,10 @@ import (
 )
 
 const dispatchHelp = `Cold wake (the same bus store):
+  mission dispatch [--running]
+      List the headless turns that are running now and exit: one line per
+      job. --json returns {"jobs": [...]}. With nothing running it prints
+      nothing.
   mission dispatch [--once] [--config FILE]
       Answer mentions of agents that have no live session: for each unread tag
       of an agent by a person, start or resume a headless harness session for
@@ -91,12 +95,32 @@ func cmdDispatch(a Args, parseErr error) int {
 		return emit(map[string]string{"usage": dispatchHelp}, nil)
 	}
 	for k := range a.Flags {
-		if k != "once" && k != "config" && k != "json" {
-			return emit(nil, mission.Problem("usage", "dispatch does not take --%s; use mission dispatch [--once] [--config FILE]", k))
+		if k != "once" && k != "config" && k != "json" && k != "running" {
+			return emit(nil, mission.Problem("usage", "dispatch does not take --%s; use mission dispatch [--once] [--running] [--config FILE]", k))
 		}
 	}
 	if len(a.Pos) != 1 {
-		return emit(nil, mission.Problem("usage", "mission dispatch [--once] [--config FILE]"))
+		return emit(nil, mission.Problem("usage", "mission dispatch [--once] [--running] [--config FILE]"))
+	}
+	if a.Has("running") {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		store, err := openBus(ctx)
+		if err != nil {
+			return emit(nil, ledger.BusError(err))
+		}
+		defer store.Close()
+		jobs, err := dispatchapp.Running(ctx, store)
+		if err != nil {
+			return emit(nil, ledger.BusError(err))
+		}
+		if a.Has("json") {
+			return emit(map[string]any{"jobs": jsonList(jobs)}, nil)
+		}
+		for _, j := range jobs {
+			fmt.Printf("running  %s  message #%d\n", j.Actor, j.Message)
+		}
+		return 0
 	}
 	cfg, err := dispatchapp.LoadConfig(a.Get("config"), dispatchHarnessNamed)
 	if err != nil {
