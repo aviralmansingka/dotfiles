@@ -62,7 +62,9 @@ BUS="${DEPLOY_BUS:-$HOME/.local/state/mission/bus.db}"
 TURN_WAIT="${DEPLOY_TURN_WAIT_SECONDS:-900}"
 TURN_POLL="${DEPLOY_TURN_POLL_SECONDS:-5}"
 STARTED_AT="$(date +%s)"
-if [ "$ROLE" = homelab ]; then
+if [ -n "${DEPLOY_UNITS:-}" ]; then
+  read -r -a UNITS <<<"$DEPLOY_UNITS"
+elif [ "$ROLE" = homelab ]; then
   UNITS=(mission-dispatch-commander.service mission-slack.service mission-serve.service mission-backup.service mission-backup-files.timer)
 else
   UNITS=(mission-dispatch-commander.service)
@@ -591,10 +593,11 @@ prune_backups() {
 
 make_backup_set() {
   mkdir -p "$STATE/backups"
-  local id=1 name
-  while [ -e "$STATE/backups/$id" ]; do
-    id=$((id + 1))
-  done
+  local id=1 last name
+  last="$(ls -1 "$STATE/backups" 2>/dev/null | grep -E '^[0-9]+$' | sort -n | tail -1 || true)"
+  if [ -n "$last" ]; then
+    id=$((last + 1))
+  fi
   BACKUP_DIR="$STATE/backups/$id"
   mkdir -p "$BACKUP_DIR"
   [ -f "$MISSION_BIN" ] && cp -p "$MISSION_BIN" "$BACKUP_DIR/mission"

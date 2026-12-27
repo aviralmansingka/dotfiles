@@ -456,6 +456,7 @@ deploy_with() {
     DEPLOY_BAO=bao DEPLOY_NPM=npm DEPLOY_MISSION_BIN="$ROOT/home-$role/.local/bin/mission" \
     DEPLOY_BUS="$ROOT/home-$role/.local/state/mission/bus.db" \
     DEPLOY_TURN_WAIT_SECONDS="${TEST_TURN_WAIT:-900}" DEPLOY_TURN_POLL_SECONDS="${TEST_TURN_POLL:-0.05}" \
+    DEPLOY_UNITS="${TEST_DEPLOY_UNITS:-}" \
     PATH="$BIN:$REAL_PATH" FAKE_DIR="$FAKE_DIR" FAKE_BUS="$ROOT/home-$role/.local/state/mission/bus.db" \
     "$DEPLOY" "$@" >"$out" 2>"$err"
 }
@@ -1498,6 +1499,75 @@ test_backups_keep_five() {
   fi
 }
 
+test_units_override() {
+  setup_case unitsoverride
+  local c1 t bad
+  c1="$(add_commit c1 go/mission/main.go)"
+  clear_checks
+  set_check "$c1" completed success 0
+  for u in proof-a.service proof-b.service; do
+    printf 'active\n' >"$FAKE_DIR/units/$u"
+  done
+  mkdir -p "$ROOT/state-homelab"
+  printf '%s\n' "$BASE" >"$ROOT/state-homelab/deployed"
+  TEST_DEPLOY_UNITS="proof-a.service proof-b.service" run_deploy homelab
+  t="DEPLOY_UNITS names the units to check and restart"
+  bad="$(svc_units_allowed "proof-a.service proof-b.service")"
+  if [ "$RC" -ne 0 ]; then
+    fail "$t" "exit $RC: $(cat "$ROOT/err")"
+  elif [ -n "$bad" ]; then
+    fail "$t" "unit outside the list: $bad"
+  elif ! grep -q 'stop proof-a.service' "$FAKE_DIR/systemctl.log"; then
+    fail "$t" "proof-a.service was not stopped"
+  elif grep -q 'mission-serve.service' "$FAKE_DIR/systemctl.log"; then
+    fail "$t" "a default unit was touched"
+  elif [ "$(cat "$ROOT/state-homelab/deployed")" != "$c1" ]; then
+    fail "$t" "deploy did not finish"
+  else
+    pass "$t"
+  fi
+}
+
+test_rollback_after_prune() {
+  setup_case prunerollback
+  local i c keep c6 t
+  mkdir -p "$ROOT/state-homelab"
+  printf '%s\n' "$BASE" >"$ROOT/state-homelab/deployed"
+  for i in 1 2 3 4 5; do
+    c="$(add_commit "c$i" go/mission/main.go)"
+    clear_checks
+    set_check "$c" completed success 0
+    run_deploy homelab
+    if [ "$RC" -ne 0 ]; then
+      fail "backup set keeps its mission for rollback" "run $i exit $RC: $(cat "$ROOT/err")"
+      return
+    fi
+    keep="$c"
+  done
+  c6="$(add_commit c6 go/mission/main.go)"
+  clear_checks
+  set_check "$c6" completed success 0
+  rm -f "$FAKE_DIR/doctor-count"
+  printf '2\n' >"$FAKE_DIR/doctor-fail-at"
+  run_deploy homelab
+  t="a rollback after pruning backup sets still restores the old binary"
+  if [ "$RC" -eq 0 ]; then
+    fail "$t" "exit 0"
+  elif ! live_version homelab | grep -q "$keep"; then
+    fail "$t" "old binary not restored: $(live_version homelab)"
+  elif [ "$(git -C "$ROOT/checkout" rev-parse HEAD)" != "$keep" ]; then
+    fail "$t" "checkout not restored"
+  elif [ "$(ls -1d "$ROOT/state-homelab/backups"/* 2>/dev/null | wc -l | tr -d ' ')" != "5" ]; then
+    fail "$t" "backup set count is not five"
+  elif [ ! -f "$ROOT/state-homelab/backups/6/mission" ]; then
+    fail "$t" "the new backup set was pruned"
+  elif [ "$(post_text_has 'what runs now: ')" != yes ] || [ "$(post_text_has 'checks failed')" = yes ]; then
+    fail "$t" "rollback checks did not pass: $(last_post)"
+  else
+    pass "$t"
+  fi
+}
+
 test_commands_stay_within_the_list() {
   setup_case safecommands
   local c1 t bad
@@ -1550,6 +1620,8 @@ test_tracker_failure_does_not_roll_back
 test_running_turns_delay_and_limit
 test_backups_keep_five
 test_commands_stay_within_the_list
+test_rollback_after_prune
+test_units_override
 
 echo "---"
 echo "$PASS passed, $FAIL failed"
