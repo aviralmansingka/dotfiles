@@ -48,7 +48,7 @@ func (s *Store) QueueDispatch(ctx context.Context, floor int64) (int, error) {
 		n, err = affected(tx.ExecContext(ctx, `INSERT INTO dispatch_jobs(actor, thread, message, not_before, created_at)
 SELECT i.actor, CASE WHEN m.re IS NULL AND m.channel = 'commander' AND i.actor LIKE '%/commander' THEN 0 ELSE COALESCE(m.re, m.id) END, m.id, ?::timestamptz, ?::timestamptz FROM inbox i JOIN messages m ON m.id = i.message
 WHERE i.read_at IS NULL AND i.done_at IS NULL AND (i.snoozed_until IS NULL OR i.snoozed_until <= ?) AND i.message > ?
-	AND strpos(i.actor, '/') > 0 AND strpos(m.author, '/') = 0 AND m.deleted_at IS NULL
+	AND strpos(i.actor, '/') > 0 AND (strpos(m.author, '/') = 0 OR EXISTS (SELECT 1 FROM delegations d WHERE d.delivery = m.id AND d.recipient = i.actor)) AND m.deleted_at IS NULL
 	AND NOT (i.reason = 'thread' AND EXISTS (SELECT 1 FROM mentions t WHERE t.message = m.id))
 	AND (EXISTS (SELECT 1 FROM follows f WHERE f.actor = i.actor AND (f.thread = COALESCE(m.re, m.id) OR m.re IS NULL AND f.channel = m.channel))
 		OR m.re IS NULL AND m.channel = 'commander' AND i.actor = m.author || '/commander')

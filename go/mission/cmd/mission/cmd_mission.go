@@ -130,6 +130,12 @@ func authorize(cmd string, a Args) error {
 	if isBusCommand(cmd) {
 		return nil
 	}
+	if cmd == "delegate" {
+		if role != mission.RoleCommander {
+			return mission.Problem("forbidden", "only the commander may delegate a request; you act as %s", role)
+		}
+		return nil
+	}
 	action := mission.Action(cmd)
 	switch cmd {
 	case "run", "attach", "workspace", "release", "heartbeat":

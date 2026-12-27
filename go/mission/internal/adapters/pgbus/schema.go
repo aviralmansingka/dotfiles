@@ -324,6 +324,22 @@ CREATE TABLE usage_turns (
 );
 CREATE INDEX usage_turns_ended ON usage_turns(ended);
 `,
+	`
+CREATE TABLE delegations (
+	id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	sender     TEXT COLLATE "C" NOT NULL,
+	recipient  TEXT COLLATE "C" NOT NULL,
+	source     BIGINT NOT NULL REFERENCES messages(id),
+	delivery   BIGINT NOT NULL DEFAULT 0,
+	receipt    BIGINT NOT NULL DEFAULT 0,
+	mission    TEXT COLLATE "C" NOT NULL DEFAULT '',
+	channel    TEXT COLLATE "C" NOT NULL DEFAULT '',
+	state      TEXT COLLATE "C" NOT NULL DEFAULT 'posted',
+	created_at TIMESTAMPTZ NOT NULL,
+	UNIQUE (source)
+);
+CREATE INDEX delegations_delivery ON delegations(delivery);
+`,
 }
 
 const schemaVersionTable = `

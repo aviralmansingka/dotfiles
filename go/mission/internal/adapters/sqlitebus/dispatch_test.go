@@ -7,7 +7,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"mission.local/prototype/internal/ports/bus/bustest"
 )
+
+func TestDispatchRecordsVerifiedDelegations(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
+	bustest.RunDelegation(t, s, s, s)
+}
 
 func TestOldDispatchJobsKeepTheirOutcomeAsANote(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bus.db")
