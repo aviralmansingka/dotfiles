@@ -484,7 +484,7 @@ except Exception:
 body = d.get("data") if isinstance(d, dict) and isinstance(d.get("data"), dict) else d
 jobs = (body or {}).get("jobs") or []
 print(sum(1 for j in jobs if isinstance(j, dict) and j.get("state", "running") == "running"))
-' 2>/dev/null || printf '0'
+' 2>/dev/null || true
 }
 
 wait_for_turns() {

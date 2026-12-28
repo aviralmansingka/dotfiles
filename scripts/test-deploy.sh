@@ -174,6 +174,9 @@ elif "doctor" in args:
         {"name": "trackers", "ok": not (tracker_at and count == tracker_at), "detail": "ok"},
     ]
     print(json.dumps({"ok": True, "data": {"checks": checks}}))
+elif "dispatch" in args and "--running" in args and os.path.exists(os.path.join(fd, "turns-unsupported")):
+    print(json.dumps({"ok": False, "error": {"code": "usage", "message": "unknown flag --running"}}))
+    sys.exit(2)
 elif "dispatch" in args and "--running" in args:
     path = os.path.join(fd, "turns")
     remaining = read_int("turns")
@@ -1465,6 +1468,23 @@ test_running_turns_delay_and_limit() {
     fail "$t" "no limit message: $(cat "$ROOT/out")"
   elif [ "$(cat "$ROOT/state-homelab/deployed")" != "$c1" ]; then
     fail "$t" "deploy did not continue"
+  else
+    pass "$t"
+  fi
+
+  setup_case turnunsupported
+  c1="$(add_commit c1 go/mission/main.go)"
+  clear_checks
+  set_check "$c1" completed success 0
+  touch "$FAKE_DIR/turns-unsupported"
+  mkdir -p "$ROOT/state-homelab"
+  printf '%s\n' "$BASE" >"$ROOT/state-homelab/deployed"
+  TEST_TURN_WAIT=3 run_deploy homelab
+  t="a mission that cannot list running turns does not delay the restart"
+  if [ "$RC" -ne 0 ]; then
+    fail "$t" "exit $RC: $(cat "$ROOT/err")"
+  elif grep -q 'waiting for\|running turns still present' "$ROOT/out"; then
+    fail "$t" "waited: $(cat "$ROOT/out")"
   else
     pass "$t"
   fi
