@@ -96,3 +96,13 @@ func TestSyncedStateLabelsStayCompact(t *testing.T) {
 		t.Fatal("a failing check is not drawn as an alert")
 	}
 }
+
+func TestCodysReceiptsHideTheirBookkeeping(t *testing.T) {
+	m := open(t, tempStore(t), "ana", 80, 24)
+	receipt := bus.DelegationReceipt(bus.Message{ID: 4}, []bus.Delegation{{Sender: "ana/commander", Recipient: "ana/captain-spinner", Delivery: 5}})
+	for _, labels := range []map[string]string{receipt.Labels, {"kind": "commander-start", "start.source": "4", "start.outcome": "started"}} {
+		if tags := m.labels(bus.Message{Labels: labels}); len(tags) != 0 {
+			t.Fatalf("%v shows %q", labels, tags)
+		}
+	}
+}

@@ -109,7 +109,7 @@ func answers(ctx context.Context, store bus.Store, ask, answer bus.Message, send
 		for _, m := range got {
 			after = m.ID
 			switch {
-			case m.Re != 0 || m.DeletedAt != nil:
+			case m.Re != 0 || m.DeletedAt != nil || m.Labels["kind"] == "report":
 			case m.Author == ask.Author:
 				asked, interrupted = false, true
 			case m.Author == sender && strings.Contains(ownWords(m.Text), "?"):
