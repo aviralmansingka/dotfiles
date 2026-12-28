@@ -124,6 +124,8 @@ func busOption(verb, key string) (value, isSwitch bool) {
 		return key == "wait", false
 	case "captain":
 		return key == "sortie", false
+	case "park":
+		return key == "check-every", false
 	case "ask":
 		return key == "option" || key == "recommend" || key == "to" || key == "idempotency-key", false
 	case "delegate":

@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	pullRequestEvent       = "pull-request"
-	pullRequestFailedEvent = "pull-request-failed"
+	pullRequestEvent        = "pull-request"
+	pullRequestFailedEvent  = "pull-request-failed"
+	pullRequestTroubleEvent = "pull-request-trouble"
+	pullRequestStuckEvent   = "pull-request-stuck"
 )
 
 type ledgerPost struct {
@@ -130,7 +132,7 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 			}
 		case mission.StatusRetrying:
 			name = "retried"
-		case mission.StatusRunning, mission.StatusWaiting:
+		case mission.StatusRunning, mission.StatusWaiting, mission.StatusMerging:
 			if s.status == mission.StatusStopped {
 				name = "resumed"
 			} else if s.status == mission.StatusParked {
@@ -144,6 +146,9 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 	}
 	if name != "" {
 		text := r.Handle + " " + name + s.voice(r)
+		if name == "succeeded" && r.State.Merge != nil && r.State.CloseNote != "" {
+			text += ": " + r.State.CloseNote
+		}
 		if name == "parked" && r.State.Parked != nil {
 			text = r.Handle + " parked · waits for " + r.State.Parked.Target
 			if r.State.Parked.Note != "" {
@@ -161,10 +166,21 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 	if pr := r.State.PullRequest; pr != nil {
 		switch {
 		case pr.URL != "" && pr.URL != s.pullRequest.URL:
-			add("", "", pullRequestEvent, "pull-request/"+pr.URL, "The mission succeeded. Its pull request is open: "+pr.URL)
+			add("", "", pullRequestEvent, "pull-request/"+pr.URL, "Every step is done. The mission ends when its pull request merges: "+pr.URL)
 		case r.State.PullRequestFailed() && pr.Error != s.pullRequest.Error:
-			add("", "", pullRequestFailedEvent, fmt.Sprintf("%d/pull-request-failed", r.State.Revision+1), "The mission succeeded, but its pull request did not open.\n\n```\n"+pr.Error+"\n```\n\nRetry with `"+mission.PullRequestCommand(r.Handle)+"`.")
+			what := "Every step is done, but the pull request did not open."
+			if pr.URL != "" {
+				what = "The fix is done, but its commits could not be pushed to " + pr.URL + "."
+			}
+			add("", "", pullRequestFailedEvent, fmt.Sprintf("%d/pull-request-failed", r.State.Revision+1), what+"\n\n```\n"+pr.Error+"\n```\n\nRetry with `"+mission.PullRequestCommand(r.Handle)+"`.")
 		}
+		look := func(event, what string) {
+			if what != "" {
+				add("", "", event, fmt.Sprintf("%d/%s", r.State.Revision+1, event), pr.URL+"\n"+what)
+			}
+		}
+		look(pullRequestTroubleEvent, r.State.MergeNote)
+		look(pullRequestStuckEvent, r.State.MergeStuck)
 	}
 	return posts
 }
@@ -213,11 +229,12 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 		in := bus.PostInput{Channel: "m/" + r.Handle, Re: root, Author: author, Reserved: true, Unfollowed: Held(*r, p.step),
 			Text: p.event + ": " + p.text, IdempotencyKey: p.key,
 			Labels: map[string]string{"kind": "event", "step": p.step, "mission.event": p.event}}
-		if p.event == pullRequestEvent || p.event == pullRequestFailedEvent {
+		if strings.HasPrefix(p.event, pullRequestEvent) {
 			in.Text = p.text
 			in.Labels = map[string]string{"kind": pullRequestEvent, "mission.event": p.event}
 		}
-		if p.event == "unparked" && p.unparkActor != "" && p.unparkActor != CaptainName(*r) {
+		sentOn := p.event == "unparked" && p.unparkActor != "" && p.unparkActor != CaptainName(*r)
+		if sentOn || p.event == pullRequestTroubleEvent || p.event == "succeeded" && r.State.Merge != nil {
 			if a, actorErr := Actor(""); actorErr == nil {
 				in.Author = a
 			}
@@ -229,7 +246,7 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 		switch {
 		case p.event == "failed" && (p.step != "" || !runFailed):
 			reason = bus.ReasonFailure
-		case p.event == pullRequestFailedEvent:
+		case p.event == pullRequestFailedEvent || p.event == pullRequestStuckEvent:
 			reason = bus.ReasonFailure
 		case p.event == checkpointNoticeEvent:
 			reason = bus.ReasonCheckpoint

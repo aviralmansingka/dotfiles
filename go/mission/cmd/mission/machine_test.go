@@ -149,3 +149,21 @@ func TestAnotherMachinesMissionAndAStoppedOneAreNotRecovered(t *testing.T) {
 		}
 	}
 }
+
+func TestARestartedMachineBringsBackItsMergingCaptain(t *testing.T) {
+	d, _ := newPaneDesk(t)
+	d.ledger(t, func(r *mission.Record) {
+		r.State.Status = mission.StatusMerging
+		r.State.Merge = &mission.Merge{Since: mission.Now()}
+	})
+	d.rex.restart()
+	d.rex.log = nil
+	back, e := (sortie.Recovery{Sorties: d.s.sorties()}).Recover(time.Now().Add(time.Minute))
+	must(t, e)
+	if len(back) != 1 || back[0].Handle != d.h {
+		t.Fatalf("recovered %+v", back)
+	}
+	if after := load(t, d.s, d.h); after.State.Status != mission.StatusMerging {
+		t.Fatalf("after reboot: %s", after.State.Status)
+	}
+}

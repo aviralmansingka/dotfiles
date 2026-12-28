@@ -194,6 +194,10 @@ func (s *app) lookout() *sortie.Lookout {
 	return &sortie.Lookout{Recovery: sortie.Recovery{Sorties: s.sorties()}, Beats: s.Beats, Bus: s.Bus}
 }
 
+func (s *app) checkups(every time.Duration) *sortie.Checkups {
+	return &sortie.Checkups{Recovery: sortie.Recovery{Sorties: s.sorties()}, Every: every}
+}
+
 func (s *app) runs() *runs.Runs {
 	return &runs.Runs{Ledger: s.ledger(), Claims: s.claims(), Reports: s.reports(), Worktree: s.worktree(),
 		Completer: s.verifier(), Seats: s.seats(), Files: s.Store, Beats: s.Beats, Host: s.Git, Procs: s.Procs,

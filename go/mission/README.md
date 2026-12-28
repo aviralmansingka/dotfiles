@@ -47,7 +47,7 @@ GitHub uses `GITHUB_TOKEN` or the token from `gh auth token`. Linear uses
 `LINEAR_API_KEY` and a team key or UUID. Keep credentials out of the catalog.
 Repeat `--linear-state STATUS=NAME` to override these defaults:
 `ready` and `stopped` → Todo, `running`, `parked` and `retrying` → In Progress,
-`waiting` → In Review, `succeeded` → Done, `failed` and `canceled` → Canceled.
+`waiting` and `merging` → In Review, `succeeded` → Done, `failed` and `canceled` → Canceled.
 A destination change fails with the names of missions with tickets or pending writes.
 
 `mission steps` shows the GitHub or Linear issue URL (`ticket_url` in JSON).
@@ -148,6 +148,14 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   `m/REPO/SLUG` tags `@commander` and lands in the general's inbox; an agent's post does not wake Cody. Each machine watches only its own captains: when a
   crew spans machines, or a machine is down, no other machine takes over. Captains
   running without Rex are not watched.
+- The same dispatcher wakes its captains for a timed check while their mission is `parked` or
+  `merging`: 30 minutes after the captain's last turn, and again after each check. Set
+  `check_every` in `dispatch.yaml` for all missions, the mission label `check_every:15m` for one,
+  or `mission park --check-every 10m` for one wait. The minimum is 5 minutes and `off` disables it.
+  A check goes straight to the captain's Pi and posts nothing; `mission checked` keeps what it found.
+- `mission fix REPO/SLUG --text TEXT` lets the captain of a merging mission add one step that
+  fixes what blocks the pull request. It has the checks of the last step, and it lands on the
+  same pull request without a force-push.
 - `mission stop REPO/SLUG [--note TEXT]` stops the crew without releasing claims.
   `mission resume REPO/SLUG` resumes the same sortie, using the recorded sessions.
 - `mission run STEP [--harness H] [--model M] [--headless] [--fresh]` claims
@@ -188,10 +196,17 @@ attempt fails if budget remains. The general can reopen a failed or canceled
 mission with fresh budgets. Implementation steps work on `mission/<slug>-SNN`
 and squash-merge onto the mission branch; scratch reopen cuts
 `mission/<slug>-sortie-N`. A pending checkpoint holds the merge until acceptance.
-On success the CLI pushes the mission branch to `origin` and opens one pull request
+After the last step the CLI pushes the mission branch to `origin` and opens one pull request
 with the goal and a section per step. The link goes on the ledger, in `mission list`
-and in the mission channel. If the push or GitHub fails, the mission stays
-succeeded and `mission pr REPO/SLUG` retries.
+and in the mission channel. The mission is then `merging`, and its issue stays open, until the
+pull request merges. If the push or GitHub fails, it stays `merging` and `mission pr REPO/SLUG`
+retries. A mission without a pull request, such as research, succeeds after its last step.
+
+While a mission is merging, the bus server reads its pull request every minute and wakes the
+captain in the mission channel for a conflict, a failed check, requested changes, a pull request
+that left the merge queue, or one that closed: once per trouble and commit. After three fixes in a
+row for the same trouble it tells the general once. A GitHub App needs Checks and Commit statuses
+read access for this on private repositories.
 
 The captain's 30-second watcher only alerts about local stale or quiet troopers.
 Stale means no heartbeat for two minutes; quiet means no progress for three times
@@ -211,7 +226,7 @@ gets `claim_lost`.
 Pi can run every crew rank. Claude, Codex and agy can only run troopers. Step labels
 `harness` and `model` select a trooper; mission labels `captain_harness` (Pi only)
 and `captain_model` select the captain. `attempts` can be set per mission or step;
-`sorties` and `update_every` (default `5m`) are mission labels. Step fields
+`sorties`, `update_every` (default `5m`) and `check_every` (default `30m`) are mission labels. Step fields
 `agent` and `output` are deprecated and still load in old records.
 
 The CLI chooses the session before the harness starts when the harness allows it,
@@ -595,7 +610,7 @@ A tagged captain, trooper, scout or judge whose session is Pi's resumes live, on
 with `rex`: the captain in its mission's tab, the others in a minimized float over that tab.
 The pane picks up the tag, answers from the session itself, takes later tags, and closes
 after 30 idle minutes; a captain stays while its crew is awake. A seated captain
-also closes that way once its mission has succeeded. A running mission's captain
+also closes that way once its mission has succeeded. The captain of a running or merging mission
 takes its seat again instead. When the pane does not pick up the tag within a minute, the
 job fails and is retried like any other.
 
@@ -621,7 +636,7 @@ says which of them takes a tag:
 NAME is the machine's `hostname`, as in `mission repo list`, and the repo needs a checkout there.
 `mission start` refuses on any other machine.
 
-When a dispatcher starts it also looks for this machine's running and waiting missions whose
+When a dispatcher starts it also looks for this machine's running, waiting, parked and merging missions whose
 captain's Rex pane is gone, as after a reboot. It seats the captain again with its session, and
 restarts the step it was running with the same run id and session.
 
@@ -657,6 +672,7 @@ model: ""              # passed as --model
 cwd: ~/dotfiles        # where sessions start (default: dispatch's directory)
 concurrency: 4
 tries: 4               # 1-5
+check_every: 30m      # how often a parked or merging mission's captain looks by itself, or off
 homed_only: false      # true: only work that names this machine
 backoff: 2s
 lease: 5m

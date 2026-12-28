@@ -3,11 +3,15 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"mission.local/prototype/internal/adapters/ghpulls"
+	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -88,7 +92,7 @@ func TestLastStepOpensOnePullRequest(t *testing.T) {
 	}
 	out := asMap(t, finishStep(t, s, h, "S02"))
 	r := load(t, s, h)
-	if r.State.Status != mission.StatusSucceeded || r.State.PullRequestURL() != pullURL || r.State.PullRequest.Number != 7 {
+	if r.State.Status != mission.StatusMerging || r.State.PullRequestURL() != pullURL || r.State.PullRequest.Number != 7 {
 		t.Fatalf("ledger lacks the pull request: %s %+v", r.State.Status, r.State.PullRequest)
 	}
 	if pr, _ := out["pull_request"].(map[string]any); pr["url"] != pullURL {
@@ -169,7 +173,7 @@ func TestAcceptOpensOnceAndReplaysFindIt(t *testing.T) {
 	}
 }
 
-func TestPullRequestFailureKeepsSuccessAndNamesTheRetry(t *testing.T) {
+func TestPullRequestFailureKeepsTheMissionMergingAndNamesTheRetry(t *testing.T) {
 	retry := "mission pr dotfiles/" + crewSlug
 	for name, broken := range map[string]struct {
 		breakIt, fix func(*testing.T, fakeHub)
@@ -187,7 +191,7 @@ func TestPullRequestFailureKeepsSuccessAndNamesTheRetry(t *testing.T) {
 			broken.breakIt(t, hub)
 			out := asMap(t, finishStep(t, s, h, "S01"))
 			r := load(t, s, h)
-			if r.State.Status != mission.StatusSucceeded || !r.State.PullRequestFailed() || !strings.Contains(r.State.PullRequest.Error, broken.reason) {
+			if r.State.Status != mission.StatusMerging || !r.State.PullRequestFailed() || !strings.Contains(r.State.PullRequest.Error, broken.reason) {
 				t.Fatalf("failure not recorded: %s %+v", r.State.Status, r.State.PullRequest)
 			}
 			if out["next_command"] != retry {
@@ -254,12 +258,74 @@ func TestOnlyOpenOrIdenticalPullRequestsCount(t *testing.T) {
 	}
 }
 
-func TestPullRequestNeedsASucceededMissionWithABranch(t *testing.T) {
+func TestPullRequestNeedsAFinishedBranch(t *testing.T) {
 	s, h, _ := pullFixture(t, 1, false)
 	_, e := generalCLI(t, s, "pr", h, "--as", "general")
-	wantCode(t, e, "not_succeeded")
+	wantCode(t, e, "not_merging")
 	_, e = generalCLI(t, s, "pr", h, "--as", stepActor)
 	wantCode(t, e, "forbidden")
+}
+
+func commitOnMain(t *testing.T, hub fakeHub, file, text string) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "elsewhere")
+	gitFixture(t, t.TempDir(), "clone", "-q", hub.origin, dir)
+	gitFixture(t, dir, "config", "user.name", "t")
+	gitFixture(t, dir, "config", "user.email", "t@example.invalid")
+	stepCommit(t, dir, file, text)
+	gitFixture(t, dir, "push", "-q", "origin", "HEAD:main")
+}
+
+func TestAFixStepBringsMainIntoTheSamePullRequest(t *testing.T) {
+	s, h, hub := pullFixture(t, 1, false)
+	cwd := load(t, s, h).State.Runtime.Cwd
+	gitFixture(t, cwd, "push", "-q", "origin", "HEAD:main")
+	finishStep(t, s, h, "S01")
+	commitOnMain(t, hub, "S01.txt", "theirs\n")
+	r := load(t, s, h)
+	branch := r.State.Runtime.Branch
+	first := gitFixture(t, hub.origin, "rev-parse", branch)
+	setState(t, s, h, func(r *mission.Record) {
+		r.LookedAt(mission.PullLook{Head: first, Detail: "conflicts with main", Troubles: []mission.Trouble{mission.TroubleConflict}, Reasons: []string{"It conflicts with main."}})
+	})
+
+	captain := "captain-" + crewSlug
+	for actor, code := range map[string]string{"captain-other": "forbidden", stepActor: "forbidden", "general": "forbidden"} {
+		_, e := generalCLI(t, s, "fix", h, "--text", "Take main in", "--as", actor)
+		wantCode(t, e, code)
+	}
+	v := asMap(t, stepCLI(t, s, captain, "fix", h, "--text", "Take main in"))
+	if v["step"] != "S02" {
+		t.Fatalf("fix: %v", v)
+	}
+	r = load(t, s, h)
+	if st := r.Mission.Steps[1]; r.State.Status != mission.StatusRunning || r.MergeWait() != "fixing a conflict" || st.Title != "Fix: Take main in" {
+		t.Fatalf("%s %q %+v", r.State.Status, r.MergeWait(), st)
+	}
+	_, e := generalCLI(t, s, "fix", h, "--text", "Again", "--as", captain)
+	wantCode(t, e, "invalid_move")
+
+	a := stepClaim(t, s, h, "S02")
+	gitFixture(t, a.Cwd, "fetch", "-q", "origin")
+	if out, e := exec.Command("git", "-C", a.Cwd, "merge", "origin/main").CombinedOutput(); e == nil {
+		t.Fatalf("the branches do not conflict: %s", out)
+	}
+	stepCommit(t, a.Cwd, "S01.txt", "both\n")
+	stepCLI(t, s, stepActor, "complete", h, "S02", "--brief", testBrief(t, successBrief))
+
+	r = load(t, s, h)
+	if r.State.Status != mission.StatusMerging || r.State.PullRequestURL() != pullURL || len(hub.opened(t)) != 1 {
+		t.Fatalf("%s %+v, opened %d", r.State.Status, r.State.PullRequest, len(hub.opened(t)))
+	}
+	pushed := gitFixture(t, hub.origin, "rev-parse", branch)
+	if local := gitFixture(t, cwd, "rev-parse", branch); local != pushed || pushed == first {
+		t.Fatalf("pushed %s, local %s, first %s", pushed, local, first)
+	}
+	gitFixture(t, hub.origin, "merge-base", "--is-ancestor", "main", pushed)
+	gitFixture(t, hub.origin, "merge-base", "--is-ancestor", first, pushed)
+	if got := gitFixture(t, hub.origin, "show", pushed+":S01.txt"); got != "both" {
+		t.Fatalf("the pushed file holds %q", got)
+	}
 }
 
 func TestMissionWithoutOriginSucceedsQuietly(t *testing.T) {
@@ -290,5 +356,43 @@ func TestPullRequestUsesTheTemplateHeadings(t *testing.T) {
 		if strings.Contains(body, gone) {
 			t.Errorf("body keeps %q", gone)
 		}
+	}
+}
+
+func TestAMergingCaptainAsksAndGoesOnWithTheAnswer(t *testing.T) {
+	s, h, _ := pullFixture(t, 1, false)
+	finishStep(t, s, h, "S01")
+	receipt := stepCLI(t, s, "captain-"+crewSlug, "ask", h, "--text", "Who merges this?", "--to", "general").(review.AskReceipt)
+	if r := load(t, s, h); r.State.Status != mission.StatusWaiting || !r.AwaitsMerge() {
+		t.Fatalf("after the question: %s", r.State.Status)
+	}
+	dir, e := s.Store.Dir(h)
+	must(t, e)
+	args, e := parseArgs([]string{"holotable", "--state-dir", filepath.Dir(filepath.Dir(filepath.Dir(dir)))})
+	must(t, e)
+	b, e := s.Bus()
+	must(t, e)
+	_, e = decisionBus{Store: b, Args: args}.Post(t.Context(), bus.PostInput{Author: ledger.User(), Re: receipt.Message.ID, Text: "I do, merge it."})
+	must(t, e)
+	r := load(t, s, h)
+	if r.State.Status != mission.StatusMerging {
+		t.Fatalf("after the answer: %s", r.State.Status)
+	}
+	captain, e := ledger.Actor(ledger.CaptainName(r))
+	must(t, e)
+	answers, e := b.Read(t.Context(), bus.ReadFilter{Channel: "m/" + h, Labels: map[string]string{"kind": "answer"}, Limit: 10})
+	must(t, e)
+	if len(answers) != 1 || !slices.Contains(answers[0].Mentions, captain) {
+		t.Fatalf("the captain is not told: %+v", answers)
+	}
+}
+
+func TestAMissionThatSucceededBeforeStaysSucceeded(t *testing.T) {
+	s, gh, h := trackedFixture(t)
+	gh.OpenPull(1401, "Old")
+	succeedWithPull(t, s, gh, h, 1401)
+	syncOnce(t, s)
+	if r := load(t, s, h); r.State.Status != mission.StatusSucceeded || r.State.Merge != nil {
+		t.Fatalf("%s %+v", r.State.Status, r.State.Merge)
 	}
 }

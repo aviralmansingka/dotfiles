@@ -25,6 +25,15 @@ func (s *Settler) Pass(ctx context.Context) error {
 	}
 	var errs []error
 	for _, r := range records {
+		if r.AwaitsMerge() {
+			done, err := s.merging(ctx, r)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", r.Handle, err))
+			}
+			if done {
+				continue
+			}
+		}
 		if r.State.Status != mission.StatusParked || r.State.Parked == nil {
 			continue
 		}

@@ -140,6 +140,7 @@ func (s *Verifier) finish(h, id string, failed bool, note string) (mission.Recor
 		if failed {
 			return r.FailRun(a, note, s.Claims.Heartbeat(*r, a.ID))
 		}
+		r.Lands = s.Shipper != nil && s.Shipper.Lands(*r)
 		return r.CompleteRun(a, note, s.Claims.Heartbeat(*r, a.ID))
 	})
 	if e == nil && retire != nil {
