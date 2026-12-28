@@ -3,6 +3,7 @@ package holotable
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -61,10 +62,13 @@ func (m *Model) updateNotes(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		m.showNotes()
 	case noteGoneMsg:
-		m.flash = fmt.Sprintf("note %d removed; mission memory history keeps it", v.note.ID)
 		if v.err != nil {
 			m.flash = v.err.Error()
+			return m.loadNotes(), true
 		}
+		m.flash = fmt.Sprintf("note %d removed; mission memory history keeps it", v.note.ID)
+		m.notes.list = slices.DeleteFunc(slices.Clone(m.notes.list), func(n bus.Note) bool { return n.ID == v.note.ID })
+		m.showNotes()
 		return m.loadNotes(), true
 	case noteSourceMsg:
 		return m.openSource(v), true
