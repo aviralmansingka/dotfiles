@@ -211,6 +211,42 @@ func (fakeFiles) Path(parts ...string) (string, error) {
 	return filepath.Join(append([]string{"/files"}, parts...)...), nil
 }
 
+func TestDispatchWakesTheCaptainForAnUntaggedMessage(t *testing.T) {
+	for _, tc := range []struct {
+		name, machine string
+		jobs          int
+	}{{"here", "lab", 1}, {"on another machine", "devbox", 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newDispatchFixture(t, "commander", "trooper-smoke-1")
+			worktree := realDir(t)
+			f.crew = fakeCrew{here: "lab", wakes: map[string]Wake{
+				"aviral/captain-smoke":   {Harness: "pi", Cwd: worktree, Session: "/s/captain.jsonl", Machine: tc.machine},
+				"aviral/trooper-smoke-1": {Harness: "pi", Cwd: worktree, Session: "/s/trooper.jsonl", Machine: "lab"},
+			}}
+			f.post("aviral/captain-smoke", "m/sandbox/smoke", "succeeded", false)
+			m := f.say("m/sandbox/smoke", "what did you change?")
+			if jobs := f.once(); len(jobs) != tc.jobs {
+				t.Fatalf("jobs = %+v, want %d", jobs, tc.jobs)
+			}
+			all, err := f.store.DispatchJobs(context.Background())
+			must(t, err)
+			if len(all) != 1 || all[0].Actor != "aviral/captain-smoke" || all[0].Message != m.ID {
+				t.Fatalf("queued %+v, want the captain once", all)
+			}
+			if tc.jobs == 0 {
+				if all[0].State != "queued" {
+					t.Fatalf("job = %+v, want it left for %s", all[0], tc.machine)
+				}
+				return
+			}
+			replies, runs := f.replies(m.ID), f.runs()
+			if len(replies) != 1 || replies[0].Author != "aviral/captain-smoke" || len(runs) != 1 || runs[0].flag("--session") != "/s/captain.jsonl" {
+				t.Fatalf("replies = %+v, runs = %+v", replies, runs)
+			}
+		})
+	}
+}
+
 func TestDispatchLeavesAnUnknownCrewMemberQueued(t *testing.T) {
 	f := newDispatchFixture(t, "trooper-smoke-9")
 	f.crew = fakeCrew{here: "lab"}
