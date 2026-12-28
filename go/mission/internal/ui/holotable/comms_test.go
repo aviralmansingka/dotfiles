@@ -293,3 +293,25 @@ func TestCommsWritesOnlyFromItsComposer(t *testing.T) {
 	w.live(t, m)
 	wantOn(t, m, "hello")
 }
+
+func TestCommsShowsAReportedQuestionOnceAndAFailureAsFailed(t *testing.T) {
+	t.Parallel()
+	for _, size := range [][2]int{{160, 60}, {48, 70}} {
+		w := commsFixture(t)
+		w.src.cards = append(w.src.cards, MissionCard{Handle: "shop/import", Repo: "shop", Title: "Import the orders", Status: string(mission.StatusFailed), Lane: LaneCall})
+		w.post(t, bus.ReportPost(bus.Report{ID: 1, Project: "shop", Commander: cody, Events: []bus.ReportEvent{
+			{ReportInput: bus.ReportInput{Event: bus.ReportFailed, Mission: "shop/import"}},
+			{ReportInput: bus.ReportInput{Event: bus.ReportQuestion, Mission: "shop/login", Message: w.ask}},
+		}}, "shop/import failed, and shop/login has a question."))
+		m := w.open(t, size[0], size[1])
+		assertFrame(t, m, size[0], size[1])
+		wantOn(t, m, "1 failed", "✕ Import the orders", "└ ◆ Sign in with a code")
+		if n := strings.Count(screenText(m), "1 Ten minutes"); n != 1 {
+			t.Fatalf("the question shows %d times:\n%s", n, screenText(m))
+		}
+		tapOn(t, m, "2 One hour")
+		tapOn(t, m, "Answer 2. One hour")
+		w.live(t, m)
+		wantOn(t, m, "✓ 2. One hour", "● Sign in with a code")
+	}
+}
