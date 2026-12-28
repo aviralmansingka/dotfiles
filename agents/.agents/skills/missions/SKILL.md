@@ -234,7 +234,8 @@ finds nothing posts nothing.
 Each project has one Rex session, named after the project in `mission project
 list`, or after the repository when no project covers the mission. The captain
 uses one `captain <slug>` tab in it, and the CLI recreates a closed session.
-`mission run STEP` opens a minimized float in that tab, also from outside Rex.
+`mission run STEP` opens a minimized float in that tab, also from outside Rex. The captain
+then ends its turn, and wakes when the step completes, fails, is released or gets stuck.
 Tagging `@judge-<n>` in a step's thread starts a judge of that step on its `judge_model`,
 with the acceptance, checks and result in its prompt. Tagging a finished Pi trooper, scout or judge reopens its session in a minimized
 float there, and tagging an ended captain resumes it in the tab. Both close

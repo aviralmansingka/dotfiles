@@ -122,6 +122,8 @@ export function pendingReviewOf(record) {
   return { id, question: def?.question || "", evidence: cs.evidence || "" };
 }
 
+const STEP_WAKES = ["completed", "failed", "run-released", "stuck"];
+
 export function missionToolBlock({ toolName, action, current = null, tracked = true, expectedAttachment = false }) {
   const record = current?.record;
   const review = pendingReviewOf(record);
@@ -476,7 +478,8 @@ export class MissionBridge {
       request.warned = true;
       ctx.ui.notify(`Mission bus message ${request.id} remains pending${request.tagged ? " and unread" : ""}; delivery was not observed. Check Pi errors before recovering the session.`, "warning");
     }
-    const completion = message => captain && message.channel === "m/" + handle && ["completed", "unparked"].includes(message.labels?.["mission.event"]);
+    const completion = message => captain && message.channel === "m/" + handle &&
+      (message.labels?.step ? STEP_WAKES : ["unparked"]).includes(message.labels?.["mission.event"]);
     const deliver = (message, tagged = false) => this.deliverBus(pi, ctx, message, { tagged, completion: completion(message) });
     session.polling = (async () => {
       let failure;
@@ -494,12 +497,9 @@ export class MissionBridge {
       } catch (e) { failure = e; }
       if (captain && session.active) {
         try {
-          const after = session.after, events = [];
-          for (const label of ["completed", "unparked"]) {
-            const r = await this.busCall(["read", "m/" + handle, "--label", "mission.event=" + label, "--after", String(after)]);
-            events.push(...r.messages);
-          }
-          events.sort((a, b) => a.id - b.id);
+          const reads = await Promise.all([...STEP_WAKES, "unparked"].map(label =>
+            this.busCall(["read", "m/" + handle, "--label", "mission.event=" + label, "--after", String(session.after)])));
+          const events = reads.flatMap(r => r.messages).sort((a, b) => a.id - b.id);
           for (const message of events) {
             if (!session.active) return;
             if (!completion(message)) continue;

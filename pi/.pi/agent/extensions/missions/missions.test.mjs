@@ -1481,6 +1481,21 @@ test("completion delivery matches the captain mission and only requests a board 
   assert.equal(f.sent.length, 1);
 });
 
+test("a captain that ended its turn wakes when a step ends badly or gets stuck", async t => {
+  for (const event of ["failed", "run-released", "stuck"]) {
+    const f = await tagsFixture(t, { MISSION_ACTOR: "captain-delivery", MISSION_HANDLE: "dotfiles/delivery", MISSION_SORTIE: "1" });
+    const message = { ...deliveryEntry().message, id: 42, labels: { kind: "event", step: "S01", "mission.event": event } };
+    f.set({ messages: [{ ...message, id: 41, labels: { ...message.labels, "mission.event": "claimed" } }, message] });
+    await f.poll();
+    await f.poll();
+    assert.equal(f.sent.length, 1, event);
+    assert.ok(f.calls().some(args => args.includes("mission.event=" + event)));
+    await f.acknowledge();
+    await f.poll();
+    assert.equal(f.sent.length, 1, event + " wakes once");
+  }
+});
+
 test("a swallowed asynchronous send failure stays pending and unread without duplicate requests", async t => {
   const f = await tagsFixture(t, { MISSION_ACTOR: "captain-delivery", MISSION_HANDLE: "dotfiles/delivery", MISSION_SORTIE: "1" });
   const entry = deliveryEntry();
