@@ -43,6 +43,9 @@ type MissionCard struct {
 	Conflict  []MissionChange
 	Target    string
 	Parked    string
+	Merging   string
+	PullURL   string
+	NextCheck time.Time
 	Waiting   int
 	SyncError string
 	Edits     []proposals.Note
@@ -282,7 +285,7 @@ func (m *Model) missionsWorking() bool {
 		return false
 	}
 	working := func(c MissionCard) bool {
-		if mission.MissionStatus(c.Status) == mission.StatusParked {
+		if mission.MissionStatus(c.Status).AwaitsOutside() {
 			return false
 		}
 		return slices.ContainsFunc(c.Steps, func(s MissionStep) bool { return s.Working })

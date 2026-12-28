@@ -30,7 +30,7 @@ const (
 	judge     = "judge-lifecycle-3"
 )
 
-var allStatuses = []mission.MissionStatus{"ready", "running", "waiting", "parked", "stopped", "retrying", "succeeded", "failed", "canceled"}
+var allStatuses = []mission.MissionStatus{"ready", "running", "waiting", "parked", "merging", "stopped", "retrying", "succeeded", "failed", "canceled"}
 
 func must(t *testing.T, e error) {
 	t.Helper()
@@ -112,6 +112,14 @@ func TestMissionStates(t *testing.T) {
 	asking := func() mission.Record {
 		return apply(t, started(one), mission.Move{Event: "question", Note: "Which base?"})
 	}
+	lands := mission.Move{Event: "complete", Step: "S01", Lands: true}
+	merging := func() mission.Record { return apply(t, started(one), mv("claim", "S01"), lands) }
+	asked := func() mission.Record {
+		return apply(t, merging(), mission.Move{Event: "question", Note: "Who merges it?"})
+	}
+	held := func() mission.Record {
+		return apply(t, merging(), mission.Move{Event: "park", Target: "dotfiles/other", Note: "wait for other"})
+	}
 	reviewing := func(m mission.Mission) mission.Record {
 		return apply(t, started(m), mv("claim", "S01"), mv("complete", "S01"))
 	}
@@ -139,6 +147,28 @@ func TestMissionStates(t *testing.T) {
 		"running complete succeeded": func() (mission.Record, mission.Move) {
 			return apply(t, started(one), mv("claim", "S01")), mv("complete", "S01")
 		},
+		"running complete merging": func() (mission.Record, mission.Move) {
+			return apply(t, started(one), mv("claim", "S01")), lands
+		},
+		"waiting accept merging": func() (mission.Record, mission.Move) {
+			return reviewing(lastGated), mission.Move{Event: "accept", Lands: true}
+		},
+		"merging question waiting": func() (mission.Record, mission.Move) {
+			return merging(), mission.Move{Event: "question", Note: "Who merges it?"}
+		},
+		"waiting answer merging":  func() (mission.Record, mission.Move) { return asked(), mv("answer") },
+		"merging fix running":     func() (mission.Record, mission.Move) { return merging(), mv("fix") },
+		"merging merge succeeded": func() (mission.Record, mission.Move) { return merging(), mv("merge") },
+		"waiting merge succeeded": func() (mission.Record, mission.Move) { return asked(), mv("merge") },
+		"parked merge succeeded":  func() (mission.Record, mission.Move) { return held(), mv("merge") },
+		"merging park parked": func() (mission.Record, mission.Move) {
+			return merging(), mission.Move{Event: "park", Target: "dotfiles/other", Note: "wait for other"}
+		},
+		"parked unpark merging":   func() (mission.Record, mission.Move) { return held(), mv("unpark") },
+		"merging stop stopped":    func() (mission.Record, mission.Move) { return merging(), mv("stop") },
+		"stopped resume merging":  func() (mission.Record, mission.Move) { return apply(t, merging(), mv("stop")), mv("resume") },
+		"canceled reopen merging": func() (mission.Record, mission.Move) { return apply(t, merging(), mv("cancel")), mv("reopen") },
+		"merging cancel canceled": func() (mission.Record, mission.Move) { return merging(), mv("cancel") },
 		"running fail running": func() (mission.Record, mission.Move) {
 			return apply(t, started(one), mv("claim", "S01")), mv("fail", "S01")
 		},
@@ -189,7 +219,7 @@ func TestMissionStates(t *testing.T) {
 			return apply(t, started(short), mv("claim", "S01"), mv("fail", "S01")), mv("cancel")
 		},
 	}
-	for _, from := range []string{"ready", "running", "waiting", "parked", "stopped", "retrying"} {
+	for _, from := range []string{"ready", "running", "waiting", "parked", "merging", "stopped", "retrying"} {
 		cancel := setups[from+" cancel canceled"]
 		setups[from+" close succeeded"] = func() (mission.Record, mission.Move) {
 			r, _ := cancel()
@@ -315,7 +345,7 @@ func TestStateInvariants(t *testing.T) {
 			if rng.Intn(2) == 0 {
 				event = []string{"claim", "complete", "fail"}[rng.Intn(3)]
 			}
-			move := mission.Move{Event: event, Step: m.Steps[rng.Intn(len(m.Steps))].ID, Scratch: rng.Intn(2) == 0, Captain: captain, Note: "note", Target: "dotfiles/other", At: time.Unix(int64(i), 0).UTC().Format(time.RFC3339)}
+			move := mission.Move{Event: event, Step: m.Steps[rng.Intn(len(m.Steps))].ID, Scratch: rng.Intn(2) == 0, Lands: rng.Intn(2) == 0, Captain: captain, Note: "note", Target: "dotfiles/other", At: time.Unix(int64(i), 0).UTC().Format(time.RFC3339)}
 			actor := actorFor(move.Event)
 			if rng.Intn(5) == 0 {
 				actor = actors[rng.Intn(len(actors))]
@@ -581,6 +611,7 @@ func TestPermissions(t *testing.T) {
 		"start_delegated": {mission.RoleCommander},
 		"park":            {mission.RoleGeneral, mission.RoleCaptain},
 		"unpark":          {mission.RoleGeneral, mission.RoleCaptain},
+		"fix":             {mission.RoleCaptain},
 		"stop":            {mission.RoleGeneral},
 		"resume":          {mission.RoleGeneral},
 		"reopen":          {mission.RoleGeneral},

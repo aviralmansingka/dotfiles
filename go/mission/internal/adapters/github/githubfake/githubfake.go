@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -52,7 +53,16 @@ type Pull struct {
 	Title  string
 	State  string
 	Merged bool
+
+	Head      string
+	Mergeable *bool
+	Labels    []string
+	Checks    map[string]string
+	Statuses  map[string]string
+	Reviews   []Review
 }
+
+type Review struct{ Login, State, Commit string }
 
 type Server struct {
 	Repo string
@@ -157,8 +167,26 @@ func (s *Server) PullURL(n int) string {
 func (s *Server) OpenPull(number int, title string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.pulls[number] = &Pull{Number: number, Title: title, State: "open"}
+	s.pulls[number] = &Pull{Number: number, Title: title, State: "open", Head: "head-1"}
 	s.nextID++
+}
+
+func (s *Server) ChangePull(number int, change func(*Pull)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, ok := s.pulls[number]; ok {
+		change(p)
+		s.tick()
+	}
+}
+
+func (s *Server) pullAt(head string) *Pull {
+	for _, p := range s.pulls {
+		if p.Head == head {
+			return p
+		}
+	}
+	return &Pull{}
 }
 
 func (s *Server) MergePull(number int) {
@@ -353,6 +381,9 @@ var routes = []struct {
 	{"issues", regexp.MustCompile(`^/issues$`)},
 	{"issue", regexp.MustCompile(`^/issues/(\d+)$`)},
 	{"pull", regexp.MustCompile(`^/pulls/(\d+)$`)},
+	{"pull-reviews", regexp.MustCompile(`^/pulls/(\d+)/reviews$`)},
+	{"check-runs", regexp.MustCompile(`^/commits/([^/]+)/check-runs$`)},
+	{"commit-status", regexp.MustCompile(`^/commits/([^/]+)/status$`)},
 	{"sub_issues", regexp.MustCompile(`^/issues/(\d+)/sub_issues$`)},
 	{"sub_issues/priority", regexp.MustCompile(`^/issues/(\d+)/sub_issues/priority$`)},
 	{"comments", regexp.MustCompile(`^/issues/(\d+)/comments$`)},
@@ -531,8 +562,37 @@ func (s *Server) serve(key string, n int, r *http.Request, p payload, login stri
 		if p.Merged {
 			mergedAt = s.now.Format(time.RFC3339)
 		}
+		labels := []map[string]string{}
+		for _, name := range p.Labels {
+			labels = append(labels, map[string]string{"name": name})
+		}
 		return http.StatusOK, map[string]any{"number": p.Number, "html_url": s.PullURL(p.Number), "title": p.Title,
-			"state": p.State, "merged": p.Merged, "merged_at": mergedAt}
+			"state": p.State, "merged": p.Merged, "merged_at": mergedAt, "mergeable": p.Mergeable, "auto_merge": nil,
+			"head": map[string]string{"sha": p.Head}, "base": map[string]string{"ref": "main"}, "labels": labels}
+	case "GET pull-reviews":
+		out := []map[string]any{}
+		if p, ok := s.pulls[n]; ok {
+			for _, rv := range p.Reviews {
+				out = append(out, map[string]any{"state": rv.State, "commit_id": rv.Commit, "user": map[string]string{"login": rv.Login}})
+			}
+		}
+		return http.StatusOK, out
+	case "GET check-runs":
+		out := []map[string]any{}
+		for name, result := range s.pullAt(path.Base(path.Dir(r.URL.Path))).Checks {
+			run := map[string]any{"name": name, "status": "completed", "conclusion": result}
+			if result == "" {
+				run["status"], run["conclusion"] = "in_progress", nil
+			}
+			out = append(out, run)
+		}
+		return http.StatusOK, map[string]any{"total_count": len(out), "check_runs": out}
+	case "GET commit-status":
+		out := []map[string]any{}
+		for name, state := range s.pullAt(path.Base(path.Dir(r.URL.Path))).Statuses {
+			out = append(out, map[string]any{"context": name, "state": state})
+		}
+		return http.StatusOK, map[string]any{"statuses": out}
 	case "PATCH issue":
 		it, ok := s.issues[n]
 		if !ok {

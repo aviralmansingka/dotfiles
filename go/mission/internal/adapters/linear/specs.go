@@ -309,7 +309,7 @@ func (s *session) stateOfType(kind, name string) string {
 }
 
 var missionTypes = map[string]string{
-	"ready": "unstarted", "stopped": "unstarted", "running": "started", "parked": "started", "retrying": "started", "waiting": "started",
+	"ready": "unstarted", "stopped": "unstarted", "running": "started", "parked": "started", "retrying": "started", "waiting": "started", "merging": "started",
 }
 
 var stepTypes = map[string]string{

@@ -28,6 +28,10 @@ General:
       Start a ready mission that was defined from the general's message, or that the message names
   mission park REPO/SLUG --on TARGET --note TEXT
       Park until TARGET is done; TARGET is a mission handle, #N or a GitHub issue or pull request URL
+  mission fix REPO/SLUG --text TEXT         Captain only: add a step that fixes what
+                                            blocks the mission's open pull request
+  mission checked REPO/SLUG --note TEXT     Captain only: record what a timed check
+                                            found, without a post
   mission unpark REPO/SLUG --note TEXT      Send a parked mission on by hand
   mission stop REPO/SLUG [--note TEXT]    Stop the crew; claims and session ids are kept
   mission resume REPO/SLUG                Restart the stopped captain and runs in the same sortie
@@ -294,6 +298,10 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdStop(a, s)
 	case "park":
 		return cmdPark(a, s)
+	case "fix":
+		return cmdFix(a, s)
+	case "checked":
+		return cmdChecked(a, s)
 	case "unpark":
 		return cmdUnpark(a, s)
 	case "resume":
