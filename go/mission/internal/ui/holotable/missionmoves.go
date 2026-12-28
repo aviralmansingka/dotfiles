@@ -7,7 +7,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	lg "charm.land/lipgloss/v2"
 	"github.com/charmbracelet/harmonica"
 	"github.com/charmbracelet/x/ansi"
 
@@ -15,9 +14,8 @@ import (
 )
 
 const (
-	newsFor     = 10 * time.Minute
-	peekLeast   = 7
-	missionBarH = 3
+	newsFor   = 10 * time.Minute
+	peekLeast = 7
 )
 
 var (
@@ -100,11 +98,7 @@ func (m *Model) cardSpots() map[string]cardSpot {
 		return nil
 	}
 	side, _, _ := m.columns()
-	w, h := m.width-side, m.height
-	if m.missionBar() != nil {
-		h -= missionBarH - 1
-	}
-	return m.spots(w, h)
+	return m.spots(m.width-side, m.missionRows())
 }
 
 func (m *Model) spots(w, h int) map[string]cardSpot {
@@ -258,17 +252,10 @@ func (m *Model) missionPeek(w, h int) []string {
 	return strings.Split(m.box(w, h, c.Title, strings.Join(body, "\n"), false), "\n")
 }
 
-type barButton struct {
-	label string
-	main  bool
-	act   func() tea.Cmd
-}
-
-func (m *Model) missionBar() []barButton {
-	if !m.phone() || m.mode != ModeNormal || m.msn.note != nil || !m.msn.loaded {
+func (m *Model) missionButtons(more barButton) []barButton {
+	if m.msn.note != nil || !m.msn.loaded {
 		return nil
 	}
-	more := barButton{"More", false, run(m.openMenu)}
 	key := func(k string) func() tea.Cmd {
 		return func() tea.Cmd { return m.modelKey(tea.KeyPressMsg{Code: rune(k[0]), Text: k}) }
 	}
@@ -304,74 +291,6 @@ func (m *Model) gateButtons(c MissionCard, g MissionGate) []barButton {
 		{"Approve", true, func() tea.Cmd { return m.approve(c.Handle, g.ID) }},
 		{"Changes", false, func() tea.Cmd { return m.startDecide(c.Handle, g.ID, false) }},
 	}
-}
-
-func barWidths(bar []barButton, w int) []int {
-	parts := 0
-	for _, b := range bar {
-		parts++
-		if b.main {
-			parts++
-		}
-	}
-	room := w - len(bar) - 1
-	var out []int
-	for i, b := range bar {
-		n := room / parts
-		if b.main {
-			n *= 2
-		}
-		if i == len(bar)-1 {
-			for _, o := range out {
-				room -= o
-			}
-			n = room
-		}
-		out = append(out, n)
-	}
-	return out
-}
-
-func missionBarAt(bar []barButton, x, w int) int {
-	left := 1
-	for i, n := range barWidths(bar, w) {
-		if x < left+n+1 {
-			return i
-		}
-		left += n + 1
-	}
-	return len(bar) - 1
-}
-
-func (m *Model) missionBarRows(bar []barButton, w int) []string {
-	widths := barWidths(bar, w)
-	rows := make([]string, missionBarH)
-	for r := range rows {
-		line := " "
-		for i, b := range bar {
-			bg, fg := m.pal.solid, m.pal.bright
-			if b.main {
-				bg, fg = m.pal.stateBlocked, m.pal.pillText
-			}
-			text := ""
-			if r == missionBarH/2 {
-				text = ansi.Truncate(b.label, widths[i], "…")
-			}
-			left := (widths[i] - lg.Width(text)) / 2
-			line += lg.NewStyle().Background(bg).Foreground(fg).Bold(true).Render(fit(strings.Repeat(" ", max(0, left))+text, widths[i])) + " "
-		}
-		rows[r] = fit(line, w)
-	}
-	return rows
-}
-
-func (m *Model) tapMissionBar(i int) tea.Cmd {
-	m.focus = PaneMain
-	bar := m.missionBar()
-	if i < 0 || i >= len(bar) {
-		return nil
-	}
-	return bar[i].act()
 }
 
 func (m *Model) tapMissionAnswer(row, button int) tea.Cmd {

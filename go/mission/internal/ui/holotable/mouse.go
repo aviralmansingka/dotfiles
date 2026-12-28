@@ -80,7 +80,6 @@ const (
 	zoneMissionFind
 	zoneMissionRepos
 	zoneMissionDone
-	zoneMissionBar
 	zoneMissionAnswer
 	zonePin
 )
@@ -118,7 +117,7 @@ func (m *Model) hitAt(x, y int) hit {
 		return m.drawerHit(x+m.sidePaneW()-dw, y)
 	}
 	if m.onMissions() && x >= sideW {
-		return m.missionHit(x-sideW, y, m.width-sideW, m.height)
+		return m.missionHit(x-sideW, y, m.width-sideW, m.missionRows())
 	}
 	if x0 := m.mainDrawn(); m.sheet() && threadW > 0 && (x >= x0 || m.threadOpen) {
 		return m.sheetHit(x-x0, y)
@@ -440,8 +439,6 @@ func (m *Model) click(h hit) tea.Cmd {
 		}
 	case zoneMissionAnswer:
 		return m.tapMissionAnswer(h.row, h.col)
-	case zoneMissionBar:
-		return m.tapMissionBar(h.row)
 	case zoneMissionBack:
 		m.focus = PaneMain
 		m.closeCard()

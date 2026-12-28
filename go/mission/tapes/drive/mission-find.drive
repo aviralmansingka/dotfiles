@@ -64,7 +64,7 @@ type ledger
 wait /⌕ ledger/
 expect /✓ #857 The ledger/
 click 9 28
-wait /dotfiles\/bus-cutover/
+wait /The ledger lives on the bus/
 click 48 2
 wait /⌕ find mission by ticket or title/
 type MOH-4

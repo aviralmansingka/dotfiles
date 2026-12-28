@@ -111,8 +111,8 @@ func TestPhoneDragScrollsTheMissions(t *testing.T) {
 	if strings.Contains(screenText(m), "Mission 07") {
 		t.Fatal("the board already shows the mission to scroll to")
 	}
-	steps := []touchStep{{time.Second, sgrDown(20, 26)}}
-	for y := 25; y >= 6; y-- {
+	steps := []touchStep{{time.Second, sgrDown(20, 24)}}
+	for y := 23; y >= 6; y-- {
 		steps = append(steps, touchStep{30 * time.Millisecond, sgrMove(20, y)})
 	}
 	touch(t, m, append(steps, touchStep{30 * time.Millisecond, sgrUp(20, 6)})...)

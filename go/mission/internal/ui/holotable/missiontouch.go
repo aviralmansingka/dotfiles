@@ -49,13 +49,14 @@ func (m *Model) tapMissionJump(x, y int) tea.Cmd {
 	return nil
 }
 
-func (m *Model) missionHit(x, y, w, h int) hit {
-	if bar := m.missionBar(); bar != nil {
-		if y >= h-missionBarH {
-			return hit{zone: zoneMissionBar, row: missionBarAt(bar, x, w)}
-		}
-		h -= missionBarH - 1
+func (m *Model) missionRows() int {
+	if m.footRows() > 0 {
+		return m.height + 1
 	}
+	return m.height
+}
+
+func (m *Model) missionHit(x, y, w, h int) hit {
 	if y == 1 && x >= w-5 {
 		return hit{zone: zoneMissionFind, row: -1}
 	}
@@ -112,7 +113,7 @@ func (m *Model) answerRowAt(x, y, w, h int) (row, button int) {
 	}
 	c := m.boardOrder()[owners[i]]
 	g, waits := pendingGate(c)
-	if left := end - 1 - i; !waits || left < 1 || left > missionBarH {
+	if left := end - 1 - i; !waits || left < 1 || left > m.buttonRows() {
 		return -1, 0
 	}
 	cw := w
@@ -120,7 +121,7 @@ func (m *Model) answerRowAt(x, y, w, h int) (row, button int) {
 		lane := w / len(m.visibleLanes())
 		x, cw = x%lane, lane-1
 	}
-	return owners[i], missionBarAt(m.gateButtons(c, g), x-1, cw-2)
+	return owners[i], buttonAt(m.gateButtons(c, g), x-1, cw-2)
 }
 
 func (m *Model) missionRowAt(x, y, w, h int) int {
@@ -188,10 +189,7 @@ func (m *Model) tapMission(row int) tea.Cmd {
 }
 
 func (m *Model) dragMissions(g gesture) {
-	w, h := m.width, m.height
-	if m.missionBar() != nil {
-		h -= missionBarH - 1
-	}
+	w, h := m.width, m.missionRows()
 	if m.dragBase == nil {
 		if m.hitAt(g.x, g.y).zone != zoneMission || !m.phone() || m.msn.edits {
 			return

@@ -311,7 +311,7 @@ func (m *Model) cardLines(c MissionCard, in int) []string {
 	}
 	if g, waits := pendingGate(c); waits {
 		l = append(l, "")
-		for _, row := range m.missionBarRows(m.gateButtons(c, g), in+2) {
+		for _, row := range m.buttonLines(m.gateButtons(c, g), in+2) {
 			l = append(l, cut(row, 1, in+1))
 		}
 	}
@@ -917,15 +917,6 @@ func (m *Model) missionJumpRow(c MissionCard) string {
 }
 
 func (m *Model) missionsPane(w, h int) []string {
-	bar := m.missionBar()
-	if bar == nil {
-		return m.missionsBody(w, h)
-	}
-	h -= missionBarH
-	return append(m.missionsBody(w, h+1)[:h], m.missionBarRows(bar, w)...)
-}
-
-func (m *Model) missionsBody(w, h int) []string {
 	var finder, pane []string
 	if m.mode == ModeJump {
 		finder = m.pickBox(m.jumpRows(), w, h-1, m.jump.sel)
