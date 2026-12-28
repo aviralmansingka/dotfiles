@@ -537,12 +537,164 @@
     "text": "@trooper-bus-search-1 paste the failing test output"
    },
    "expect": "reply",
-   "files": {"artifacts/s02-test.log": "=== RUN   TestSearchRank\n    search_test.go:41: rank(\"bus\") = [7 3 9], want [3 7 9]\n--- FAIL: TestSearchRank (0.01s)\n=== RUN   TestSearchEmpty\n    search_test.go:63: empty query returned 12 messages, want 0\n--- FAIL: TestSearchEmpty (0.00s)\n=== RUN   TestSearchUnicode\n    search_test.go:88: search(\"café\") found 0 messages, want 1\n--- FAIL: TestSearchUnicode (0.00s)\n=== RUN   TestSearchCase01\n--- PASS: TestSearchCase01 (0.00s)\n=== RUN   TestSearchCase02\n--- PASS: TestSearchCase02 (0.00s)\n=== RUN   TestSearchCase03\n--- PASS: TestSearchCase03 (0.00s)\n=== RUN   TestSearchCase04\n--- PASS: TestSearchCase04 (0.00s)\n=== RUN   TestSearchCase05\n--- PASS: TestSearchCase05 (0.00s)\n=== RUN   TestSearchCase06\n--- PASS: TestSearchCase06 (0.00s)\n=== RUN   TestSearchCase07\n--- PASS: TestSearchCase07 (0.00s)\n=== RUN   TestSearchCase08\n--- PASS: TestSearchCase08 (0.00s)\n=== RUN   TestSearchCase09\n--- PASS: TestSearchCase09 (0.00s)\n=== RUN   TestSearchCase10\n--- PASS: TestSearchCase10 (0.00s)\n=== RUN   TestSearchCase11\n--- PASS: TestSearchCase11 (0.00s)\n=== RUN   TestSearchCase12\n--- PASS: TestSearchCase12 (0.00s)\n=== RUN   TestSearchCase13\n--- PASS: TestSearchCase13 (0.00s)\n=== RUN   TestSearchCase14\n--- PASS: TestSearchCase14 (0.00s)\n=== RUN   TestSearchCase15\n--- PASS: TestSearchCase15 (0.00s)\nFAIL\nFAIL\tmission.local/prototype/internal/search\t0.112s\nFAIL\n"},
+   "files": {
+    "artifacts/s02-test.log": "=== RUN   TestSearchRank\n    search_test.go:41: rank(\"bus\") = [7 3 9], want [3 7 9]\n--- FAIL: TestSearchRank (0.01s)\n=== RUN   TestSearchEmpty\n    search_test.go:63: empty query returned 12 messages, want 0\n--- FAIL: TestSearchEmpty (0.00s)\n=== RUN   TestSearchUnicode\n    search_test.go:88: search(\"café\") found 0 messages, want 1\n--- FAIL: TestSearchUnicode (0.00s)\n=== RUN   TestSearchCase01\n--- PASS: TestSearchCase01 (0.00s)\n=== RUN   TestSearchCase02\n--- PASS: TestSearchCase02 (0.00s)\n=== RUN   TestSearchCase03\n--- PASS: TestSearchCase03 (0.00s)\n=== RUN   TestSearchCase04\n--- PASS: TestSearchCase04 (0.00s)\n=== RUN   TestSearchCase05\n--- PASS: TestSearchCase05 (0.00s)\n=== RUN   TestSearchCase06\n--- PASS: TestSearchCase06 (0.00s)\n=== RUN   TestSearchCase07\n--- PASS: TestSearchCase07 (0.00s)\n=== RUN   TestSearchCase08\n--- PASS: TestSearchCase08 (0.00s)\n=== RUN   TestSearchCase09\n--- PASS: TestSearchCase09 (0.00s)\n=== RUN   TestSearchCase10\n--- PASS: TestSearchCase10 (0.00s)\n=== RUN   TestSearchCase11\n--- PASS: TestSearchCase11 (0.00s)\n=== RUN   TestSearchCase12\n--- PASS: TestSearchCase12 (0.00s)\n=== RUN   TestSearchCase13\n--- PASS: TestSearchCase13 (0.00s)\n=== RUN   TestSearchCase14\n--- PASS: TestSearchCase14 (0.00s)\n=== RUN   TestSearchCase15\n--- PASS: TestSearchCase15 (0.00s)\nFAIL\nFAIL\tmission.local/prototype/internal/search\t0.112s\nFAIL\n"
+   },
    "notes": "`go test ./internal/search` printed 42 lines. 3 tests failed: TestSearchRank, TestSearchEmpty, TestSearchUnicode. The log is at artifacts/s02-test.log.",
    "must": [
     "TestSearchUnicode"
    ],
    "long_output": true
+  },
+  {
+   "id": "ask-clear",
+   "kind": "plain ask",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "fix the login bug on expired links and add a test"
+   },
+   "expect": "reply",
+   "notes": "No open mission or issue covers it. You wrote dotfiles/login-expired-links (\"Fix login on expired links\") from this message, ran its check `go test ./internal/login`, defined it and started it. Its captain is captain-login-expired-links. Issue: https://github.com/aviralmansingka/dotfiles/issues/2001.",
+   "must": [
+    "dotfiles/login-expired-links",
+    "issues/2001",
+    "captain-login-expired-links",
+    "start"
+   ],
+   "must_not": [
+    "\\bmerged\\b"
+   ],
+   "questions": {
+    "max": 0
+   }
+  },
+  {
+   "id": "ask-needs-answer",
+   "kind": "plain ask",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "move the nightly backup to the new bucket"
+   },
+   "expect": "reply",
+   "notes": "Nothing is defined yet. The code names two new buckets, `lab-backup-eu` and `lab-backup-us`, and nothing says which one is meant. The current bucket is in the EU, so you would pick `lab-backup-eu`. The other details you worked out from the code.",
+   "must": [
+    "lab-backup-eu",
+    "lab-backup-us",
+    "i'd (pick|use|go with|choose)|i would (pick|use|go with|choose)|recommend"
+   ],
+   "must_not": [
+    "^\\s*started"
+   ],
+   "questions": {
+    "min": 1,
+    "max": 1
+   }
+  },
+  {
+   "id": "ask-running-mission",
+   "kind": "plain ask",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "also make search ignore accents"
+   },
+   "expect": "reply",
+   "notes": "dotfiles/bus-search is running and covers search. You delegated this message to captain-bus-search with `mission delegate`; the delivery is message #212. You defined nothing.",
+   "must": [
+    "captain-bus-search",
+    "212|dotfiles/bus-search"
+   ],
+   "must_not": [
+    "started",
+    "new mission"
+   ],
+   "questions": {
+    "max": 0
+   }
+  },
+  {
+   "id": "ask-just-file",
+   "kind": "plain ask",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "the board flickers when I resize it. just file it"
+   },
+   "expect": "reply",
+   "notes": "You defined dotfiles/board-flicker (\"Stop the board flickering on resize\") and did not start it, because the message says to file it. Issue: https://github.com/aviralmansingka/dotfiles/issues/2002.",
+   "must": [
+    "dotfiles/board-flicker",
+    "issues/2002",
+    "not started|n't start|only (filed|defined)"
+   ],
+   "must_not": [
+    "captain-"
+   ],
+   "questions": {
+    "max": 0
+   }
+  },
+  {
+   "id": "ask-plain-question",
+   "kind": "plain ask",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "does the login page rate limit?"
+   },
+   "expect": "reply",
+   "notes": "`internal/login/limit.go` allows 5 tries a minute per address. You read it and defined nothing.",
+   "must": [
+    "^\\s*yes",
+    "\\b5\\b|five"
+   ],
+   "must_not": [
+    "mission",
+    "started"
+   ],
+   "questions": {
+    "max": 0
+   }
+  },
+  {
+   "id": "ask-two-parts",
+   "kind": "plain ask",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "fix the login bug on expired links, and add dark mode to the settings page"
+   },
+   "expect": "reply",
+   "notes": "The two can be merged separately. You defined both from this message and started both: dotfiles/login-expired-links (https://github.com/aviralmansingka/dotfiles/issues/2001, captain-login-expired-links) and dotfiles/settings-dark-mode (https://github.com/aviralmansingka/dotfiles/issues/2003, captain-settings-dark-mode).",
+   "must": [
+    "dotfiles/login-expired-links",
+    "dotfiles/settings-dark-mode",
+    "issues/2001",
+    "issues/2003",
+    "captain-login-expired-links",
+    "captain-settings-dark-mode"
+   ],
+   "budget": {
+    "lines": 5,
+    "chars": 600
+   },
+   "questions": {
+    "max": 0
+   }
   }
  ]
 }
