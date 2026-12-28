@@ -1,7 +1,7 @@
 # The general tells Cody in their project's chat what to decide, and Decisions and the
 # Missions page show it as soon as Cody has done it. steer.sh plays Cody.
 #   scripts/holo-drive go/mission/tapes/drive/steer-phone.drive
-size 50x30
+size 50x44
 env MISSION_HOLOTABLE_MOTION=off
 
 run "$(git rev-parse --show-toplevel)/go/mission/tapes/fixtures/steer.sh" seed >/dev/null
