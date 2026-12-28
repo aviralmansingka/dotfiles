@@ -59,6 +59,12 @@ func TestManifestNamesTheAppCodyAndKeepsItsScopes(t *testing.T) {
 			Bot struct {
 				Name string `yaml:"display_name"`
 			} `yaml:"bot_user"`
+			Home struct {
+				Messages bool `yaml:"messages_tab_enabled"`
+				ReadOnly bool `yaml:"messages_tab_read_only_enabled"`
+			} `yaml:"app_home"`
+			Assistant map[string]any `yaml:"assistant_view"`
+			Agent     map[string]any `yaml:"agent_view"`
 		} `yaml:"features"`
 		OAuth struct {
 			Scopes struct {
@@ -78,13 +84,16 @@ func TestManifestNamesTheAppCodyAndKeepsItsScopes(t *testing.T) {
 	if m.Display.Name != "Cody" || m.Features.Bot.Name != "Cody" || !m.Settings.Socket {
 		t.Fatalf("manifest = %+v", m)
 	}
-	for _, s := range []string{"assistant:write", "chat:write", "chat:write.customize", "channels:history", "channels:read", "channels:manage",
-		"groups:history", "groups:read", "users:read", "reactions:read", "reactions:write", "files:read", "files:write"} {
+	if f := m.Features; !f.Home.Messages || f.Home.ReadOnly || f.Assistant != nil || f.Agent != nil {
+		t.Errorf("direct messages to Cody are not plain and open: %+v", f)
+	}
+	for _, s := range []string{"chat:write", "chat:write.customize", "channels:history", "channels:read", "channels:manage",
+		"groups:history", "groups:read", "im:history", "users:read", "reactions:read", "reactions:write", "files:read", "files:write"} {
 		if !slices.Contains(m.OAuth.Scopes.Bot, s) {
 			t.Errorf("scope %s dropped", s)
 		}
 	}
-	for _, e := range []string{"message.channels", "message.groups", "reaction_added", "reaction_removed"} {
+	for _, e := range []string{"message.channels", "message.groups", "message.im", "reaction_added", "reaction_removed"} {
 		if !slices.Contains(m.Settings.Events.Bot, e) {
 			t.Errorf("event %s dropped", e)
 		}
@@ -166,5 +175,21 @@ func TestTaggingTheAppOverSocketModeMentionsTheCommander(t *testing.T) {
 	route(api, func(m Message) { h.inbound(m) }, func(Reaction) {})
 	if ms := h.messages(); len(ms) != 1 || !slices.Equal(ms[0].Mentions, []string{"aviral/commander"}) {
 		t.Fatalf("bus %+v", ms)
+	}
+}
+
+func TestADirectMessageIsAConversationWithTheCommander(t *testing.T) {
+	h := newHarness(t)
+	h.bridge.Config.Channels = map[string]string{"C0123": "general", "D0456": "commander"}
+	h.inbound(parsedMessage(t, `{"type":"message","channel_type":"im","channel":"D0456","user":"U0456","text":"what's running?","ts":"1.000100"}`))
+	h.inbound(parsedMessage(t, `{"type":"message","channel_type":"im","channel":"D0999","user":"U0999","text":"let me in","ts":"1.000200"}`))
+	ms := h.messages()
+	if len(ms) != 1 || ms[0].Channel != "commander" || ms[0].Author != "aviral" || ms[0].Text != "what's running?" {
+		t.Fatalf("direct messages on the bus = %+v", ms)
+	}
+	h.post(bus.PostInput{Channel: "commander", Author: "aviral/commander", Text: "Nothing right now."})
+	h.outbound()
+	if got := h.api.Posts(); len(got) != 1 || got[0].Channel != "D0456" || got[0].ThreadTS != "" || got[0].Username != "" || got[0].Text != "Nothing right now." {
+		t.Fatalf("posts = %+v", got)
 	}
 }
