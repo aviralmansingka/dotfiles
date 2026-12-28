@@ -65,7 +65,7 @@ func (d reporting) run(ctx context.Context, j bus.DispatchJob, ac Actor, started
 		sess = bus.DispatchSession{Actor: j.Actor, Thread: bus.ConversationID(chat), Harness: ac.Harness}
 	}
 	ask := brief.Report(r) + "\nPrint only the report: mission dispatch posts your output as you.\n"
-	known := d.recall(ctx, j, chat, ac.Cwd)
+	known := (handoff{d.Dispatcher, j}).recall(ctx, chat, ac.Cwd)
 	if known.Text != "" {
 		ask = known.Text + "\n\n" + ask
 	}
@@ -105,7 +105,7 @@ func (d handoff) brief(ctx context.Context, r bus.Report) error {
 		return err
 	}
 	id := strconv.FormatInt(r.ID, 10)
-	return d.deliver(rctx, tab, Letter{Report: r.ID, Memory: d.recall(ctx, d.job, chat, "").Text,
+	return d.deliver(rctx, tab, Letter{Report: r.ID, Memory: d.recall(ctx, chat, "").Text,
 		Message: bus.Message{ID: lead.Message, Channel: chat, Author: lead.Sender, CreatedAt: lead.Post.CreatedAt,
 			Text: "Report " + id + " is due.", Labels: map[string]string{"kind": "event", bus.LabelReport: id}},
 		Context: brief.Report(r) + "\nSend it once, and nowhere else, with: mission --as " + bus.CommanderProfile + " report " + id + " --text TEXT\n"})

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"mission.local/prototype/internal/app/dispatch/brief"
+	"mission.local/prototype/internal/app/memory"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -61,7 +62,7 @@ func (d handoff) hail(ctx context.Context, thread []bus.Message, m bus.Message, 
 	if err != nil || sess.Session != tab.Session {
 		sess.LastMessage = 0
 	}
-	if err := d.deliver(rctx, tab, Letter{Message: m, Context: brief.SoFar(d.job, thread, m, sess.LastMessage), Memory: d.recall(ctx, d.job, m.Channel, cwd).Text}); err != nil {
+	if err := d.deliver(rctx, tab, Letter{Message: m, Context: brief.SoFar(d.job, thread, m, sess.LastMessage), Memory: d.recall(ctx, m.Channel, cwd).Text}); err != nil {
 		return err
 	}
 	return d.insist(d.job, "session", func(ctx context.Context) error {
@@ -86,4 +87,15 @@ func (d handoff) deliver(ctx context.Context, tab Tab, l Letter) error {
 		os.Remove(file)
 	}
 	return err
+}
+
+func (d handoff) recall(ctx context.Context, channel, cwd string) memory.Recalled {
+	if d.Memory == nil || !bus.IsCommander(d.job.Actor) {
+		return memory.Recalled{}
+	}
+	known, err := d.Memory.Recall(ctx, d.job.Actor, channel, cwd)
+	if err != nil {
+		d.logf("job %d: memory: %v", d.job.ID, err)
+	}
+	return known
 }

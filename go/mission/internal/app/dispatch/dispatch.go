@@ -482,7 +482,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		defer room.Leave()
 		ac.Cwd, ac.Model, sess.Session, note = room.Cwd, cmp.Or(room.Model, ac.Model), room.Session, room.Note
 	}
-	known := d.recall(ctx, j, m.Channel, ac.Cwd)
+	known := (handoff{d, j}).recall(ctx, m.Channel, ac.Cwd)
 	if known.Text != "" && (sess.Session == "" || known.Changed.After(lastHeard(j, thread, sess.LastMessage))) {
 		note = strings.TrimSpace(note + "\n\n" + known.Text)
 	}
@@ -507,17 +507,6 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		})
 	}
 	end("done", fmt.Sprintf("replied #%d with %s in %s", posted.Message.ID, ac.Harness, time.Since(started).Round(time.Millisecond)))
-}
-
-func (d *Dispatcher) recall(ctx context.Context, j bus.DispatchJob, channel, cwd string) memory.Recalled {
-	if d.Memory == nil || !bus.IsCommander(j.Actor) {
-		return memory.Recalled{}
-	}
-	known, err := d.Memory.Recall(ctx, j.Actor, channel, cwd)
-	if err != nil {
-		d.logf("job %d: memory: %v", j.ID, err)
-	}
-	return known
 }
 
 func lastHeard(j bus.DispatchJob, thread []bus.Message, seen int64) time.Time {
