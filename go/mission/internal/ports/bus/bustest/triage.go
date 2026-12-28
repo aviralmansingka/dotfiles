@@ -32,8 +32,7 @@ func inboxSnoozeAndDone(t *testing.T, f Factory) {
 		t.Fatalf("MarkRead = %d", n)
 	}
 
-	due := time.Now().Add(300 * time.Millisecond)
-	if n := ok(s.Snooze(ctx, "bo", []int64{a.ID}, due)).get(t); n != 1 {
+	if n := ok(s.Snooze(ctx, "bo", []int64{a.ID}, time.Now().Add(time.Hour))).get(t); n != 1 {
 		t.Fatalf("Snooze = %d", n)
 	}
 	if n := ok(s.Done(ctx, "bo", []int64{b.ID}, true)).get(t); n != 1 {
@@ -54,6 +53,8 @@ func inboxSnoozeAndDone(t *testing.T, f Factory) {
 		t.Fatalf("done = %+v", done)
 	}
 
+	due := time.Now().Add(50 * time.Millisecond)
+	ok(s.Snooze(ctx, "bo", []int64{a.ID}, due)).get(t)
 	time.Sleep(time.Until(due) + 50*time.Millisecond)
 	unread := inboxIDs(t, s, bus.InboxQuery{Actor: "bo", Reason: bus.ReasonMention, Tags: true, UnreadOnly: true})
 	if !eq(unread, []int64{a.ID, c.ID}) {
