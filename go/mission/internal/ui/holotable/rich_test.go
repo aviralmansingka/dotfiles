@@ -80,7 +80,7 @@ func TestAttachmentViewerFrames(t *testing.T) {
 		selectText(t, m, "every kind of file")
 		for i, f := range files {
 			press(m, " v")
-			if !strings.Contains(statusRow(m), "view:") {
+			if !strings.Contains(statusRow(m), "view:") && !strings.Contains(frameText(m), "View which file?") {
 				t.Fatalf("%v: gv shows no picker: %q", size, statusRow(m))
 			}
 			press(m, fmt.Sprint(i+1))

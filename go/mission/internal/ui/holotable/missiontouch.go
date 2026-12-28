@@ -40,12 +40,10 @@ func (m *Model) tapMissionJump(x, y int) tea.Cmd {
 		return nil
 	}
 	side, _, _ := m.columns()
-	first, n, inner := listBoxLayout(m.jumpRows(), m.width-side, m.height-1, m.jump.sel)
-	row := y - (m.height - 2 - n)
-	if x < side+2 || x >= side+2+inner || row < 0 || row >= n {
-		return nil
+	if i := listBoxRow(x, y, side, m.height-1, m.width-side, m.height-1, m.jumpRows(), m.jump.sel); i >= 0 {
+		return m.pickJump(m.jump.shown[i])
 	}
-	return m.pickJump(m.jump.shown[first+row])
+	return nil
 }
 
 func (m *Model) missionHit(x, y, w, h int) hit {

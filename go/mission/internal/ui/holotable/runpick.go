@@ -3,6 +3,7 @@ package holotable
 import (
 	"fmt"
 	"image/color"
+	"math"
 	"os"
 	"strings"
 
@@ -47,7 +48,10 @@ type runPick struct {
 	note    string
 }
 
-const editingCwd = -1
+const (
+	editingCwd  = -1
+	runPickHead = 2
+)
 
 type commandsRanMsg struct {
 	result string
@@ -263,7 +267,7 @@ func (m *Model) runPickW() int {
 	}
 	_, flagged := m.runPick.allScripts()
 	confirm := lg.Width(fmt.Sprintf("A runs %d flagged from an agent: %s · y runs all, any other key backs out", len(flagged), strings.Join(flagged, " · ")))
-	return min(m.width-2, max(lg.Width(m.runPickKeys()), confirm, widest+40)+4)
+	return min(m.width-2, max(lg.Width(m.hintRows(math.MaxInt, false, " · ", m.runPickHints()...)[0]), confirm, widest+40)+4)
 }
 
 func (m *Model) runPickBox() string {
@@ -284,7 +288,8 @@ func (m *Model) runPickBox() string {
 	for i, r := range p.rows {
 		body = append(body, m.runPickRow(i, r, in))
 	}
-	body = append(body, "", m.runPickStatus(in), "", m.runPickKeys())
+	body = append(body, "", m.runPickStatus(in), "")
+	body = append(body, m.hintRows(in, false, " · ", m.runPickHints()...)...)
 	return m.box(w, len(body)+2, "Run commands", strings.Join(body, "\n"), true)
 }
 
@@ -356,15 +361,14 @@ func (m *Model) runPickStatus(w int) string {
 	return ""
 }
 
-func (m *Model) runPickKeys() string {
-	n := len(m.runPick.checkedScripts())
-	pairs := []string{"enter", fmt.Sprintf("run %d", n), "space", "toggle", "q", "close", "a/n", "all/none", "i", "edit", "c", "cwd", "y", "yank", "A", "run all"}
-	if m.runPick.input != nil {
-		pairs = []string{"enter", "save", "esc", "cancel"}
+func (m *Model) runPickHints() []string {
+	p := m.runPick
+	switch {
+	case p.input != nil:
+		return []string{"enter", "save", "esc", "cancel"}
+	case p.confirm != nil && m.drawer():
+		return []string{"y", "run all", "esc", "back out"}
 	}
-	var parts []string
-	for i := 0; i+1 < len(pairs); i += 2 {
-		parts = append(parts, m.pal.fg(m.pal.insert).Render(pairs[i])+m.pal.fg(m.pal.muted).Render(" "+pairs[i+1]))
-	}
-	return strings.Join(parts, m.pal.fg(m.pal.faint).Render(" · "))
+	hints := []string{"enter", fmt.Sprintf("run %d", len(p.checkedScripts())), "space", "toggle", "q", "close"}
+	return append(append(hints, m.allNoneHints()...), "i", "edit", "c", "cwd", "y", "yank", "A", "run all")
 }
