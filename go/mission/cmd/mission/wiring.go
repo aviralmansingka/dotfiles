@@ -171,7 +171,7 @@ func (s *app) standingRules() func(mission.Record) string {
 }
 
 func (s *app) chats() chats.Chats {
-	return chats.Chats{Ledger: s.ledger(), Repos: s.Store.Repos, Machine: s.Git.Machine(), Memory: s.memory()}
+	return chats.Chats{Ledger: s.ledger(), Repos: s.Store.Repos, Machine: s.Git.Machine(), Memory: s.memory(), Homes: &s.seats().Homes}
 }
 
 func (s *app) verifier() *verify.Verifier {
@@ -188,7 +188,7 @@ func (s *app) shipper() *ship.Shipper {
 }
 
 func (s *app) asks() *review.Asks {
-	return &review.Asks{Ledger: s.ledger(), Files: s.Store, Bus: s.Bus}
+	return &review.Asks{Ledger: s.ledger(), Files: s.Store, Bus: s.Bus, Projects: s.projects}
 }
 
 func (s *app) watcher() *watch.Watcher {

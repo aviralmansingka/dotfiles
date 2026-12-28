@@ -9,6 +9,7 @@ import (
 
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/memory"
+	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -17,6 +18,7 @@ type Chats struct {
 	Repos   func() ([]mission.Repo, error)
 	Machine string
 	Memory  *memory.Keeper
+	Homes   *seat.Homes
 }
 
 func (c Chats) Project(channel, cwd string) (string, error) {
@@ -45,6 +47,9 @@ func (c Chats) About(channel, cwd string) (mission.Record, error) {
 		}
 		r.Mission.Repo, _, _ = strings.Cut(handle, "/")
 		return r, nil
+	}
+	if r, ok, err := c.Homes.Chatting(channel); ok || err != nil {
+		return r, err
 	}
 	repos, err := c.Repos()
 	for _, repo := range repos {

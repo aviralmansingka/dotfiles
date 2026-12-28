@@ -105,7 +105,7 @@ VALUES (?, ?, ?, 0, 0, ?, ?, ?, ?) ON CONFLICT(source) DO NOTHING`, in.Sender, i
 			return err
 		}
 		receipt, err := s.post(ctx, tx, bus.PostInput{
-			Channel: bus.CommanderChannel,
+			Channel: source.Channel,
 			Author:  in.Sender,
 			Text:    bus.DelegationReceipt(in.Source, in.Recipient, delivered.Message.ID),
 			Labels: map[string]string{
@@ -180,8 +180,12 @@ func (s *Store) acknowledgeDelegation(ctx context.Context, tx *sql.Tx, id, threa
 	if err != nil || n == 0 {
 		return err
 	}
+	chat, err := delegationChat(ctx, tx, d)
+	if err != nil {
+		return err
+	}
 	_, err = s.post(ctx, tx, bus.PostInput{
-		Channel: bus.CommanderChannel,
+		Channel: chat,
 		Author:  d.Sender,
 		Text:    bus.DelegationAck(d.Source, d.Recipient, d.Delivery, id),
 		Labels: map[string]string{
@@ -231,8 +235,12 @@ func (s *Store) BlockDelegation(ctx context.Context, source int64, host, reason 
 		if host == "" {
 			host = "unknown"
 		}
+		chat, err := delegationChat(ctx, tx, d)
+		if err != nil {
+			return err
+		}
 		posted, err := s.post(ctx, tx, bus.PostInput{
-			Channel: bus.CommanderChannel,
+			Channel: chat,
 			Author:  d.Sender,
 			Text:    bus.DelegationBlockedText(d.Source, d.Recipient, host, reason),
 			Labels: map[string]string{
@@ -253,4 +261,9 @@ func (s *Store) BlockDelegation(ctx context.Context, source int64, host, reason 
 		return nil
 	})
 	return out, duplicate, err
+}
+
+func delegationChat(ctx context.Context, tx *sql.Tx, d bus.Delegation) (string, error) {
+	source, err := loadMessage(ctx, tx, d.Source)
+	return source.Channel, err
 }

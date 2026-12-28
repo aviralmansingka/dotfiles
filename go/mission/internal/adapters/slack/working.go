@@ -54,7 +54,6 @@ func (b *Bridge) Working(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	channels := invert(b.Config.Channels)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.working == nil {
@@ -62,7 +61,7 @@ func (b *Bridge) Working(ctx context.Context) error {
 	}
 	want := map[workKey]string{}
 	for _, t := range typers {
-		channel, mapped := channels[t.Channel]
+		channel, mapped := b.Config.slackChannel(t.Channel)
 		if !mapped || !bus.IsAgent(t.Actor) || b.slackSide(t.Actor) {
 			continue
 		}

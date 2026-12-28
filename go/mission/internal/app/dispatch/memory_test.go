@@ -10,6 +10,7 @@ import (
 
 	"mission.local/prototype/internal/app/chats"
 	"mission.local/prototype/internal/app/memory"
+	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -26,10 +27,11 @@ func newMemoryDesk(t *testing.T) *memoryDesk {
 	for slug, dir := range d.dirs {
 		repos = append(repos, mission.Repo{Slug: slug, Bindings: map[string]string{"here": dir}})
 	}
-	f.memory = chats.Chats{Repos: func() ([]mission.Repo, error) { return repos, nil }, Machine: "here", Memory: &memory.Keeper{Notes: f.store,
-		Projects: func() ([]mission.Project, error) {
-			return []mission.Project{{Name: "Battlefront", Repo: "dotfiles"}}, nil
-		}}}
+	projects := func() ([]mission.Project, error) {
+		return []mission.Project{{Name: "Battlefront", Repo: "dotfiles"}}, nil
+	}
+	f.memory = chats.Chats{Repos: func() ([]mission.Repo, error) { return repos, nil }, Machine: "here",
+		Memory: &memory.Keeper{Notes: f.store, Projects: projects}, Homes: &seat.Homes{Projects: projects}}
 	return d
 }
 
@@ -92,6 +94,16 @@ func TestTheCommanderReadsItsProjectsNotesAndTheGeneralOnes(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestAProjectsChatCarriesThatProjectsNotes(t *testing.T) {
+	d := newMemoryDesk(t)
+	d.cfg.Cwd = d.dirs["ops"]
+	d.keep("Battlefront", bus.NoteRule, "Record every PR.")
+	d.keep("ops", bus.NoteRule, "Deploy at noon.")
+	if brief := d.brief(bus.CommanderChat("Battlefront"), "what is running?"); !strings.Contains(brief, "Record every PR.") || strings.Contains(brief, "Deploy at noon.") {
+		t.Fatalf("the project's chat got the notes of the folder's project:\n%s", brief)
 	}
 }
 

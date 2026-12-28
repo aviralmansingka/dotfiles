@@ -10,7 +10,9 @@ import (
 	"mission.local/prototype/internal/adapters/slack"
 	"mission.local/prototype/internal/adapters/slack/slacktest"
 	"mission.local/prototype/internal/app/review"
+	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
+	"mission.local/prototype/internal/ports/missions"
 )
 
 func TestSlackReplyAnswersDecision(t *testing.T) {
@@ -20,6 +22,8 @@ func TestSlackReplyAnswersDecision(t *testing.T) {
 	t.Setenv("MISSION_STATE", t.TempDir())
 	args, err := parseArgs([]string{"slack", "run", "--state-dir", filepath.Dir(filepath.Dir(filepath.Dir(dir)))})
 	must(t, err)
+	s.Projects = s.Store.Registry.(missions.Projects)
+	must(t, s.Projects.PutMissionProject(t.Context(), mission.Project{Name: "Mission Control", Repo: "dotfiles"}))
 	v, err := askCmd(t, s, h, "S01", "--text", "Which branch?", "--to", "general", "--as", "commander")
 	must(t, err)
 	question := v.(review.AskReceipt).Message
@@ -39,7 +43,7 @@ func TestSlackReplyAnswersDecision(t *testing.T) {
 	reply := slack.Message{Channel: "C0456", User: "U0456", Text: "Use main", TS: "1800000001.000001", ThreadTS: posts[0].TS}
 	must(t, bridge.Inbound(ctx, reply))
 	must(t, bridge.Inbound(ctx, reply))
-	answers, err := store.Read(ctx, bus.ReadFilter{Channel: "commander", Labels: map[string]string{"kind": "answer"}})
+	answers, err := store.Read(ctx, bus.ReadFilter{Channel: bus.CommanderChat("Mission Control"), Labels: map[string]string{"kind": "answer"}})
 	must(t, err)
 	if len(answers) != 1 {
 		t.Fatalf("answers = %+v", answers)
