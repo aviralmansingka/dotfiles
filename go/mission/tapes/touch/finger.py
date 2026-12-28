@@ -79,4 +79,4 @@ def text(s):
 for step in json.load(open(sys.argv[1])):
     globals()[step[0]](*step[1:]) if step[0] != "wait" else find(step[1])
     time.sleep(1.3)
-say("done")
+say("all steps done")
