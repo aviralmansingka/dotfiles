@@ -175,13 +175,15 @@ func (m *Model) sync() {
 	}
 
 	noteW := dockW
-	if m.acting != nil {
-		if m.covered() {
-			_, _, noteW = m.settled()
-		}
-		noteW -= lg.Width(m.filter.Prompt)
+	if m.promptOnSheet() || m.acting != nil && m.covered() {
+		_, _, noteW = m.settled()
+		noteW -= m.threadEdge()
 	}
-	m.filter.SetWidth(max(1, noteW-9))
+	filterW := noteW - lg.Width(m.filter.Prompt) - 7
+	if m.promptMark() != "" {
+		filterW -= sendCols
+	}
+	m.filter.SetWidth(max(1, filterW))
 	m.composer.Placeholder = m.placeholder()
 	m.reply.Placeholder = "Reply…"
 	if to := m.addressee(true); m.commsMission() != "" {
@@ -514,13 +516,15 @@ func (m *Model) noteUpTo(w int) int {
 // the card's when the card covers the main pane.
 func (m *Model) notice() string {
 	if err := m.Err(); err != nil {
-		return m.pal.fg(m.pal.alert).Render(errorText(err))
+		return m.pal.fg(m.pal.alert).Render(oneRow(errorText(err)))
 	}
 	if m.flash != "" {
-		return m.pal.fg(m.pal.grey2).Render(m.flash)
+		return m.pal.fg(m.pal.grey2).Render(oneRow(m.flash))
 	}
 	return ""
 }
+
+func oneRow(s string) string { return strings.ReplaceAll(s, "\n", " ") }
 
 // composerBox is a composer: a rounded box one column in from each side,
 // its inside a solid fill, one row per line of body.
@@ -841,10 +845,10 @@ func (m *Model) mainPane(w, h int) []string {
 	case m.mode == ModeJump:
 		over(list, func(l []string) { m.listBox(l, dw, m.jumpRows(), m.jump.sel) })
 		lines = append(lines, list...)
-		lines = append(lines, indent(m.composerBox(dw, m.filter.View(), true, ""), inset, w)...)
+		lines = append(lines, indent(m.composerBox(dw, m.filter.View(), true, m.promptMark()), inset, w)...)
 	case m.mode == ModeFilter || m.mode == ModeLabel:
 		lines = append(lines, list...)
-		lines = append(lines, indent(m.composerBox(dw, m.filter.View(), true, ""), inset, w)...)
+		lines = append(lines, indent(m.composerBox(dw, m.filter.View(), true, m.promptMark()), inset, w)...)
 	case m.view.kind != entryTasks && m.view.kind != entryClones && m.view.kind != entryTickets:
 		over(list, func(l []string) { m.popup(l, dw, false) })
 		lines = append(lines, list...)
@@ -1412,6 +1416,13 @@ func dayLabel(t time.Time) string {
 	return t.Local().Format("Monday, January 2, 2006")
 }
 
+func passedOnLabel(k, v string) bool {
+	if k == "kind" {
+		return strings.HasPrefix(v, "delegation") || strings.HasPrefix(v, "commander-start")
+	}
+	return strings.HasPrefix(k, "delegation.") || strings.HasPrefix(k, "start.") || k == "mission.source"
+}
+
 // labels renders a message's labels as half-block tags, in key order:
 // kind=decision is ◆ decision, step=S01 is S01, any other label is key=value.
 func (m *Model) labels(msg bus.Message) []string {
@@ -1438,7 +1449,7 @@ func (m *Model) labels(msg bus.Message) []string {
 	for _, k := range keys {
 		v := msg.Labels[k]
 		switch {
-		case cardLabel(msg, k):
+		case cardLabel(msg, k), passedOnLabel(k, v):
 		case k == "kind" && v == "decision" && m.decided(msg):
 			parts = append(parts, m.tag(m.pal.solid, m.pal.accent, false, "✓ decided"))
 		case k == "kind" && v == "decision":

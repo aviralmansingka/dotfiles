@@ -23,6 +23,10 @@ func (m *Model) pinRoot(lines []string, rootEnd, w, start, end int) ([]string, i
 	return lines[cut:], start - cut, end - cut
 }
 
+func (m *Model) promptOnSheet() bool {
+	return m.mode == ModeLabel && m.sheet() && m.threadOpen && m.view.kind != entryTasks
+}
+
 func (m *Model) sheetHead(w int) string {
 	mu := m.pal.fg(m.pal.muted)
 	head := " " + m.pal.fg(m.pal.accent).Bold(true).Render("‹") + " "
@@ -63,7 +67,11 @@ func (m *Model) sheetPane(w, h int) []string {
 		m.arrivalPill(list, len(m.arrivedThread), tw)
 		m.popup(list, tw, true)
 		lines = append(lines, list...)
-		lines = append(lines, m.dock(tw, true)...)
+		dock := m.dock(tw, true)
+		if m.promptOnSheet() {
+			dock = append(dock[:max(0, len(dock)-composerRows)], m.composerBox(tw, m.filter.View(), true, m.promptMark())...)
+		}
+		lines = append(lines, dock...)
 	}
 	lines = pad(lines, tw, h)
 	edge := m.pal.fg(m.dividerColor()).Render(strings.Repeat("│", m.threadEdge()))

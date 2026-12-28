@@ -54,12 +54,13 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 | `post` | captain, trooper, scout, judge |
 
 The table lists permissions, not CLI verbs. Edit a definition with `define`.
-Answer a pending checkpoint with `accept`. Cody starts one ready mission only
-with the general's verified request, with `mission --as commander start
-REPO/SLUG --source MESSAGE`. An action ending in `_delegated` is the same: Cody
-does it only with `--source`, the id of the general's own message, and the ledger
-names the general through Cody. Cody never decides one himself, never closes,
-imports, parks or merges, and never scouts a failure.
+Answer a pending checkpoint with `accept`. Cody starts a ready mission only on
+the general's verified message, with `mission --as commander start REPO/SLUG
+--source MESSAGE`: either the mission was defined from that message, or the message says to
+start it by name. An action
+ending in `_delegated` needs the same `--source`, and the ledger names the general through
+Cody. Cody never decides one himself, never closes, imports, parks or merges, and never
+scouts a failure.
 
 ## Mission states
 
@@ -75,6 +76,8 @@ imports, parks or merges, and never scouts a failure.
 | --- | --- |
 | `mission list --json` | List unfinished missions, then those finished in the last day. All ranks can inspect. |
 | `mission define REPO/SLUG --file brief.md` | Create or edit a definition. Merged and running steps are frozen. |
+| `mission --as commander define REPO/SLUG --file brief.md --source MESSAGE` | Define it from the general's message, so that Cody may start it on that message. Several missions can share one. Repeat `--source` for the general's answer to Cody's question. |
+| `mission --as commander delegate --source MESSAGE --mission REPO/SLUG` | Pass the general's message to a captain. Repeat `--mission` or `--to`, or use `--running` for every running mission of the chat's project (`--project NAME` for another). |
 | `mission propose REPO/SLUG --file brief.md --title TITLE --note WHY` | Propose a spec change in the mission's edit thread. The general accepts it or sends it back on the Missions page. `--edit N` revises one that was sent back; `--output brief.md` writes the current brief. |
 | `mission start REPO/SLUG` | Start the first sortie and pass the generated captain briefing to Pi. |
 | `mission park REPO/SLUG --on TARGET --note TEXT` | Park until a mission, `#N` issue or pull request, or GitHub URL is settled. |
@@ -88,7 +91,7 @@ imports, parks or merges, and never scouts a failure.
 Register the checkout once with `mission repo add REPO --checkout DIR --tracker …`. Groom
 scope, ordered steps, acceptance evidence, runnable checks, and human checkpoints
 with the general before defining the mission. Use `ask_user_question` when a
-choice is unresolved. Write YAML frontmatter with `title`, `kind` (`research`
+choice is unresolved; when the request came from chat, ask there instead. Write YAML frontmatter with `title`, `kind` (`research`
 or `implementation`), `goal`, `steps` (id, title, needs, instructions, acceptance, checks),
 and `checkpoints` (id, after, kind: human, question). Use `mission checks` for
 presets. Run each required `cmd:` check in the checkout before committing to it;

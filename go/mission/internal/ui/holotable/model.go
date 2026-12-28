@@ -240,11 +240,14 @@ type Model struct {
 	threadMax  bool
 	// motion eases the drawer, the thread pane and long messages; Render
 	// and hitAt read only its current values.
-	motion  motion
-	help    bool
-	helpOff int    // first help body row shown when the table is taller than the terminal
-	flash   string // a one-key notice in the status bar
-	picking *filePick
+	motion             motion
+	help               bool
+	helpOff            int    // first help body row shown when the table is taller than the terminal
+	flash              string // a one-key notice in the status bar
+	picking            *filePick
+	keyboard           Keyboard
+	keyboardOn, tapped bool
+	dropAsked          bool
 
 	channels       []bus.Channel
 	projects       ProjectSource
@@ -1044,7 +1047,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.sync() // the sidebar count changed
 		cmd = tea.Batch(cmd, mark)
 	}
-	return m, tea.Batch(cmd, m.frame(), m.placement(), m.kittyFlush())
+	return m, tea.Batch(cmd, m.frame(), m.placement(), m.kittyFlush(), m.followKeyboard())
 }
 
 func (m *Model) update(msg tea.Msg) tea.Cmd {
@@ -1716,6 +1719,7 @@ func (m *Model) openView(v view) tea.Cmd {
 }
 
 func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
+	m.dropAsked = false
 	if m.mode == ModeFilter {
 		return m.filterKey(msg)
 	}

@@ -56,13 +56,47 @@ func (s *CommanderStarter) Start(ctx context.Context, in StartInput) (StartOutco
 	if err := mission.Allow(bus.DelegationProfile(in.Sender), "start_delegated"); err != nil {
 		return StartOutcome{}, err
 	}
-	source, err := s.message(ctx, in.Source)
+	source, err := ReadMessage(ctx, s.Store, in.Source)
 	if err != nil {
 		return StartOutcome{}, err
 	}
 	if err := checkStartSource(source, in.Sender); err != nil {
 		return StartOutcome{}, err
 	}
+	records, err := s.Ledger.Records.List()
+	if err != nil {
+		return StartOutcome{}, err
+	}
+	if ref := strings.TrimSpace(in.Mission); ref != "" {
+		if target, err := resolveStartRef(records, ref); err == nil && target.State.AskedIn(source.ID) {
+			return s.startAsked(ctx, in, target)
+		}
+	}
+	return s.startNamed(ctx, in, source, records)
+}
+
+func (s *CommanderStarter) startAsked(ctx context.Context, in StartInput, target mission.Record) (StartOutcome, error) {
+	request, err := readRequest(ctx, s.Store, target.State.Requests, in.Sender)
+	if err != nil {
+		return StartOutcome{}, err
+	}
+	if id, held := holdsStart(request); held {
+		return StartOutcome{}, mission.Problem("start_declined", "message #%d says not to start %s; leave it ready", id, target.Handle)
+	}
+	return s.withLock(target.Handle, func() (StartOutcome, error) {
+		if out, ok, err := s.started(ctx, target.Handle, target.State.Requests); err != nil || ok {
+			out.Duplicate = ok
+			return out, err
+		}
+		out, err := s.launch(ctx, in, target.Handle, target.State.Requests)
+		if err == nil && out.Outcome == "blocked" {
+			err = mission.Problem(out.Code, "%s", out.Blocker)
+		}
+		return out, err
+	})
+}
+
+func (s *CommanderStarter) startNamed(ctx context.Context, in StartInput, source bus.Message, records []mission.Record) (StartOutcome, error) {
 	if msg, ok, err := s.reported(ctx, in.Source); err != nil {
 		return StartOutcome{}, err
 	} else if ok {
@@ -70,14 +104,10 @@ func (s *CommanderStarter) Start(ctx context.Context, in StartInput) (StartOutco
 	}
 	ask, ok := parseStartRequest(source.Text)
 	if !ok || ask.Ref == "" {
-		return StartOutcome{}, mission.Problem("not_a_start_request", "message #%d is not an explicit start request for a mission", source.ID)
-	}
-	records, err := s.Ledger.Records.List()
-	if err != nil {
-		return StartOutcome{}, err
+		return StartOutcome{}, mission.Problem("not_a_start_request", "message #%d is not an explicit start request for a mission, and the mission was not defined from it", source.ID)
 	}
 	chosen, err := resolveStartRef(records, ask.Ref)
-	var ambiguous *ambiguousError
+	var ambiguous *AmbiguousError
 	if errors.As(err, &ambiguous) {
 		return s.clarify(ctx, in.Source, in.Sender, ambiguous)
 	}
@@ -102,42 +132,53 @@ func (s *CommanderStarter) Start(ctx context.Context, in StartInput) (StartOutco
 		} else if ok {
 			return outcomeFromReport(msg, true)
 		}
-		if out, ok, err := s.started(ctx, chosen.Handle, in.Source); err != nil {
-			return StartOutcome{}, err
-		} else if ok {
-			return s.report(ctx, in.Sender, out)
-		}
-		r, err := s.Ledger.Load(chosen.Handle)
+		out, ok, err := s.started(ctx, chosen.Handle, []int64{in.Source})
 		if err != nil {
 			return StartOutcome{}, err
 		}
-		host := s.Sorties.Host.Machine()
-		if h, err := s.Sorties.Worktree.Home(r); err == nil && h != "" {
-			host = h
+		if !ok {
+			if out, err = s.launch(ctx, in, chosen.Handle, []int64{in.Source}); err != nil {
+				return StartOutcome{}, err
+			}
 		}
-		if r.State.Status != mission.StatusReady {
-			blocker := fmt.Sprintf("%s is %s, not ready; only a ready mission can start", chosen.Handle, r.State.Status)
-			out := StartOutcome{Mission: chosen.Handle, Source: in.Source, Host: host, Outcome: "blocked", Code: "not_ready", Blocker: blocker}
+		if out.Outcome == "blocked" {
 			return s.blocked(ctx, in.Sender, out)
 		}
-		view, err := s.Sorties.StartOnRequest(chosen.Handle, bus.DelegationProfile(in.Sender), in.Source)
-		if err != nil {
-			code, message := "start_failed", err.Error()
-			var d *mission.DomainError
-			if errors.As(err, &d) {
-				code, message = d.Code, d.Message
-			}
-			if code == "invalid_move" {
-				if out, ok, werr := s.waitStarted(ctx, chosen.Handle, in.Source); werr == nil && ok {
-					return s.report(ctx, in.Sender, out)
-				}
-			}
-			out := StartOutcome{Mission: chosen.Handle, Source: in.Source, Host: host, Outcome: "blocked", Code: code, Blocker: message}
-			return s.blocked(ctx, in.Sender, out)
-		}
-		out := StartOutcome{Mission: chosen.Handle, Source: in.Source, Host: host, Outcome: "started", Captain: view.Captain, Sortie: view.Sortie, Session: view.SessionFile, Seat: view.Seat}
 		return s.report(ctx, in.Sender, out)
 	})
+}
+
+func (s *CommanderStarter) launch(ctx context.Context, in StartInput, handle string, request []int64) (StartOutcome, error) {
+	r, err := s.Ledger.Load(handle)
+	if err != nil {
+		return StartOutcome{}, err
+	}
+	host := s.Sorties.Host.Machine()
+	if h, err := s.Sorties.Worktree.Home(r); err == nil && h != "" {
+		host = h
+	}
+	out := StartOutcome{Mission: handle, Source: in.Source, Host: host, Outcome: "blocked"}
+	if r.State.Status != mission.StatusReady {
+		out.Code, out.Blocker = "not_ready", fmt.Sprintf("%s is %s, not ready; only a ready mission can start", handle, r.State.Status)
+		return out, nil
+	}
+	view, err := s.Sorties.StartOnRequest(handle, bus.DelegationProfile(in.Sender), in.Source)
+	if err != nil {
+		out.Code, out.Blocker = "start_failed", err.Error()
+		var d *mission.DomainError
+		if errors.As(err, &d) {
+			out.Code, out.Blocker = d.Code, d.Message
+		}
+		if out.Code == "invalid_move" {
+			if won, ok, err := s.waitStarted(ctx, handle, request); err == nil && ok {
+				won.Duplicate = true
+				return won, nil
+			}
+		}
+		return out, nil
+	}
+	out.Outcome, out.Captain, out.Sortie, out.Session, out.Seat = "started", view.Captain, view.Sortie, view.SessionFile, view.Seat
+	return out, nil
 }
 
 func (s *CommanderStarter) withLock(handle string, fn func() (StartOutcome, error)) (StartOutcome, error) {
@@ -164,23 +205,6 @@ func (s *CommanderStarter) withLock(handle string, fn func() (StartOutcome, erro
 	return fn()
 }
 
-func (s *CommanderStarter) message(ctx context.Context, id int64) (bus.Message, error) {
-	return requested(ctx, s.Store, id)
-}
-
-func requested(ctx context.Context, store bus.Store, id int64) (bus.Message, error) {
-	got, err := store.Read(ctx, bus.ReadFilter{After: id - 1, Before: id + 1, Limit: 1})
-	if err != nil {
-		return bus.Message{}, err
-	}
-	for _, m := range got {
-		if m.ID == id {
-			return m, nil
-		}
-	}
-	return bus.Message{}, mission.Problem("not_found", "message #%d does not exist", id)
-}
-
 func checkStartSource(m bus.Message, sender string) error {
 	if m.ID == 0 || m.DeletedAt != nil {
 		return mission.Problem("forbidden", "request #%d is missing or deleted", m.ID)
@@ -195,9 +219,9 @@ func checkStartSource(m bus.Message, sender string) error {
 	return nil
 }
 
-func (s *CommanderStarter) clarify(ctx context.Context, source int64, sender string, ambiguous *ambiguousError) (StartOutcome, error) {
+func (s *CommanderStarter) clarify(ctx context.Context, source int64, sender string, ambiguous *AmbiguousError) (StartOutcome, error) {
 	text := fmt.Sprintf("Which mission should I start for request #%d: %s? Nothing was started.", source, strings.Join(ambiguous.candidates, ", "))
-	request, err := s.message(ctx, source)
+	request, err := ReadMessage(ctx, s.Store, source)
 	if err != nil {
 		return StartOutcome{}, err
 	}
@@ -218,7 +242,7 @@ func (s *CommanderStarter) clarify(ctx context.Context, source int64, sender str
 }
 
 func (s *CommanderStarter) reported(ctx context.Context, source int64) (bus.Message, bool, error) {
-	request, err := s.message(ctx, source)
+	request, err := ReadMessage(ctx, s.Store, source)
 	if err != nil {
 		return bus.Message{}, false, err
 	}
@@ -232,30 +256,24 @@ func (s *CommanderStarter) reported(ctx context.Context, source int64) (bus.Mess
 	return msgs[len(msgs)-1], true, nil
 }
 
-func (s *CommanderStarter) started(ctx context.Context, handle string, source int64) (StartOutcome, bool, error) {
+func (s *CommanderStarter) started(ctx context.Context, handle string, request []int64) (StartOutcome, bool, error) {
 	r, err := s.Ledger.Load(handle)
 	if err != nil {
 		return StartOutcome{}, false, err
 	}
 	for _, so := range r.State.Sorties {
-		if so.Request == source && so.Captain != "" {
+		if slices.Contains(request, so.Request) && so.Captain != "" {
 			host := cmp.Or(so.Machine, s.Sorties.Host.Machine())
-			return StartOutcome{Mission: handle, Source: source, Host: host, Outcome: "started", Captain: so.Captain, Sortie: so.Number, Session: so.Session, Seat: so.Seat}, true, nil
+			return StartOutcome{Mission: handle, Source: so.Request, Host: host, Outcome: "started", Captain: so.Captain, Sortie: so.Number, Session: so.Session, Seat: so.Seat}, true, nil
 		}
 	}
 	return StartOutcome{}, false, nil
 }
 
-func (s *CommanderStarter) waitStarted(ctx context.Context, handle string, source int64) (StartOutcome, bool, error) {
+func (s *CommanderStarter) waitStarted(ctx context.Context, handle string, request []int64) (StartOutcome, bool, error) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if msg, ok, err := s.reported(ctx, source); err != nil {
-			return StartOutcome{}, false, err
-		} else if ok {
-			out, err := outcomeFromReport(msg, true)
-			return out, err == nil, err
-		}
-		if out, ok, err := s.started(ctx, handle, source); err != nil {
+		if out, ok, err := s.started(ctx, handle, request); err != nil {
 			return StartOutcome{}, false, err
 		} else if ok {
 			return out, true, nil
@@ -268,7 +286,7 @@ func (s *CommanderStarter) waitStarted(ctx context.Context, handle string, sourc
 }
 
 func (s *CommanderStarter) report(ctx context.Context, sender string, out StartOutcome) (StartOutcome, error) {
-	request, err := s.message(ctx, out.Source)
+	request, err := ReadMessage(ctx, s.Store, out.Source)
 	if err != nil {
 		return out, err
 	}
@@ -540,7 +558,7 @@ func oneStartMatch(ref string, matches []mission.Record) (mission.Record, error)
 	if len(matches) > 1 {
 		candidates := handles(matches)
 		slices.Sort(candidates)
-		return mission.Record{}, &ambiguousError{what: ref, candidates: candidates}
+		return mission.Record{}, &AmbiguousError{what: ref, candidates: candidates}
 	}
 	return matches[0], nil
 }

@@ -156,15 +156,13 @@ func (m *Model) viewerKey(msg tea.KeyPressMsg) tea.Cmd {
 
 func (m *Model) viewerMouse(msg tea.MouseMsg) tea.Cmd {
 	switch v := msg.(type) {
+	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg:
+		return m.pointer(msg)
 	case tea.MouseWheelMsg:
 		if v.Button == tea.MouseWheelDown {
 			m.viewer.off += 3
 		} else if v.Button == tea.MouseWheelUp {
 			m.viewer.off -= 3
-		}
-	case tea.MouseReleaseMsg:
-		if v.Y == 0 && v.X < 3 && m.phone() {
-			return m.closeViewer()
 		}
 	}
 	return nil

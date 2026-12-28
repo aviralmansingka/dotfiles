@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"mission.local/prototype/internal/app/delegate"
 	"mission.local/prototype/internal/app/review"
+	"mission.local/prototype/internal/app/steer"
 	"mission.local/prototype/internal/app/trackersync"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
@@ -48,9 +48,9 @@ func from(source int64, argv ...string) []string {
 	return append(argv, "--source", strconv.FormatInt(source, 10))
 }
 
-func (f steerCLI) does(source int64, argv ...string) delegate.SteerOutcome {
+func (f steerCLI) does(source int64, argv ...string) steer.Outcome {
 	f.t.Helper()
-	var out delegate.SteerOutcome
+	var out steer.Outcome
 	must(f.t, json.Unmarshal(f.ok("commander", from(source, argv...)...), &out))
 	return out
 }
@@ -93,7 +93,7 @@ func (f steerCLI) carried(source int64, want mission.Order) {
 	}
 }
 
-func (f steerCLI) once(source int64, want mission.Order, argv ...string) delegate.SteerOutcome {
+func (f steerCLI) once(source int64, want mission.Order, argv ...string) steer.Outcome {
 	f.t.Helper()
 	first := f.does(source, argv...)
 	if first.Duplicate || first.Action != want.Action || !strings.Contains(first.Say, "m/"+f.handle) {
@@ -150,7 +150,7 @@ func TestCodyAnswersADecisionOnTheGeneralsWord(t *testing.T) {
 				t.Fatalf("say = %q", out.Say)
 			}
 			got := f.answers()
-			if len(got) != 1 || got[0].Author != "ledger-test" || got[0].Labels[bus.LabelPick] != "2" || got[0].Labels[delegate.ThroughLabel] != "ledger-test/commander" || !strings.HasPrefix(got[0].Text, "dev\n") {
+			if len(got) != 1 || got[0].Author != "ledger-test" || got[0].Labels[bus.LabelPick] != "2" || got[0].Labels[steer.ThroughLabel] != "ledger-test/commander" || !strings.HasPrefix(got[0].Text, "dev\n") {
 				t.Fatalf("answers in the mission's channel = %+v", got)
 			}
 			event := f.record().State.Answered(q.Labels["mission.decision"])
@@ -370,7 +370,7 @@ func TestTwoCommandersCarryAnOrderOutOnce(t *testing.T) {
 	first := 0
 	for range 2 {
 		got := <-results
-		var out delegate.SteerOutcome
+		var out steer.Outcome
 		if got.code != 0 || json.Unmarshal(got.r.Data, &out) != nil {
 			t.Fatalf("concurrent stop = %+v", got.r.Error)
 		}

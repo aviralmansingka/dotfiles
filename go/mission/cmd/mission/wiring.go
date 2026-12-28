@@ -15,7 +15,6 @@ import (
 	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/define"
-	"mission.local/prototype/internal/app/delegate"
 	"mission.local/prototype/internal/app/demo"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/missionstore"
@@ -25,6 +24,7 @@ import (
 	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/app/ship"
 	"mission.local/prototype/internal/app/sortie"
+	"mission.local/prototype/internal/app/steer"
 	"mission.local/prototype/internal/app/verify"
 	"mission.local/prototype/internal/app/views"
 	"mission.local/prototype/internal/app/watch"
@@ -200,8 +200,8 @@ func (s *app) runs() *runs.Runs {
 		Terminal: s.Terminal, BeatEvery: s.BeatEvery}
 }
 
-func (s *app) steerer(store bus.Store) *delegate.Steerer {
-	return &delegate.Steerer{Ledger: s.ledger(), Store: store, Sorties: *s.sorties(), Runs: *s.runs(), Review: s.review(), Projects: s.projects}
+func (s *app) steerer(store bus.Store) *steer.Steerer {
+	return &steer.Steerer{Ledger: s.ledger(), Store: store, Sorties: *s.sorties(), Runs: *s.runs(), Review: s.review(), Projects: s.projects}
 }
 
 func (s *app) opener() *runs.Opener {

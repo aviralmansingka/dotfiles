@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -234,6 +235,7 @@ type State struct {
 	Parked      *Park                 `yaml:"parked,omitempty" json:"parked,omitempty"`
 	UnparkNote  string                `yaml:"-" json:"-"`
 	UnparkActor string                `yaml:"-" json:"-"`
+	Requests    []int64               `yaml:"requests,omitempty" json:"requests,omitempty"`
 	Schema      int                   `yaml:"schema_version" json:"schema_version"`
 	Mission     string                `yaml:"mission" json:"mission"`
 	Revision    int                   `yaml:"revision" json:"revision"`
@@ -256,6 +258,9 @@ type State struct {
 	Edits       []StepEdit            `yaml:"step_edits,omitempty" json:"step_edits,omitempty"`
 	PullRequest *PullRequest          `yaml:"pull_request,omitempty" json:"pull_request,omitempty"`
 }
+
+func (s State) AskedIn(message int64) bool { return slices.Contains(s.Requests, message) }
+
 type StepEdit struct {
 	Step   string `yaml:"step" json:"step"`
 	At     string `yaml:"at" json:"at"`

@@ -1,4 +1,4 @@
-package delegate
+package steer
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"mission.local/prototype/internal/app/delegate"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -18,7 +19,7 @@ const (
 var wholeQuote = regexp.MustCompile(`(?s)^("[^"]*"|“[^”]*”|'[^']*')[.!]?$`)
 
 func ownWord(ctx context.Context, store bus.Store, id int64, sender string) (bus.Message, error) {
-	m, err := requested(ctx, store, id)
+	m, err := delegate.ReadMessage(ctx, store, id)
 	if err != nil {
 		return m, err
 	}
@@ -35,7 +36,7 @@ func ownWord(ctx context.Context, store bus.Store, id int64, sender string) (bus
 		return m, mission.Problem("forbidden", "only %s may act on message #%d", commander, id)
 	}
 	if m.Re != 0 {
-		root, err := requested(ctx, store, m.Re)
+		root, err := delegate.ReadMessage(ctx, store, m.Re)
 		if err != nil {
 			return m, err
 		}
@@ -50,19 +51,7 @@ func ownWord(ctx context.Context, store bus.Store, id int64, sender string) (bus
 }
 
 func spoken(text string) string {
-	var own []string
-	fenced := false
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "```") {
-			fenced = !fenced
-			continue
-		}
-		if !fenced && !strings.HasPrefix(line, ">") {
-			own = append(own, line)
-		}
-	}
-	said := strings.TrimSpace(strings.Join(own, "\n"))
+	said := strings.TrimSpace(delegate.OwnWords(text))
 	if wholeQuote.MatchString(said) {
 		return ""
 	}

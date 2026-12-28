@@ -1,4 +1,4 @@
-package delegate
+package steer
 
 import (
 	"cmp"
@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"mission.local/prototype/internal/app/delegate"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/app/runs"
@@ -18,7 +19,7 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-type SteerInput struct {
+type Input struct {
 	Sender   string
 	Source   int64
 	Action   string
@@ -31,7 +32,7 @@ type SteerInput struct {
 	Project  string
 }
 
-type SteerOutcome struct {
+type Outcome struct {
 	Action    string                `json:"action"`
 	Mission   string                `json:"mission"`
 	Target    string                `json:"target,omitempty"`
@@ -53,47 +54,47 @@ type Steerer struct {
 	Projects func() ([]mission.Project, error)
 }
 
-func (s *Steerer) Steer(ctx context.Context, in SteerInput) (SteerOutcome, error) {
+func (s *Steerer) Steer(ctx context.Context, in Input) (Outcome, error) {
 	if !slices.Contains(mission.OrderActions, in.Action) {
-		return SteerOutcome{}, mission.Problem("usage", "%q is nothing the commander can do on the general's word", in.Action)
+		return Outcome{}, mission.Problem("usage", "%q is nothing the commander can do on the general's word", in.Action)
 	}
 	if err := mission.Allow(bus.DelegationProfile(in.Sender), mission.Action(in.Action+mission.DelegatedSuffix)); err != nil {
-		return SteerOutcome{}, err
+		return Outcome{}, err
 	}
 	source, err := ownWord(ctx, s.Store, in.Source, in.Sender)
 	if err != nil {
-		return SteerOutcome{}, err
+		return Outcome{}, err
 	}
 	var question bus.Message
 	if in.Action == mission.OrderAnswer {
-		if question, err = requested(ctx, s.Store, in.Question); err != nil {
-			return SteerOutcome{}, err
+		if question, err = delegate.ReadMessage(ctx, s.Store, in.Question); err != nil {
+			return Outcome{}, err
 		}
 		if question.Labels["kind"] != "decision" || question.Labels["mission.handle"] == "" {
-			return SteerOutcome{}, mission.Problem("usage", "message #%d is no mission decision", in.Question)
+			return Outcome{}, mission.Problem("usage", "message #%d is no mission decision", in.Question)
 		}
 		in.Mission, in.Target = question.Labels["mission.handle"], strconv.FormatInt(question.ID, 10)
 	}
 	r, err := s.find(in.Mission)
 	if err != nil {
-		return SteerOutcome{}, err
+		return Outcome{}, err
 	}
 	if err := s.ownProject(r, in.Project, source.Channel); err != nil {
-		return SteerOutcome{}, err
+		return Outcome{}, err
 	}
 	if old := r.State.OrderFrom(in.Source); old != nil {
 		return s.replay(ctx, r, in, *old, question)
 	}
 	if in.Target, err = s.target(r, in); err != nil {
-		return SteerOutcome{}, err
+		return Outcome{}, err
 	}
 	if err := s.fresh(ctx, r, in, source, question); err != nil {
-		return SteerOutcome{}, err
+		return Outcome{}, err
 	}
 	order := &mission.Order{Action: in.Action, Target: in.Target, By: source.Author, Through: in.Sender, Message: source.ID, Note: ledger.TrimNote(cmp.Or(strings.TrimSpace(in.Text), source.Text))}
 	if in.Action == mission.OrderAnswer {
 		if order.Note, order.Pick, err = answerText(question, in, source); err != nil {
-			return SteerOutcome{}, err
+			return Outcome{}, err
 		}
 	}
 	if err := s.carryOut(ctx, r, in, order, question); err != nil {
@@ -105,7 +106,7 @@ func (s *Steerer) Steer(ctx context.Context, in SteerInput) (SteerOutcome, error
 				}
 			}
 		}
-		return SteerOutcome{}, err
+		return Outcome{}, err
 	}
 	return s.outcome(r.Handle, *order, false)
 }
@@ -115,8 +116,8 @@ func (s *Steerer) find(ref string) (mission.Record, error) {
 	if err != nil {
 		return mission.Record{}, err
 	}
-	r, err := resolveMissionRef(records, ref)
-	var ambiguous *ambiguousError
+	r, err := delegate.ResolveMission(records, ref)
+	var ambiguous *delegate.AmbiguousError
 	if errors.As(err, &ambiguous) {
 		return r, mission.Problem("ambiguous_target", "%v; ask the general which one", ambiguous)
 	}
@@ -141,7 +142,7 @@ func (s *Steerer) ownProject(r mission.Record, mine, chat string) error {
 	return mission.Problem("other_project", "%s belongs to %s, not %s; the general tells %s's commander", r.Handle, theirs, mine, theirs)
 }
 
-func (s *Steerer) target(r mission.Record, in SteerInput) (string, error) {
+func (s *Steerer) target(r mission.Record, in Input) (string, error) {
 	switch in.Action {
 	case mission.OrderAccept:
 		id, err := ledger.ReviewTarget(r, in.Target)
@@ -174,7 +175,7 @@ func (s *Steerer) target(r mission.Record, in SteerInput) (string, error) {
 	return in.Target, nil
 }
 
-func (s *Steerer) fresh(ctx context.Context, r mission.Record, in SteerInput, source, question bus.Message) error {
+func (s *Steerer) fresh(ctx context.Context, r mission.Record, in Input, source, question bus.Message) error {
 	stale := func(what string) error {
 		return mission.Problem("stale_request", "message #%d is older than %s; ask the general again", source.ID, what)
 	}
@@ -234,7 +235,7 @@ func (s *Steerer) last(ctx context.Context, handle string, labels map[string]str
 	}
 }
 
-func answerText(question bus.Message, in SteerInput, source bus.Message) (text, pick string, err error) {
+func answerText(question bus.Message, in Input, source bus.Message) (text, pick string, err error) {
 	opts, multi := bus.DecisionOptions(question)
 	var labels []string
 	for _, p := range in.Picks {
@@ -250,7 +251,7 @@ func answerText(question bus.Message, in SteerInput, source bus.Message) (text, 
 	return text, bus.FormatPicks(in.Picks), nil
 }
 
-func (s *Steerer) carryOut(ctx context.Context, r mission.Record, in SteerInput, o *mission.Order, question bus.Message) error {
+func (s *Steerer) carryOut(ctx context.Context, r mission.Record, in Input, o *mission.Order, question bus.Message) error {
 	h := r.Handle
 	s.Sorties.Order, s.Runs.Order = o, o
 	var err error
@@ -317,37 +318,37 @@ func (s *Steerer) answered(ctx context.Context, r mission.Record, question bus.M
 	return bus.Message{}, err
 }
 
-func (s *Steerer) replay(ctx context.Context, r mission.Record, in SteerInput, old mission.Order, question bus.Message) (SteerOutcome, error) {
+func (s *Steerer) replay(ctx context.Context, r mission.Record, in Input, old mission.Order, question bus.Message) (Outcome, error) {
 	target := in.Target
 	if in.Action == mission.OrderRetry && target != "" {
 		target, _ = s.target(r, in)
 	}
 	if old.Action != in.Action || target != "" && target != old.Target {
-		return SteerOutcome{}, mission.Problem("already_used", "message #%d was already used on %s: %s", in.Source, r.Handle, strings.TrimSpace(old.Action+" "+old.Target))
+		return Outcome{}, mission.Problem("already_used", "message #%d was already used on %s: %s", in.Source, r.Handle, strings.TrimSpace(old.Action+" "+old.Target))
 	}
 	if old.Action == mission.OrderAnswer {
 		if err := s.answer(ctx, r, &old, question); err != nil {
-			return SteerOutcome{}, err
+			return Outcome{}, err
 		}
 	}
 	return s.outcome(r.Handle, old, true)
 }
 
-func (s *Steerer) outcome(handle string, o mission.Order, duplicate bool) (SteerOutcome, error) {
+func (s *Steerer) outcome(handle string, o mission.Order, duplicate bool) (Outcome, error) {
 	r, err := s.Ledger.Load(handle)
 	if err != nil {
-		return SteerOutcome{}, err
+		return Outcome{}, err
 	}
 	link := "m/" + handle
 	if r.State.Ticket != nil && r.State.Ticket.URL != "" {
 		link = r.State.Ticket.URL
 	}
-	return SteerOutcome{Action: o.Action, Mission: handle, Target: o.Target, Source: o.Message, By: o.By, Through: o.Through, Status: r.State.Status,
+	return Outcome{Action: o.Action, Mission: handle, Target: o.Target, Source: o.Message, By: o.By, Through: o.Through, Status: r.State.Status,
 		Duplicate: duplicate, Link: link, Say: sayDone(r, o) + " " + link}, nil
 }
 
 func clip(text string, n int) string {
-	r := []rune(singleLine(text))
+	r := []rune(strings.Join(strings.Fields(text), " "))
 	if len(r) > n {
 		return string(r[:n-1]) + "…"
 	}

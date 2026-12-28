@@ -856,6 +856,13 @@ func (m *Model) sendMark(name, text string) string {
 	return m.pal.fg(m.pal.accent).Bold(true).Render("➤")
 }
 
+func (m *Model) promptMark() string {
+	if !m.phone() || m.mode == ModeJump {
+		return ""
+	}
+	return m.sendMark("prompt", m.filter.Value())
+}
+
 func (m *Model) tapSend(thread bool) tea.Cmd {
 	ta, name := &m.composer, m.mainKey
 	if thread {
@@ -945,8 +952,12 @@ func (m *Model) popup(list []string, w int, thread bool) {
 	if c == nil || m.mode != ModeInsert || m.replying != thread {
 		return
 	}
+	m.listBox(list, w, m.completionRows(), c.sel)
+}
+
+func (m *Model) completionRows() []string {
 	var rows []string
-	for _, x := range c.cands {
+	for _, x := range m.comp.cands {
 		if x.actor != "" {
 			rows = append(rows, " "+m.badge(x.actor)+" "+m.pal.fg(m.pal.text).Render(x.actor)+" ")
 		} else if x.file {
@@ -955,7 +966,7 @@ func (m *Model) popup(list []string, w int, thread bool) {
 			rows = append(rows, " "+m.pal.fg(m.pal.muted).Render("#")+" "+m.pal.fg(m.pal.text).Render(x.path)+" ")
 		}
 	}
-	m.listBox(list, w, rows, c.sel)
+	return rows
 }
 
 func listBoxLayout(all []string, w, h, sel int) (first, n, inner int) {

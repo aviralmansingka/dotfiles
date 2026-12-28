@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"mission.local/prototype/internal/app/delegate"
 	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/steer"
 	"mission.local/prototype/internal/domain/mission"
 )
 
@@ -38,7 +38,7 @@ func cmdSteer(cmd string, a Args, s *app) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	in := delegate.SteerInput{Sender: sender, Source: source, Action: cmd, Mission: a.At(1), Text: a.Get("note"), Project: os.Getenv("MISSION_PROJECT")}
+	in := steer.Input{Sender: sender, Source: source, Action: cmd, Mission: a.At(1), Text: a.Get("note"), Project: os.Getenv("MISSION_PROJECT")}
 	switch cmd {
 	case mission.OrderAnswer:
 		if in.Question, err = messageID("the decision", a.At(1)); err != nil {
