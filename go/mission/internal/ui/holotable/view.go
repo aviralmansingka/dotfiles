@@ -175,13 +175,15 @@ func (m *Model) sync() {
 	}
 
 	noteW := dockW
-	if m.acting != nil {
-		if m.covered() {
-			_, _, noteW = m.settled()
-		}
-		noteW -= lg.Width(m.filter.Prompt)
+	if m.promptOnSheet() || m.acting != nil && m.covered() {
+		_, _, noteW = m.settled()
+		noteW -= m.threadEdge()
 	}
-	m.filter.SetWidth(max(1, noteW-9))
+	filterW := noteW - lg.Width(m.filter.Prompt) - 7
+	if m.promptMark() != "" {
+		filterW -= sendCols
+	}
+	m.filter.SetWidth(max(1, filterW))
 	m.composer.Placeholder = m.placeholder()
 	m.reply.Placeholder = "Reply…"
 	if to := m.addressee(true); m.commsMission() != "" {
@@ -514,13 +516,15 @@ func (m *Model) noteUpTo(w int) int {
 // the card's when the card covers the main pane.
 func (m *Model) notice() string {
 	if err := m.Err(); err != nil {
-		return m.pal.fg(m.pal.alert).Render(errorText(err))
+		return m.pal.fg(m.pal.alert).Render(oneRow(errorText(err)))
 	}
 	if m.flash != "" {
-		return m.pal.fg(m.pal.grey2).Render(m.flash)
+		return m.pal.fg(m.pal.grey2).Render(oneRow(m.flash))
 	}
 	return ""
 }
+
+func oneRow(s string) string { return strings.ReplaceAll(s, "\n", " ") }
 
 // composerBox is a composer: a rounded box one column in from each side,
 // its inside a solid fill, one row per line of body.
@@ -841,10 +845,10 @@ func (m *Model) mainPane(w, h int) []string {
 	case m.mode == ModeJump:
 		over(list, func(l []string) { m.listBox(l, dw, m.jumpRows(), m.jump.sel) })
 		lines = append(lines, list...)
-		lines = append(lines, indent(m.composerBox(dw, m.filter.View(), true, ""), inset, w)...)
+		lines = append(lines, indent(m.composerBox(dw, m.filter.View(), true, m.promptMark()), inset, w)...)
 	case m.mode == ModeFilter || m.mode == ModeLabel:
 		lines = append(lines, list...)
-		lines = append(lines, indent(m.composerBox(dw, m.filter.View(), true, ""), inset, w)...)
+		lines = append(lines, indent(m.composerBox(dw, m.filter.View(), true, m.promptMark()), inset, w)...)
 	case m.view.kind != entryTasks && m.view.kind != entryClones && m.view.kind != entryTickets:
 		over(list, func(l []string) { m.popup(l, dw, false) })
 		lines = append(lines, list...)

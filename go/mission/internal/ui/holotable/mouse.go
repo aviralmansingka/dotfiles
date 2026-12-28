@@ -262,25 +262,13 @@ func rowAt(starts []int, line, n int) int {
 	return i
 }
 
-// mouse applies a gesture, a wheel turn, or a hover. A press closes the
-// help overlay.
+// mouse applies a gesture, a wheel turn, or a hover.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	mo := msg.Mouse()
-	if _, ok := msg.(tea.MouseClickMsg); ok && m.help {
-		m.help = false
-		return nil
-	}
-	finding := m.mode == ModeJump && m.jump.missions
-	if m.mode != ModeNormal && m.mode != ModeInsert && !finding || m.projForm != nil || m.projImport != nil {
-		return nil
-	}
 	switch msg.(type) {
 	case tea.MouseClickMsg, tea.MouseReleaseMsg:
 		return m.pointer(msg)
 	case tea.MouseWheelMsg:
-		if m.mode != ModeNormal || m.actions != nil {
-			return nil
-		}
 		h := m.hitAt(mo.X, mo.Y)
 		delta := 1
 		switch mo.Button {
@@ -288,6 +276,17 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			delta = -1
 		case tea.MouseWheelDown:
 		default:
+			return nil
+		}
+		if m.actions != nil {
+			m.scrollSheet(delta)
+			return nil
+		}
+		if _, open := m.openPopup(); open || m.mode == ModeJump {
+			m.scrollPopup(delta)
+			return nil
+		}
+		if m.mode != ModeNormal {
 			return nil
 		}
 		switch h.zone {
