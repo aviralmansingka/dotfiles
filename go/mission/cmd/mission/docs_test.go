@@ -162,7 +162,7 @@ func TestLifecycleDocsMatchCLI(t *testing.T) {
 		labels = append(labels, row[1])
 	}
 	slices.Sort(labels)
-	wantLabels := []string{"agent", "attempts", "captain_harness", "captain_model", "harness", "judge_model", "model", "output", "sorties", "update_every"}
+	wantLabels := []string{"agent", "attempts", "captain_harness", "captain_model", "check_every", "harness", "judge_model", "model", "output", "sorties", "update_every"}
 	if !slices.Equal(labels, wantLabels) {
 		t.Errorf("skill labels %v, want %v", labels, wantLabels)
 	}
@@ -188,7 +188,7 @@ func TestLifecycleDocsMatchCLI(t *testing.T) {
 	}
 }
 
-func TestSkillExplainsParkedWaitingStopped(t *testing.T) {
+func TestSkillExplainsTheStatesThatWait(t *testing.T) {
 	lines := strings.Split(readRepoFile(t, skillPath), "\n")
 	start := slices.Index(lines, "| Status | Meaning |")
 	if start < 0 {
@@ -201,7 +201,7 @@ func TestSkillExplainsParkedWaitingStopped(t *testing.T) {
 		}
 		rows = append(rows, line)
 	}
-	if len(rows) != 3 || !strings.Contains(rows[0], "`parked`") || !strings.Contains(rows[1], "`waiting`") || !strings.Contains(rows[2], "`stopped`") {
+	if len(rows) != 4 || !strings.Contains(rows[0], "`parked`") || !strings.Contains(rows[1], "`waiting`") || !strings.Contains(rows[2], "`stopped`") || !strings.Contains(rows[3], "`merging`") {
 		t.Fatalf("skill status table = %q", rows)
 	}
 }
@@ -241,5 +241,22 @@ func TestHelpListsTheBoardCommands(t *testing.T) {
 		if strings.Contains(help, gone) {
 			t.Errorf("help still documents %q", gone)
 		}
+	}
+}
+
+func TestCodysAskCommandsAreNamedTheSameEverywhere(t *testing.T) {
+	for _, file := range []string{skillPath, "pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md", "go/mission/README.md"} {
+		doc := strings.Join(strings.Fields(readRepoFile(t, file)), " ")
+		for _, command := range []string{"mission --as commander start REPO/SLUG --source MESSAGE", "mission --as commander delegate --source MESSAGE", "--running"} {
+			if !strings.Contains(doc, command) {
+				t.Errorf("%s does not name %q", file, command)
+			}
+		}
+		if !regexp.MustCompile(`mission --as commander define REPO/SLUG --file brief\.md --source|--as commander --source MESSAGE`).MatchString(doc) {
+			t.Errorf("%s does not say how Cody records the request a mission came from", file)
+		}
+	}
+	if who := mission.Who("start"); who != "general" {
+		t.Errorf("start belongs to %s, want the general", who)
 	}
 }

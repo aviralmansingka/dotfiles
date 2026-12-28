@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -220,18 +221,24 @@ type Attempt struct {
 	Verifications []Verification `yaml:"verifications,omitempty" json:"verifications,omitempty"`
 }
 type Park struct {
-	Target string `yaml:"target" json:"target"`
-	Note   string `yaml:"note,omitempty" json:"note,omitempty"`
-	Actor  string `yaml:"actor,omitempty" json:"actor,omitempty"`
-	At     string `yaml:"at,omitempty" json:"at,omitempty"`
+	Target     string `yaml:"target" json:"target"`
+	Note       string `yaml:"note,omitempty" json:"note,omitempty"`
+	Actor      string `yaml:"actor,omitempty" json:"actor,omitempty"`
+	At         string `yaml:"at,omitempty" json:"at,omitempty"`
+	CheckEvery string `yaml:"check_every,omitempty" json:"check_every,omitempty"`
 }
 type State struct {
 	Ticket      *Ticket               `yaml:"ticket,omitempty" json:"ticket,omitempty"`
 	Outbox      []PendingSync         `yaml:"outbox,omitempty" json:"-"`
 	Runtime     *RuntimeBinding       `yaml:"runtime,omitempty" json:"runtime,omitempty"`
 	Parked      *Park                 `yaml:"parked,omitempty" json:"parked,omitempty"`
+	Merge       *Merge                `yaml:"merge,omitempty" json:"merge,omitempty"`
+	Checkup     *Checkup              `yaml:"checkup,omitempty" json:"checkup,omitempty"`
+	MergeNote   string                `yaml:"-" json:"-"`
+	MergeStuck  string                `yaml:"-" json:"-"`
 	UnparkNote  string                `yaml:"-" json:"-"`
 	UnparkActor string                `yaml:"-" json:"-"`
+	Requests    []int64               `yaml:"requests,omitempty" json:"requests,omitempty"`
 	Schema      int                   `yaml:"schema_version" json:"schema_version"`
 	Mission     string                `yaml:"mission" json:"mission"`
 	Revision    int                   `yaml:"revision" json:"revision"`
@@ -253,6 +260,9 @@ type State struct {
 	Edits       []StepEdit            `yaml:"step_edits,omitempty" json:"step_edits,omitempty"`
 	PullRequest *PullRequest          `yaml:"pull_request,omitempty" json:"pull_request,omitempty"`
 }
+
+func (s State) AskedIn(message int64) bool { return slices.Contains(s.Requests, message) }
+
 type StepEdit struct {
 	Step   string `yaml:"step" json:"step"`
 	At     string `yaml:"at" json:"at"`
@@ -271,6 +281,7 @@ type Decision struct {
 }
 type Record struct {
 	DefinitionHash string  `yaml:"-" json:"-"`
+	Lands          bool    `yaml:"-" json:"-"`
 	Handle         string  `json:"handle"`
 	Mission        Mission `json:"mission"`
 	State          State   `json:"state"`

@@ -15,7 +15,9 @@ const help = `mission — work that survives the agent
 General:
   mission --version                        Print the build revision and time
   mission list [--json]                    Unfinished missions, then finished in the last day
-  mission define REPO/SLUG --file brief.md  Edit unmerged steps; merged and running steps are frozen
+  mission define REPO/SLUG --file brief.md [--source MESSAGE]...
+                                          Edit unmerged steps; merged and running steps are frozen.
+                                          The commander names the general's message it came from
   mission propose REPO/SLUG --file brief.md --title TITLE --note WHY [--edit N]
       Ask the general to accept a spec change in the mission's edit thread; --edit revises one
   mission propose REPO/SLUG --output brief.md  Write the current brief to edit
@@ -23,9 +25,13 @@ General:
       Accept checked evidence without rerunning checks; omit the id only when one waits
   mission start REPO/SLUG                 Seat the captain for sortie 1 of a ready mission
   mission --as commander start REPO/SLUG --source MESSAGE
-      Start one ready mission on the general's verified request in commander
+      Start a ready mission that was defined from the general's message, or that the message names
   mission park REPO/SLUG --on TARGET --note TEXT
       Park until TARGET is done; TARGET is a mission handle, #N or a GitHub issue or pull request URL
+  mission fix REPO/SLUG --text TEXT         Captain only: add a step that fixes what
+                                            blocks the mission's open pull request
+  mission checked REPO/SLUG --note TEXT     Captain only: record what a timed check
+                                            found, without a post
   mission unpark REPO/SLUG --note TEXT      Send a parked mission on by hand
   mission stop REPO/SLUG [--note TEXT]    Stop the crew; claims and session ids are kept
   mission resume REPO/SLUG                Restart the stopped captain and runs in the same sortie
@@ -60,8 +66,8 @@ Crew:
       [--to captain|commander|general] [--idempotency-key KEY]
   mission ask --list REPO/SLUG
   mission report ID --text TEXT           As the commander, post a report mission dispatch asked for
-  mission delegate --source MESSAGE [--to CLONE | --mission REPO/SLUG | --pr REF] [--text TEXT]
-      As the commander, send the general's request to one clone and link both messages
+  mission delegate --source MESSAGE [--to CLONE]... [--mission REPO/SLUG]... [--pr REF] [--running [--project NAME]] [--text TEXT]
+      As the commander, pass the general's message to each clone once
 A STEP is S01, REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SLUG).
 
 Setup and demo:
@@ -292,6 +298,10 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdStop(a, s)
 	case "park":
 		return cmdPark(a, s)
+	case "fix":
+		return cmdFix(a, s)
+	case "checked":
+		return cmdChecked(a, s)
 	case "unpark":
 		return cmdUnpark(a, s)
 	case "resume":

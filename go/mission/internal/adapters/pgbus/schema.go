@@ -370,6 +370,10 @@ ALTER TABLE dispatch_jobs ADD COLUMN report BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE dispatch_floor ADD COLUMN reports BIGINT NOT NULL DEFAULT 0;
 UPDATE dispatch_floor SET reports = (SELECT COALESCE(MAX(id), 0) FROM messages);
 `,
+	`
+ALTER TABLE delegations DROP CONSTRAINT delegations_source_key;
+ALTER TABLE delegations ADD UNIQUE (source, recipient, channel);
+`,
 }
 
 const schemaVersionTable = `

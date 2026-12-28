@@ -46,6 +46,7 @@ type Config struct {
 	Actors      map[string]Actor `yaml:"actors"`
 	Claim       []string         `yaml:"claim"`
 	HomedOnly   bool             `yaml:"homed_only"`
+	CheckEvery  policy.Check     `yaml:"check_every"`
 	GitHub      policy.GitHub    `yaml:"github"`
 	Linear      policy.Linear    `yaml:"linear"`
 	dir         string
@@ -92,6 +93,9 @@ func LoadConfig(flag string, harnesses Harnesses) (Config, error) {
 	}
 	if c.Concurrency < 1 || c.Tries < 1 || c.Tries > 5 || c.Backoff <= 0 || c.Lease <= 0 || c.Timeout <= 0 {
 		return c, mission.Problem("usage", "dispatch config %s: concurrency >= 1, tries 1-5, and positive backoff, lease and timeout", p)
+	}
+	if err := c.CheckEvery.Valid(); err != nil {
+		return c, mission.Problem("usage", "dispatch config %s: %v", p, err)
 	}
 	c.dir = filepath.Dir(p)
 	c.personas = map[string]string{}
@@ -531,7 +535,7 @@ func (d *Dispatcher) block(ctx context.Context, j bus.DispatchJob, del bus.Deleg
 	reason = oneLine(reason)
 	err := d.insist(j, "block", func(ctx context.Context) error {
 		if b, ok := d.store.(bus.DelegationBlocker); ok {
-			_, _, err := b.BlockDelegation(ctx, del.Source, host, reason)
+			_, _, err := b.BlockDelegation(ctx, del.Delivery, host, reason)
 			return err
 		}
 		source, err := d.store.Read(ctx, bus.ReadFilter{After: del.Source - 1, Before: del.Source + 1, Limit: 1})
@@ -551,7 +555,7 @@ func (d *Dispatcher) block(ctx context.Context, j bus.DispatchJob, del bus.Deleg
 				"delegation.blocker":  reason,
 			},
 			Reserved:       true,
-			IdempotencyKey: "delegation/" + strconv.FormatInt(del.Source, 10) + "/blocked",
+			IdempotencyKey: "delegation/" + strconv.FormatInt(del.Source, 10) + "/" + strconv.FormatInt(del.Delivery, 10) + "/blocked",
 		})
 		return err
 	})

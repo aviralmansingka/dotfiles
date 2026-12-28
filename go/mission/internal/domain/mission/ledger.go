@@ -295,6 +295,11 @@ func (r *Record) advance(force bool) error {
 		return nil
 	}
 	if de, ok := e.(*DomainError); ok && de.Code == "complete" {
+		if r.Lands || r.State.Merge != nil {
+			r.State.awaitMerge(Now())
+			r.State.Status = StatusMerging
+			return nil
+		}
 		r.State.succeed(force)
 		return nil
 	}
@@ -427,7 +432,7 @@ func (s *State) SeatCaptain(n int, captain, session, machine string) {
 }
 
 func (s *State) ReviveCaptain(n int, last, at string) bool {
-	if s.Status != StatusRunning && s.Status != StatusWaiting && s.Status != StatusParked || s.Sortie != n || s.Sorties[n-1].Revived != last {
+	if !s.Status.Seated() || s.Sortie != n || s.Sorties[n-1].Revived != last {
 		return false
 	}
 	s.Sorties[n-1].Revived = at
@@ -632,6 +637,7 @@ func (r *Record) Redefine(next Mission, hash string) error {
 		old, ok := before[st.ID]
 		if !ok {
 			r.State.Steps[st.ID] = StepState{Status: StepPending}
+			r.State.recordFix(st)
 			continue
 		}
 		if DefinitionHash(old) == DefinitionHash(st) {
@@ -674,8 +680,8 @@ func (r *Record) Redefine(next Mission, hash string) error {
 	if r.State.Checkpoints[r.State.Pending].Status != CheckpointPending {
 		r.State.nextPending()
 	}
-	if r.State.Status == StatusWaiting && r.State.Pending == "" && r.State.Question == "" {
-		r.State.Status = StatusRunning
+	if r.State.Status == StatusWaiting && r.State.Pending == "" && r.State.Question == "" || r.State.Status == StatusMerging {
+		r.State.Status = r.State.underway(next)
 	}
 	if r.State.Active == "" {
 		if next, e := NextStep(r.Mission, r.State); e == nil {

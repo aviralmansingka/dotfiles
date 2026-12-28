@@ -1,0 +1,35 @@
+Output tapes/out/parked-phone.gif
+Require jq
+Set Shell "bash"
+Set FontSize 20
+Set Width 640
+Set Height 780
+Set Padding 16
+Set Theme "GruvboxDark"
+Set Framerate 20
+Set TypingSpeed 40ms
+Env COLORTERM "truecolor"
+Env MISSION_HOLOTABLE_MOTION "off"
+
+Hide
+Type `export STAGE=$(mktemp -d); bash tapes/merging/parked.sh && . $STAGE/env && cd $STAGE/app && PS1='$ ' && clear && echo stage-$((40+2))`
+Enter
+Wait+Screen@420s /stage-42/
+Type "clear"
+Enter
+Show
+Type "mission holotable --no-unfurl"
+Enter
+Sleep 2s
+Type "gm"
+Sleep 2s
+Wait+Screen@30s /parked/
+Sleep 2s
+Wait+Screen@120s /0\/3/
+Sleep 5s
+Ctrl+C
+Sleep 500ms
+Hide
+Type "kill $(cat $STAGE/*.pid); cd /; rm -rf $STAGE; clear"
+Enter
+Sleep 1s

@@ -29,6 +29,7 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 | `start_delegated` | commander |
 | `park` | general, captain |
 | `unpark` | general, captain |
+| `fix` | captain |
 | `stop` | general |
 | `resume` | general |
 | `reopen` | general |
@@ -46,9 +47,10 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 | `post` | captain, trooper, scout, judge |
 
 The table lists permissions, not CLI verbs. Edit a definition with `define`.
-Answer a pending checkpoint with `accept`. Cody starts one ready mission only
-with the general's verified request, with `mission --as commander start
-REPO/SLUG --source MESSAGE`. Cody never stops, resumes, reopens, cancels,
+Answer a pending checkpoint with `accept`. Cody starts a ready mission only on
+the general's verified message, with `mission --as commander start REPO/SLUG
+--source MESSAGE`: either the mission was defined from that message, or the message says to
+start it by name. Cody never stops, resumes, reopens, cancels,
 parks, or accepts, and never scouts a failure.
 
 ## Mission states
@@ -58,6 +60,7 @@ parks, or accepts, and never scouts a failure.
 | `parked` | Another mission, issue or pull request must settle first. Aviral has nothing to do. |
 | `waiting` | Aviral must answer, accept a checkpoint, or handle a blocked report. |
 | `stopped` | Aviral paused the mission. |
+| `merging` | Every step is done and the pull request is on its way to its merge. The captain works on it. |
 
 ## General commands
 
@@ -65,9 +68,11 @@ parks, or accepts, and never scouts a failure.
 | --- | --- |
 | `mission list --json` | List unfinished missions, then those finished in the last day. All ranks can inspect. |
 | `mission define REPO/SLUG --file brief.md` | Create or edit a definition. Merged and running steps are frozen. |
+| `mission --as commander define REPO/SLUG --file brief.md --source MESSAGE` | Define it from the general's message, so that Cody may start it on that message. Several missions can share one. Repeat `--source` for the general's answer to Cody's question. |
+| `mission --as commander delegate --source MESSAGE --mission REPO/SLUG` | Pass the general's message to a captain. Repeat `--mission` or `--to`, or use `--running` for every running mission of the chat's project (`--project NAME` for another). |
 | `mission propose REPO/SLUG --file brief.md --title TITLE --note WHY` | Propose a spec change in the mission's edit thread. The general accepts it or sends it back on the Missions page. `--edit N` revises one that was sent back; `--output brief.md` writes the current brief. |
 | `mission start REPO/SLUG` | Start the first sortie and pass the generated captain briefing to Pi. |
-| `mission park REPO/SLUG --on TARGET --note TEXT` | Park until a mission, `#N` issue or pull request, or GitHub URL is settled. |
+| `mission park REPO/SLUG --on TARGET --note TEXT [--check-every 10m]` | Park until a mission, `#N` issue or pull request, or GitHub URL is settled. The captain also looks every 30 minutes, or as often as `--check-every` says. |
 | `mission unpark REPO/SLUG --note TEXT` | Send a parked mission on by hand. |
 | `mission stop REPO/SLUG --note TEXT` | Stop the crew; keep claims and sessions. The note is optional. |
 | `mission resume REPO/SLUG` | Resume the captain and stopped runs in the same sortie. For a remote owner, use the reported command on its host. |
@@ -78,7 +83,7 @@ parks, or accepts, and never scouts a failure.
 Register the checkout once with `mission repo add REPO --checkout DIR --tracker …`. Groom
 scope, ordered steps, acceptance evidence, runnable checks, and human checkpoints
 with the general before defining the mission. Use `ask_user_question` when a
-choice is unresolved. Write YAML frontmatter with `title`, `kind` (`research`
+choice is unresolved; when the request came from chat, ask there instead. Write YAML frontmatter with `title`, `kind` (`research`
 or `implementation`), `goal`, `steps` (id, title, needs, instructions, acceptance, checks),
 and `checkpoints` (id, after, kind: human, question). Use `mission checks` for
 presets. Run each required `cmd:` check in the checkout before committing to it;
@@ -132,7 +137,9 @@ A STEP is `S01` inside `$MISSION_HANDLE`, `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 | `mission complete STEP --brief FILE` | Verify and complete a step; required check failures keep its claim. |
 | `mission fail STEP --brief FILE [--note TEXT]` | Record the failed attempt and its briefing. |
 | `mission retry STEP --note TEXT` | Start a fresh attempt from the recorded step base. It is not mission recovery. |
-| `mission pr REPO/SLUG` | Retry a pull request that failed to open on success. It finds an existing one before it opens another. |
+| `mission pr REPO/SLUG` | Open the pull request of a merging mission again, or push its branch again, after a failure. It finds an existing one before it opens another. |
+| `mission fix REPO/SLUG --text TEXT` | Captain of a merging mission: add the next step, which fixes what blocks the pull request. Run it as usual; it lands on the same pull request. |
+| `mission checked REPO/SLUG --note TEXT` | Record what a timed check found, without a post. The captain's Pi does this by itself. |
 | `mission progress REPO/SLUG --status working --summary TEXT --event-id ID` | Record progress in the current run. Reuse an event ID only to resend the same event. |
 | `mission heartbeat REPO/SLUG` | Update the machine-local heartbeat for `$MISSION_RUN`. The wrapper does this for its trooper. |
 | `mission open STEP [RUN] [--go]` | Focus a live run or show its transcript or resume command. `--go` runs the command locally when supported. |
@@ -141,12 +148,25 @@ A STEP is `S01` inside `$MISSION_HANDLE`, `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 Before the first step, and before each later one, check whether the brief or the
 step says to wait for something that is not there yet, such as another mission's
 merge. If nothing else can run, use `mission park REPO/SLUG --on TARGET --note TEXT`,
-then end your turn. Do not poll or sleep. Do not park for something only the
+then end your turn. Do not poll or sleep: a timed check wakes the captain every 30
+minutes, or as often as `--check-every 10m` says. Do not park for something only the
 general can do; use `mission ask` as today. If a trooper reports `blocked` on
 other work, park the mission. Do not fail the step, which spends an attempt. When
 woken, read what happened. After a merge, bring the new main into the mission
 branch if the step needs it, then go on. After bad news, decide whether the
 mission can still go on, and ask the general if not.
+
+A captain's job ends when the code is merged. After the last step the mission is `merging`:
+the captain compares the whole branch with the goal and every "Done when" line, then follows
+the repository's closeout rule, such as a merge queue label once the checks are green. If it
+has no rule, the captain asks the general to merge. The bus server reads the pull request
+every minute and wakes the captain once per trouble and commit: a conflict, a failed check,
+requested changes, leaving the merge queue, or closing. The captain adds a step with
+`mission fix`, a trooper makes the change, and the CLI pushes it to the same pull request.
+Bring main in with a real merge. Never rebase or force-push, never merge past a failing check, and never skip or
+weaken a test. After three fixes in a row for one trouble the general is told once, and the
+timed checks go on. The mission succeeds when the pull request merges. A timed check that
+finds nothing posts nothing.
 
 Each project has one Rex session, named after the project in `mission project
 list`, or after the repository when no project covers the mission. The captain
@@ -155,7 +175,7 @@ uses one `captain <slug>` tab in it, and the CLI recreates a closed session.
 Tagging `@judge-<n>` in a step's thread starts a judge of that step on its `judge_model`,
 with the acceptance, checks and result in its prompt. Tagging a finished Pi trooper, scout or judge reopens its session in a minimized
 float there, and tagging an ended captain resumes it in the tab. Both close
-after 30 idle minutes, and so does a captain whose mission has succeeded. The
+after 30 idle minutes, and so does a captain whose mission has succeeded, which is after the merge. The
 session's first tab, `commander`, is Cody's conversation for the project; a
 message to Cody reopens it.
 No other session or tab owns that mission. Without a Rex server the captain runs
@@ -188,9 +208,10 @@ on the step it follows; in Holotable, `A` and `V` do the same. Either clears the
 checkpoint's inbox entries. Otherwise the permitted rank can change an eligible
 definition or retry a failed step. Retry resets the unmerged step branch to its
 recorded base, or to the mission branch when steps run in parallel, and adds the note to the new briefing. Do not weaken checks to
-get a pass. On success the CLI pushes the mission branch and opens the pull
+get a pass. After the last step the CLI pushes the mission branch and opens the pull
 request itself; no agent opens one. `mission list` shows its link, or the retry
-command if the push or GitHub failed. The repository queue squash-merges it.
+command if the push or GitHub failed. The mission is `merging` until it merges.
+A mission without a pull request, such as research, succeeds right away.
 
 An attempt is one step try, with a budget per step. A sortie is one mission try.
 Both defaults are three. A failure that spends a step's last attempt ends the
@@ -230,6 +251,7 @@ starts a new session. A live Pi run from the wrapper already knows its attempt.
 | `attempts` | Step override or mission default, 3 if unset. |
 | `sorties` | Mission: 3 by default. |
 | `update_every` | Mission: target progress interval, 5m by default. |
+| `check_every` | Mission: how often a parked or merging mission's captain looks by itself, 30m by default, at least 5m, or `off`. |
 | `captain_harness` | Mission: must be `pi`. |
 | `captain_model` | Mission: Pi model override for the captain. |
 | `agent` | Deprecated step field; use harness and model labels. |

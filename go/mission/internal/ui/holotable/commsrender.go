@@ -59,7 +59,9 @@ func (m *Model) cardMark(c MissionCard) string {
 func cardNews(c MissionCard) (line string, at time.Time) {
 	switch mission.MissionStatus(c.Status) {
 	case mission.StatusParked:
-		return parkedNotice(c), at
+		return withNextCheck(parkedNotice(c), c.NextCheck), at
+	case mission.StatusMerging:
+		return withNextCheck(strings.TrimSuffix(cmp.Or(c.Merging, "waits for the merge")+" · "+pullName(c.PullURL), " · "), c.NextCheck), at
 	case mission.StatusReady:
 		return "ready to start", at
 	case mission.StatusStopped:
@@ -436,7 +438,7 @@ func (m *Model) commsSummary() string {
 		switch s := mission.MissionStatus(c.Status); {
 		case s.Finished():
 			finished++
-		case s == mission.StatusRunning || s == mission.StatusRetrying:
+		case s == mission.StatusRunning || s == mission.StatusRetrying || s == mission.StatusMerging:
 			running++
 		}
 	}

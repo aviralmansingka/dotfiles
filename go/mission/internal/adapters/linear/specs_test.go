@@ -136,3 +136,28 @@ func TestParkedUsesInProgressUnlessOverridden(t *testing.T) {
 		})
 	}
 }
+
+func TestMergingUsesInReviewUnlessOverridden(t *testing.T) {
+	for name, tc := range map[string]struct {
+		states map[string]string
+		want   string
+	}{
+		"default":  {nil, "st-review"},
+		"override": {map[string]string{"merging": "In Progress"}, "st-progress"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, lin := fakeSpecs(t)
+			s.States = tc.states
+			tk, err := s.Publish(t.Context(), missionstest.SmokeSpec(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Project(t.Context(), tk, missionViews("", "merging", false)); err != nil {
+				t.Fatal(err)
+			}
+			if top, ok := lin.Issue(tk.ID); !ok || top.State != tc.want {
+				t.Fatalf("merging issue state = %+v, want %s", top, tc.want)
+			}
+		})
+	}
+}
