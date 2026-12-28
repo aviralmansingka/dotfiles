@@ -131,6 +131,76 @@ func TestAnAnswerToCodysQuestionJoinsTheRequest(t *testing.T) {
 	f.c.waitCalls(t, "pi", 1)
 }
 
+func TestAnAnswerInAThreadJoinsTheRequest(t *testing.T) {
+	chat := bus.CommanderChat("dotfiles")
+	for _, tc := range []struct {
+		name                       string
+		askInThread, answerInAsk   bool
+		answerUnderQuestion, other bool
+	}{
+		{name: "asked in the thread, answered at the top", askInThread: true},
+		{name: "asked in the thread, answered in it", askInThread: true, answerInAsk: true},
+		{name: "asked at the top, answered under the question", answerUnderQuestion: true},
+		{name: "answered under the question after another message", answerUnderQuestion: true, other: true},
+		{name: "answered in the thread after another message", askInThread: true, answerInAsk: true, other: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newStartFixture(t)
+			say := func(author, text string, re int64) bus.Message {
+				p, err := f.store().Post(context.Background(), bus.PostInput{Channel: chat, Author: author, Text: text, Re: re})
+				must(t, err)
+				return p.Message
+			}
+			ask := say("ana", "Back up the notes every night.", 0)
+			var re int64
+			if tc.askInThread {
+				re = ask.ID
+			}
+			question := say("ana/commander", "The blue bucket or the green one? I'd pick blue.", re)
+			if tc.other {
+				say("ana", "How is the lab?", 0)
+			}
+			re = 0
+			if tc.answerInAsk {
+				re = ask.ID
+			}
+			if tc.answerUnderQuestion {
+				re = question.ID
+			}
+			answer := say("ana", "Use the first one.", re)
+			must(t, f.define("commander", "dotfiles/backup", "Back up", ask, answer))
+			f.stillReady("dotfiles/backup", ask, answer)
+			out, err := f.start(answer.ID, "dotfiles/backup")
+			if err != nil || out.Outcome != "started" {
+				t.Fatalf("start = %+v, %v", out, err)
+			}
+			f.c.waitCalls(t, "pi", 1)
+		})
+	}
+	f := newStartFixture(t)
+	say := func(channel, author, text string, re int64) bus.Message {
+		p, err := f.store().Post(context.Background(), bus.PostInput{Channel: channel, Author: author, Text: text, Re: re})
+		must(t, err)
+		return p.Message
+	}
+	ask := say(chat, "ana", "Back up the notes.", 0)
+	early := say(chat, "ana", "Tonight.", ask.ID)
+	news := say(chat, "ana/commander", "The lab is up to date.", 0)
+	aside := say(chat, "ana", "Good.", news.ID)
+	say(chat, "ana/commander", "Blue or green?", ask.ID)
+	bystander := say(chat, "bo", "Blue.", ask.ID)
+	elsewhere := say(bus.CommanderChannel, "ana", "Blue.", 0)
+	unrelated := say(chat, "ana", "Thanks.", news.ID)
+	for name, m := range map[string]bus.Message{"before the question": early, "under other news": aside, "elsewhere": elsewhere, "under other news later": unrelated} {
+		if err := f.define("commander", "dotfiles/backup", "Back up", ask, m); err == nil {
+			t.Errorf("%s joined the request", name)
+		} else {
+			wantCode(t, err, "not_an_answer")
+		}
+	}
+	wantCode(t, f.define("commander", "dotfiles/backup", "Back up", ask, bystander), "forbidden")
+}
+
 func TestARequestDoesNotStartWhatItDidNotAskFor(t *testing.T) {
 	f := newStartFixture(t)
 	f.ready("dotfiles", "unasked")
