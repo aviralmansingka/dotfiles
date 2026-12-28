@@ -44,6 +44,7 @@ type Config struct {
 	Actors      map[string]Actor `yaml:"actors"`
 	Claim       []string         `yaml:"claim"`
 	HomedOnly   bool             `yaml:"homed_only"`
+	CheckEvery  string           `yaml:"check_every"`
 	GitHub      GitHubPolicy     `yaml:"github"`
 	Linear      LinearPolicy     `yaml:"linear"`
 	dir         string
@@ -91,6 +92,11 @@ func LoadConfig(flag string, harnesses Harnesses) (Config, error) {
 	if c.Concurrency < 1 || c.Tries < 1 || c.Tries > 5 || c.Backoff <= 0 || c.Lease <= 0 || c.Timeout <= 0 {
 		return c, mission.Problem("usage", "dispatch config %s: concurrency >= 1, tries 1-5, and positive backoff, lease and timeout", p)
 	}
+	if c.CheckEvery != "" {
+		if _, err := mission.ParseCheckEvery(c.CheckEvery); err != nil {
+			return c, mission.Problem("usage", "dispatch config %s: %v", p, err)
+		}
+	}
 	c.dir = filepath.Dir(p)
 	c.personas = map[string]string{}
 	for name, a := range c.Actors {
@@ -120,6 +126,13 @@ func LoadConfig(flag string, harnesses Harnesses) (Config, error) {
 		return c, mission.Problem("usage", "dispatch config %s: %v", p, err)
 	}
 	return c, harnesses.valid(c.actor("x/x").Harness)
+}
+
+func (c Config) CheckCaptainsEvery() time.Duration {
+	if d, err := mission.ParseCheckEvery(c.CheckEvery); err == nil {
+		return d
+	}
+	return mission.DefaultCheckEvery
 }
 
 func matches(pattern, id string) bool {

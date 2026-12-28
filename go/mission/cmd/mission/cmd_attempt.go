@@ -104,9 +104,9 @@ func cmdStop(a Args, s *app) (any, error) {
 func cmdPark(a Args, s *app) (any, error) {
 	h, target := a.At(1), a.Get("on")
 	if h == "" || target == "" || len(a.Pos) > 2 {
-		return nil, mission.Problem("usage", "park needs a mission and a target: mission park REPO/SLUG --on TARGET --note TEXT")
+		return nil, mission.Problem("usage", "park needs a mission and a target: mission park REPO/SLUG --on TARGET --note TEXT [--check-every 10m]")
 	}
-	return s.parking().Park(h, target, a.Get("note"), busProfile(a))
+	return s.parking().Park(h, target, a.Get("note"), a.Get("check-every"), busProfile(a))
 }
 
 func cmdUnpark(a Args, s *app) (any, error) {

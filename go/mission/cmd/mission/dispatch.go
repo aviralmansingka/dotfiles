@@ -66,6 +66,12 @@ const dispatchHelp = `Cold wake (the same bus store):
       heartbeat for 2 minutes is seated again with its session, once; if it is
       lost again within 10 minutes, one post in the mission's channel tags
       @commander and lands in your inbox. A machine never revives another machine's captain.
+      It also wakes a captain of this machine whose mission is parked or merging,
+      30 minutes after the captain's last turn, to check whether it can go on.
+      check_every: 15m in the config changes that for all missions, the mission
+      label check_every for one, and mission park --check-every for one wait;
+      off turns it off, and 5m is the least. A check that finds nothing posts
+      nothing.
       Each turn's token usage is read from the harness transcript and
       recorded, as are those of crew and commander tabs on this machine, every
       minute: see mission usage.
@@ -163,7 +169,7 @@ func cmdDispatch(a Args, parseErr error) int {
 			if d.Panes != nil {
 				go func() {
 					recoverMissions(ctx, s)
-					watchCaptains(ctx, s)
+					watchCaptains(ctx, s, cfg.CheckCaptainsEvery())
 				}()
 			}
 			go followUsage(ctx, s, store, func(err error) { fmt.Fprintln(os.Stderr, "mission dispatch:", err) })
@@ -212,8 +218,9 @@ func recoverMissions(ctx context.Context, s *app) {
 	}
 }
 
-func watchCaptains(ctx context.Context, s *app) {
+func watchCaptains(ctx context.Context, s *app, checkEvery time.Duration) {
 	lookout := s.lookout()
+	checkups := s.checkups(checkEvery)
 	tick := time.NewTicker(s.BeatEvery)
 	defer tick.Stop()
 	for {
@@ -223,6 +230,9 @@ func watchCaptains(ctx context.Context, s *app) {
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "mission dispatch: captains:", err)
+		}
+		if err := checkups.Look(time.Now()); err != nil {
+			fmt.Fprintln(os.Stderr, "mission dispatch: timed checks:", err)
 		}
 		select {
 		case <-ctx.Done():

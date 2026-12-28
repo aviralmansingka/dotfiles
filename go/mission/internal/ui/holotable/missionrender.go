@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"slices"
 	"strings"
+	"time"
 
 	lg "charm.land/lipgloss/v2"
 
@@ -15,13 +16,45 @@ import (
 
 var laneNames = map[MissionLane]string{LaneCall: "YOUR CALL", LaneRunning: "RUNNING", LaneReady: "READY", LaneDone: "DONE"}
 
-const parkedIcon = "⚑"
+const (
+	parkedIcon  = "⚑"
+	mergingIcon = "⇥"
+)
 
 func parkedNotice(c MissionCard) string {
 	if c.Parked == "" {
 		return "parked"
 	}
 	return "parked · waits for " + c.Parked
+}
+
+func pullName(url string) string {
+	if i := strings.LastIndex(url, "/"); i >= 0 {
+		return "#" + url[i+1:]
+	}
+	return ""
+}
+
+func waitNotice(c MissionCard) string {
+	var parts []string
+	switch status := mission.MissionStatus(c.Status); {
+	case status == mission.StatusParked:
+		parts = append(parts, parkedIcon+" "+parkedNotice(c))
+	case status == mission.StatusMerging:
+		parts = append(parts, mergingIcon+" merging", c.Merging, pullName(c.PullURL))
+	case status == mission.StatusRunning && c.Merging != "":
+		return mergingIcon + " " + c.Merging + " · " + pullName(c.PullURL)
+	default:
+		return ""
+	}
+	return withNextCheck(strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), " · "), c.NextCheck)
+}
+
+func withNextCheck(text string, at time.Time) string {
+	if at.IsZero() {
+		return text
+	}
+	return text + " · next check " + at.Local().Format("15:04")
 }
 
 func (m *Model) missionLaneColor(l MissionLane) color.Color {
@@ -164,10 +197,12 @@ func (m *Model) cardLines(c MissionCard, in int) []string {
 			}
 		}
 	case LaneRunning:
-		if mission.MissionStatus(c.Status) == mission.StatusParked {
-			for _, row := range wrapWords(parkedIcon+" "+parkedNotice(c), max(1, in)) {
+		if notice := waitNotice(c); notice != "" {
+			for _, row := range wrapWords(notice, max(1, in)) {
 				l = append(l, muted.Render(row))
 			}
+		}
+		if mission.MissionStatus(c.Status).AwaitsOutside() {
 			break
 		}
 		live := slices.DeleteFunc(slices.Clone(c.Steps), func(s MissionStep) bool { return !s.Live })
@@ -432,7 +467,7 @@ func (m *Model) keyHints(pairs ...string) string {
 func (m *Model) lanePill(c MissionCard) string {
 	name := laneNames[c.Lane]
 	switch mission.MissionStatus(c.Status) {
-	case mission.StatusStopped, mission.StatusFailed, mission.StatusCanceled, mission.StatusParked:
+	case mission.StatusStopped, mission.StatusFailed, mission.StatusCanceled, mission.StatusParked, mission.StatusMerging:
 		name = strings.ToUpper(c.Status)
 	}
 	return m.pill(m.missionLaneColor(c.Lane), m.pal.pillText, true, name)
@@ -451,8 +486,8 @@ func (m *Model) missionHead(c MissionCard, in int) []string {
 	if c.Captain != "" {
 		head[1] += muted.Render("  ·  captain ") + m.pal.fg(m.pal.roleCaptain).Render(c.Captain)
 	}
-	if mission.MissionStatus(c.Status) == mission.StatusParked {
-		for _, row := range wrapWords(parkedIcon+" "+parkedNotice(c), in) {
+	if notice := waitNotice(c); notice != "" {
+		for _, row := range wrapWords(notice, in) {
 			head = append(head, muted.Render(row))
 		}
 	}

@@ -38,6 +38,8 @@ type AskReceipt struct {
 	Next    string      `json:"next"`
 }
 
+const askerLabel = "mission.asker"
+
 type Asks struct {
 	Ledger *ledger.Ledger
 	Files  artifacts.Files
@@ -94,7 +96,8 @@ func (s *Asks) Ask(h string, in AskInput) (AskReceipt, error) {
 		run = a.ID
 	}
 	run = cmp.Or(run, r.State.Active)
-	a, err := r.State.HeldRun(run)
+	merging := r.AwaitsMerge()
+	a, err := r.AskRun(in.Step, run)
 	if err != nil {
 		return zero, err
 	}
@@ -118,8 +121,30 @@ func (s *Asks) Ask(h string, in AskInput) (AskReceipt, error) {
 	if in.Author == ledger.User() {
 		profile = ""
 	}
+	if merging && (in.To == "commander" || in.To == "general") {
+		if _, err := s.Ledger.Update(h, asked(in.Text)); err != nil {
+			return zero, err
+		}
+	}
 	next := "mission --as " + ledger.ShellQuote(profile) + " wait --re " + root + " --after " + strconv.FormatInt(post.Message.ID, 10) + " --label " + ledger.ShellQuote("step="+in.Step) + " --label kind=answer --label " + ledger.ShellQuote("run="+in.Attempt) + " --label " + ledger.ShellQuote("mission.decision="+post.Message.Labels["mission.decision"])
 	return AskReceipt{Message: post.Message, Next: next}, nil
+}
+
+func asked(text string) func(*mission.Record) error {
+	return func(r *mission.Record) error {
+		if r.State.Status != mission.StatusMerging {
+			return mission.ErrNoWrite
+		}
+		return move(r, mission.Move{Event: "question", Note: text}, ledger.CaptainName(*r))
+	}
+}
+
+func move(r *mission.Record, mv mission.Move, actor string) error {
+	st, err := mission.Transition(*r, mv, actor)
+	if err == nil {
+		r.State = st
+	}
+	return err
 }
 
 func askDecisionChain(ctx context.Context, b bus.Store, handle string, in AskInput) (string, error) {
@@ -192,6 +217,9 @@ func (s *Asks) postAsk(ctx context.Context, b bus.Store, r *mission.Record, in A
 		return zero, err
 	}
 	labels := map[string]string{"kind": "decision", "step": in.Step, "run": in.Attempt, "mission.handle": r.Handle, "mission.thread": strconv.FormatInt(root, 10), "mission.decision": chain}
+	if r.AwaitsMerge() {
+		labels[askerLabel] = captain
+	}
 	for i, option := range in.Options {
 		labels[bus.OptionLabel(i+1)] = option
 	}

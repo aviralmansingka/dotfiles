@@ -147,7 +147,7 @@ func (m *Model) taskNow(t Task, at time.Time, w int) string {
 		return ""
 	case TaskWaiting:
 		if t.Reason != "" {
-			return ansi.Truncate(mu.Render(firstLine(t.Reason)), w, "…")
+			return ansi.Truncate(mu.Render(withNextCheck(firstLine(t.Reason), t.NextCheck)), w, "…")
 		}
 		return ansi.Truncate(mu.Render("needs ")+m.needs(t, at), w, "…")
 	case TaskBlocked:
@@ -159,6 +159,9 @@ func (m *Model) taskNow(t Task, at time.Time, w int) string {
 		}
 		return ansi.Truncate(mu.Render(firstLine(t.Blocked.Reason)), w, "…")
 	case TaskCompleted:
+		if t.Reason != "" {
+			return ansi.Truncate(mu.Render(mergingIcon+" "+withNextCheck(t.Reason, t.NextCheck)), w, "…")
+		}
 		return ansi.Truncate(mu.Render(firstLine(t.Result)), w, "…")
 	case TaskFailed, TaskCanceled:
 		return ansi.Truncate(mu.Render(firstLine(t.Reason)), w, "…")
@@ -612,7 +615,7 @@ func (m *Model) detailLines(w int) []string {
 		fact("result", t.Result)
 	}
 	if t.Reason != "" {
-		fact("reason", t.Reason)
+		fact("reason", withNextCheck(t.Reason, t.NextCheck))
 	}
 
 	offers := m.offered(t)

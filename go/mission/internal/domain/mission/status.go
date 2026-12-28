@@ -70,6 +70,12 @@ const (
 	RulingRevise Ruling = "revise"
 )
 
+func (m MissionStatus) Seated() bool {
+	return m == StatusRunning || m == StatusWaiting || m == StatusParked || m == StatusMerging
+}
+
+func (m MissionStatus) AwaitsOutside() bool { return m == StatusParked || m == StatusMerging }
+
 func (m MissionStatus) Finished() bool {
 	return m == StatusSucceeded || m == StatusFailed || m == StatusCanceled
 }

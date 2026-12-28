@@ -25,6 +25,28 @@ type Item struct {
 	Merged bool
 }
 
+type Mergeable string
+
+const (
+	MergeableUnknown  Mergeable = ""
+	MergeableClean    Mergeable = "clean"
+	MergeableConflict Mergeable = "conflict"
+)
+
+type Status struct {
+	Item
+	Head      string
+	Base      string
+	Mergeable Mergeable
+	Queued    bool
+	Running   bool
+	Passed    int
+	Failed    []string
+	Changes   []string
+	Stale     []string
+}
+
 type Reader interface {
 	Read(ctx context.Context, repo string, number int) (Item, error)
+	Look(ctx context.Context, repo string, number int) (Status, error)
 }

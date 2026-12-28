@@ -152,6 +152,13 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func
 	in.Labels["mission.handle"], in.Labels["mission.thread"] = handle, strconv.FormatInt(root, 10)
 	in.Labels["mission.question"] = strconv.FormatInt(question.ID, 10)
 	in.Labels["mission.decision"] = question.Labels["mission.decision"]
+	var asker []string
+	if id := question.Labels[askerLabel]; id != "" {
+		asker = []string{id}
+	}
+	if !general {
+		in.Mentions = append(slices.Clone(in.Mentions), asker...)
+	}
 	in.Reserved = true
 	if err := bus.ValidLabels(in.Labels, true); err != nil {
 		return zero, true, err
@@ -188,7 +195,7 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func
 		if err := r.RequireOpen(); err != nil {
 			return err
 		}
-		a, err := r.State.HeldRun(run)
+		a, err := r.AskRun(step, run)
 		if err != nil {
 			return err
 		}
@@ -199,6 +206,9 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func
 			return e
 		}
 		a.RecordAnswer(eventID, in.Author, in.Text, finger)
+		if r.AwaitsMerge() && r.State.Question != "" {
+			return move(r, mission.Move{Event: "answer"}, "general")
+		}
 		return nil
 	})
 	if err != nil {
@@ -207,6 +217,7 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func
 	result, err := b.Post(ctx, in)
 	if err == nil && general {
 		forward := in
+		forward.Mentions = append(slices.Clone(in.Mentions), asker...)
 		forward.Channel, forward.Re, forward.ReplyTo = "m/"+handle, root, 0
 		forward.IdempotencyKey = "decision-forward/" + mission.Digest([]byte(in.Author+"\x00"+in.IdempotencyKey))
 		_, err = b.Post(ctx, forward)

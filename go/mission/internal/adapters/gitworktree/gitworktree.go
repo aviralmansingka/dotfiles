@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -205,7 +206,7 @@ func (Workspace) MergeInto(cwd, from string) (bool, error) {
 	return false, mission.Problem("merge_conflict", "%s conflicts in %s", from, strings.ReplaceAll(files, "\n", ", "))
 }
 
-func (Workspace) SquashStep(cwd, branch, into, base, tip, title, body string) error {
+func (Workspace) SquashStep(cwd, branch, into, base, tip, title, body string, tracked ...string) error {
 	if actual, e := checkoutBranch(cwd); e != nil || actual != branch || branch == "" || branch == into {
 		return mission.Problem("worktree_mismatch", "expected step branch %s at the worktree root %s", branch, cwd)
 	}
@@ -228,7 +229,11 @@ func (Workspace) SquashStep(cwd, branch, into, base, tip, title, body string) er
 	if _, e := gitText(cwd, "merge-base", "--is-ancestor", head, tip); e != nil {
 		return mission.Problem("mission_tip_changed", "%s moved to %s, which %s does not contain", into, head, branch)
 	}
-	cmd := exec.Command("git", "-C", cwd, "commit-tree", tip+"^{tree}", "-p", head, "-F", "-")
+	args := []string{"-C", cwd, "commit-tree", tip + "^{tree}", "-F", "-"}
+	for _, parent := range append([]string{head}, mergedIn(cwd, head, tip, append(tracked, "refs/remotes/origin/"+into))...) {
+		args = append(args, "-p", parent)
+	}
+	cmd := exec.Command("git", args...)
 	cmd.Stdin = strings.NewReader(title + "\n\n" + body + "\n")
 	out, e := cmd.Output()
 	if e != nil {
@@ -251,6 +256,23 @@ func (Workspace) SquashStep(cwd, branch, into, base, tip, title, body string) er
 		return mission.Problem("mission_tip_changed", "%s moved while %s was merging", into, branch)
 	}
 	return e
+}
+
+func mergedIn(cwd, head, tip string, refs []string) []string {
+	var out []string
+	for _, ref := range refs {
+		shared, e := gitText(cwd, "merge-base", tip, ref)
+		if e != nil {
+			continue
+		}
+		if !slices.ContainsFunc(append([]string{head}, out...), func(known string) bool {
+			_, e := gitText(cwd, "merge-base", "--is-ancestor", shared, known)
+			return e == nil
+		}) {
+			out = append(out, shared)
+		}
+	}
+	return out
 }
 
 func landing(cwd string) (unlock func() error, e error) {
