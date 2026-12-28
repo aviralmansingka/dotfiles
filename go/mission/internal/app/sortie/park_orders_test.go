@@ -29,6 +29,21 @@ func TestCaptainOrdersTeachParking(t *testing.T) {
 	}
 }
 
+func TestCaptainOrdersEndTheTurnWhileAStepRuns(t *testing.T) {
+	s, h := fixture(t)
+	r, e := s.Load(h)
+	must(t, e)
+	for _, want := range []string{
+		"If nothing else can run then, end your turn. Do not poll or sleep",
+		"woken when the step completes, fails, is released or gets stuck",
+		"returns only after the step ends, go on in the same turn",
+	} {
+		if !strings.Contains(CaptainOrders(r), want) {
+			t.Errorf("orders miss %q", want)
+		}
+	}
+}
+
 func TestCaptainOrdersOfAParkedMissionWait(t *testing.T) {
 	s, h := fixture(t)
 	_, e := s.Update(h, func(r *mission.Record) error {

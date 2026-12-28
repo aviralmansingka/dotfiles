@@ -90,10 +90,10 @@ func TestTheCommanderRunsOneConversationPerProject(t *testing.T) {
 	must(t, e)
 	b, _ := os.ReadFile(filepath.Join(home, "pi.out"))
 	got := strings.Split(string(b), "\n")
-	if !strings.HasSuffix(got[1], "/commander-mission%20control.jsonl") || got[3] != "You are Cody." || got[4] != "commander" || !strings.HasSuffix(got[5], "/commander/mission%20control") || got[6] != "Mission Control" {
+	if !strings.HasSuffix(got[1], "/commander-mission%20control.jsonl") || got[2] != "--exclude-tools" || got[3] != "edit,write" || got[5] != "You are Cody." || got[6] != "commander" || !strings.HasSuffix(got[7], "/commander/mission%20control") || got[8] != "Mission Control" {
 		t.Fatalf("pi ran with %q", got)
 	}
-	if info, e := os.Stat(got[5]); e != nil || !info.IsDir() {
+	if info, e := os.Stat(got[7]); e != nil || !info.IsDir() {
 		t.Fatalf("the tab has nowhere to pick up messages: %v", e)
 	}
 }
