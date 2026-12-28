@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { MissionBridge, missionToolBlock, trackingFailureBlock } from "./core.mjs";
-import { missionResult } from "./presentation.mjs";
+import { doing, missionResult } from "./presentation.mjs";
 import { bashWithLogins } from "./logins.mjs";
 
 export default function missions(pi: ExtensionAPI, options: any = {}) {
@@ -129,7 +129,7 @@ export default function missions(pi: ExtensionAPI, options: any = {}) {
     await bridge.settled(ctx, { ...event, outcome: bridge.lastOutcome });
     await badge(ctx);
   }));
-  pi.on("tool_execution_start", guarded(async (e: any, ctx: any) => { await bridge.record(ctx, { type: "tool-start", tool: e.toolName, summary: "Tool call " + e.toolCallId }); }));
+  pi.on("tool_execution_start", guarded(async (e: any, ctx: any) => { await bridge.record(ctx, { type: "tool-start", tool: e.toolName, summary: doing(e.toolName, e.args) }); }));
   pi.on("tool_execution_end", guarded(async (e: any, ctx: any) => { await bridge.record(ctx, { type: "tool-end", tool: e.toolName, summary: "Tool call " + e.toolCallId + (e.isError ? " failed" : " ended") }); }));
   pi.on("message_end", guarded(async (event: any, ctx: any) => { await bridge.observeBusMessage(event?.message); await bridge.report(ctx, event?.message); }));
 

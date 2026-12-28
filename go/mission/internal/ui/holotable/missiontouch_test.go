@@ -32,6 +32,7 @@ func TestPhoneTapOpensAMissionAndItsSteps(t *testing.T) {
 		t.Fatalf("a tap opened %q:\n%s", m.msn.open, screenText(m))
 	}
 	assertFrame(t, m, 48, 40)
+	touch(t, m, tapSteps(cellOf(t, m, "▸ 1 step to go"))...)
 	touch(t, m, tapSteps(cellOf(t, m, "S02 Second half"))...)
 	if m.msn.step != 1 || !strings.Contains(screenText(m), "S02 · Second half") {
 		t.Fatalf("a tap left step %d selected:\n%s", m.msn.step, screenText(m))
@@ -110,8 +111,8 @@ func TestPhoneDragScrollsTheMissions(t *testing.T) {
 	if strings.Contains(screenText(m), "Mission 07") {
 		t.Fatal("the board already shows the mission to scroll to")
 	}
-	steps := []touchStep{{time.Second, sgrDown(20, 26)}}
-	for y := 25; y >= 6; y-- {
+	steps := []touchStep{{time.Second, sgrDown(20, 24)}}
+	for y := 23; y >= 6; y-- {
 		steps = append(steps, touchStep{30 * time.Millisecond, sgrMove(20, y)})
 	}
 	touch(t, m, append(steps, touchStep{30 * time.Millisecond, sgrUp(20, 6)})...)
@@ -152,7 +153,12 @@ func TestDoneKeyAndTallyToggleOnlyBoardCards(t *testing.T) {
 		hidden := func(tally string) {
 			t.Helper()
 			assertFrame(t, m, size[0], size[1])
-			seesAll(t, m, tally, "d show done", "Work")
+			seesAll(t, m, tally, "Work")
+			if m.phone() {
+				seesAll(t, m, strings.Replace(tally, "✓ d", "D", 1))
+			} else {
+				seesAll(t, m, "d show done")
+			}
 			for _, text := range []string{"DONE", "Shipped", "Dropped", "Archived"} {
 				if strings.Contains(screenText(m), text) {
 					t.Fatalf("%v shows %s:\n%s", size, text, screenText(m))
@@ -164,7 +170,7 @@ func TestDoneKeyAndTallyToggleOnlyBoardCards(t *testing.T) {
 		}
 		hidden("✓ done 2")
 		press(m, "d")
-		seesAll(t, m, "d hide done", "DONE", "Shipped", "Dropped", "✓ done 2")
+		seesAll(t, m, "ide done", "DONE", "Shipped", "Dropped", "✓ done 2")
 		press(m, "l")
 		if m.msn.sel != "dotfiles/ok" {
 			t.Fatalf("%v selected %q instead of a done mission", size, m.msn.sel)
@@ -182,7 +188,7 @@ func TestDoneKeyAndTallyToggleOnlyBoardCards(t *testing.T) {
 			}
 		}
 		toggle()
-		seesAll(t, m, "d hide done", "DONE", "Shipped", "Dropped", "Archived")
+		seesAll(t, m, "ide done", "DONE", "Shipped", "Dropped", "Archived")
 		toggle()
 		hidden("✓ done 3")
 	}

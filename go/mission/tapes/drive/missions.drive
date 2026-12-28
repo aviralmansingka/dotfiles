@@ -28,21 +28,21 @@ expect /✓ done 1/
 expect-not /DONE|The ledger lives on the bus/
 capture missions-board-hidden-again
 
-size 48x40
+size 48x48
 wait /≡ .*missions/
 expect /✓ done 1/
-expect /d show done/
+expect /Done 1/
 expect-not /DONE|The ledger lives on the bus/
 capture missions-phone-hidden
 click 43 4
-wait /d hide done/
+wait /Hide done/
 expect /✓ done 1/
 expect /✓ DONE/
 expect /The ledger lives on the bus/
 expect /succeeded.*╰─/
 capture missions-phone-done
 key d
-wait /d show done/
+wait /Done 1/
 expect /✓ done 1/
 expect-not /DONE|The ledger lives on the bus/
 capture missions-phone-hidden-again
@@ -58,7 +58,7 @@ sleep 0.3
 
 key l
 key Enter
-wait /RUNS ON/
+wait /m to change/
 expect /S03 · Apply the edit through Redefine/
 expect /claude-sonnet-5-5 now ↻ claude-opus-5-5 next/
 capture missions-page
@@ -86,7 +86,7 @@ capture missions-edits-revised
 key a a
 wait /✓ accepted edit #2 v2/
 key Escape
-wait /RUNS ON/
+wait /m to change/
 key Escape
 wait /YOUR CALL/
 
@@ -113,5 +113,22 @@ expect /S04 Close tabs with their worktree +pending/
 capture missions-graph
 size 50x40
 sleep 0.5
-wait /├─╮/
+wait /▾ 3 steps to go/
 capture missions-graph-phone
+
+size 160x45
+sleep 0.5
+key Escape
+wait /YOUR CALL 1/
+key h
+sleep 0.3
+expect /◇ C01 waiting on you/
+capture missions-board-steps
+key a
+wait /y Approve C01/
+capture missions-board-answer
+key y
+wait /YOUR CALL 0.*RUNNING 3/
+sleep 1.5
+expect /✓ C01 approved/
+capture missions-board-answered

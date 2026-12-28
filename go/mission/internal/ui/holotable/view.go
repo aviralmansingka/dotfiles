@@ -310,7 +310,7 @@ func (m *Model) upper() string {
 	}
 	head := m.mainHead
 	if m.onMissions() && mainW+threadW > 0 {
-		head, main, thread, headH = nil, m.missionsPane(m.width-sideW, m.height), nil, 0
+		head, main, thread, headH = nil, m.missionsPane(m.width-sideW, m.missionRows())[:m.height], nil, 0
 	}
 	split := main != nil && thread != nil
 	divider := m.pal.fg(m.dividerColor()).Render("│")

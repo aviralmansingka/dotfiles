@@ -8,7 +8,7 @@ key g m
 wait /Tracker edits flow back/
 key l
 key Enter
-wait /RUNS ON/
+wait /m to change/
 key j
 wait /S03 · Revert refused edits with a comment/
 expect /The revert comment says why\./

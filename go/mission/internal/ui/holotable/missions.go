@@ -66,6 +66,7 @@ type MissionStep struct {
 	Harness    string
 	Model      string
 	Running    string
+	Doing      string
 	Live       bool
 	Working    bool
 	Frozen     string
@@ -91,6 +92,7 @@ type MissionAttempt struct {
 	Status  string
 	Note    string
 	Started time.Time
+	Ended   time.Time
 	Active  bool
 }
 
@@ -155,6 +157,9 @@ type missionsState struct {
 	note     *missionNote
 	busy     bool
 	drafts   map[string]string
+	news     map[string]missionNews
+	showPast bool
+	showNext bool
 }
 
 type modelPick struct {
@@ -214,6 +219,7 @@ func (m *Model) updateMissions(msg tea.Msg) (tea.Cmd, bool) {
 		m.msn.seqDone = v.seq
 		m.errs[srcMissions] = v.err
 		if v.err == nil {
+			m.noteChanges(m.msn.cards, v.cards)
 			m.msn.cards, m.msn.loaded = v.cards, true
 			m.liveStatuses()
 			m.keepMissionSel()

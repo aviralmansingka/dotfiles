@@ -1111,6 +1111,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.setPalette(v.IsDark())
 	case frameMsg:
 		m.motion.step()
+		m.stepCards()
 		m.stepFling()
 	case blinkMsg:
 		m.motion.blinkTicking = false

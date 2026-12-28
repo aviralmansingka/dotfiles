@@ -109,7 +109,7 @@ func (m *Model) stepBar(c MissionCard, w int) string {
 		return ""
 	}
 	if len(c.Steps)*3+6 > w {
-		return m.progressBar(c, 8)
+		return m.progressBar(c, w)
 	}
 	done := 0
 	var b strings.Builder

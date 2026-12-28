@@ -40,7 +40,7 @@ func TestEachScreenHasAFewKeysOfItsOwn(t *testing.T) {
 			}
 		}
 		most := 5
-		if s == screenMission {
+		if s == screenMission || s == screenBoard {
 			most = 6
 		}
 		if own > most {
