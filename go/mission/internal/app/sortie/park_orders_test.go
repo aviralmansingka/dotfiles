@@ -46,3 +46,31 @@ func TestCaptainOrdersOfAParkedMissionWait(t *testing.T) {
 		}
 	}
 }
+
+func TestCaptainOrdersPersistUntilTheMerge(t *testing.T) {
+	s, h := fixture(t)
+	r, e := s.Load(h)
+	must(t, e)
+	for _, want := range []string{
+		"The goal comes first",
+		"Your job ends when the code is merged",
+		"Never wait for the next message while there is something you can do now",
+		"every \"Done when\" line",
+		"the repository's own closeout rule",
+		"ask the general to merge",
+		"mission fix " + h + " --text TEXT",
+		"You may add only such steps",
+		"mission pr " + h,
+		"Never merge past a failing check. Never skip or weaken a test. Never rebase or force-push",
+		"If nothing changed, post nothing",
+	} {
+		if !strings.Contains(CaptainOrders(r), want) {
+			t.Errorf("orders miss %q", want)
+		}
+	}
+	r.State.Status = mission.StatusMerging
+	r.State.PullRequest = &mission.PullRequest{URL: "https://github.com/acme/widgets/pull/7", Number: 7}
+	if got := CaptainOrders(r); !strings.Contains(got, "## Merging") || !strings.Contains(got, "pull/7") {
+		t.Errorf("a merging mission's orders:\n%s", got)
+	}
+}

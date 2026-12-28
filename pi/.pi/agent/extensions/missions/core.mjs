@@ -13,6 +13,7 @@ const exec = promisify(execFile);
 const BUS_WAIT = "25s";
 const TYPING_EVERY_MS = 3000;
 const SPOOL_EVERY_MS = 300;
+const CHECK_EVERY_MS = 2000;
 const PRESENCE_TTL = "30s";
 const PRESENCE_EVERY_MS = 10000;
 const hash = text => createHash("sha256").update(text).digest("hex");
@@ -47,6 +48,12 @@ export function judgeTask({ handle, attempt, step, artifact, evidence, acceptanc
     "",
     `Work in ${cwd}.`,
   ].join("\n");
+}
+
+export function lastLine(messages = []) {
+  const said = messages.findLast(m => m?.role === "assistant")?.content;
+  const text = typeof said === "string" ? said : (said || []).filter(part => part.type === "text").map(part => part.text).join("\n");
+  return text.trim().split("\n").at(-1).replace(/^-+\s*/, "").slice(0, 300);
 }
 
 export function pendingCount(symbol) {
@@ -502,6 +509,43 @@ export class MissionBridge {
     })();
     try { await session.polling; } finally { session.polling = null; }
   }
+  markTurn(state) {
+    const dir = this.env.MISSION_CHECKUPS;
+    if (!dir) return;
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "turn"), state);
+  }
+  takeCheck(pi, ctx) {
+    const file = join(this.env.MISSION_CHECKUPS, "check.json");
+    if (!this.busSession?.active || !ctx.isIdle() || this.checking || !existsSync(file)) return;
+    const { text } = JSON.parse(readFileSync(file, "utf8"));
+    this.markTurn("busy");
+    this.checking = true;
+    try { pi.sendMessage({ customType: "mission-check", content: text, display: true }, { deliverAs: "followUp", triggerTurn: true }); }
+    catch (e) { this.checking = false; this.markTurn("idle"); throw e; }
+    rmSync(file);
+    this.logins.begin("m/" + this.env.MISSION_HANDLE);
+  }
+  watchChecks(pi, ctx) {
+    clearInterval(this.checks);
+    if (!this.env.MISSION_CHECKUPS) return;
+    this.markTurn("idle");
+    this.checks = setInterval(() => {
+      try {
+        if (this.checking && ctx.isIdle()) { this.checking = false; this.markTurn("idle"); }
+        this.takeCheck(pi, ctx);
+        this.checkError = undefined;
+      }
+      catch (e) { if (this.checkError !== e.message) ctx.ui.notify("Mission tracking: " + (this.checkError = e.message), "warning"); }
+    }, CHECK_EVERY_MS);
+    this.checks.unref?.();
+  }
+  async checked(event) {
+    if (!this.checking) return;
+    this.checking = false;
+    const found = lastLine(event?.messages);
+    if (found) await this.call(["checked", this.env.MISSION_HANDLE, "--note", found]);
+  }
   async openDesk() {
     const out = await this.run(
       "rex",
@@ -786,7 +830,12 @@ export class MissionBridge {
       if (!p.on?.trim()) throw new Error("Park needs what it waits for.");
       const args = ["park", handle, "--on", p.on.trim()];
       if (p.note?.trim()) args.push("--note", p.note.trim());
+      if (p.check_every?.trim()) args.push("--check-every", p.check_every.trim());
       return this.call(args);
+    }
+    if (p.action === "fix") {
+      if (!p.text?.trim()) throw new Error("Fix needs text: what is wrong and what must stay true.");
+      return this.call(["fix", handle, "--text", p.text.trim()]);
     }
     if (p.action === "unpark") {
       const args = ["unpark", handle];

@@ -381,7 +381,7 @@ test("a seated captain closes when quiet only once its mission has succeeded", a
   const run = async () => JSON.stringify({ ok: true, data: { state: { status } } });
   const captain = new MissionBridge({ env: { MISSION_ACTOR: "captain-demo", MISSION_HANDLE: "dotfiles/demo", MISSION_QUIET_EXIT: "1800" }, run });
   assert.equal(captain.quietAfter(), 1_800_000);
-  for (const held of ["parked", "waiting", "running", "ready"]) {
+  for (const held of ["parked", "merging", "waiting", "running", "ready"]) {
     status = held;
     assert.equal(await captain.finished(), false, `${held} stays open after the idle time`);
   }

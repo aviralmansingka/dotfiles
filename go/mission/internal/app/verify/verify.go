@@ -19,6 +19,7 @@ type Sorties interface {
 }
 
 type Shipper interface {
+	Lands(mission.Record) bool
 	Shipped(mission.Record) mission.Record
 }
 
