@@ -24,7 +24,8 @@ that only the homelab stacks).
 
 The admin recipient is on every rule. It is the only identity that can read
 the whole fleet from a machine that is not a member, so losing it loses the
-fleet. Its 1Password backup is **still outstanding** (see open items).
+fleet. Its backup is the 1Password document
+"sops admin age key (age1pnuqwh5)" in the owner's Personal vault.
 
 ### How a host reads its secrets
 
@@ -640,6 +641,3 @@ Recorded here because they are the operator's, not the code's:
    non-interactive ssh PATH). That push path is gone (local-switch S04): the
    homelab now runs `just switch` in its own checkout, which also links the
    files (nix-common-core S05 replaced stow with the profile's dotLinks).
-4. **The admin key has no backup.** `age1pnuq…` exists once, at
-   `~/.config/sops/age/keys.txt` on this Mac. Put it in 1Password before the
-   next rotation.
