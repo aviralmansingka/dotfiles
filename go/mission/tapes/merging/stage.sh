@@ -41,8 +41,8 @@ while :; do
 		echo busy >"$MISSION_CHECKUPS/turn"
 		mv "$MISSION_CHECKUPS/check.json" "$STAGE/check-$(date +%s).json"
 		sleep 4
-		if grep -q '"State":"closed"' "$STAGE/pull"; then
-			mission unpark "$MISSION_HANDLE" --note "Timed check: the new index is on main, so I am going on." >/dev/null
+		if git -C "$STAGE/origin/acme/app.git" cat-file -e main:index.conf 2>/dev/null; then
+			mission unpark "$MISSION_HANDLE" --note "Timed check: the new index is on main already, so I am going on." >/dev/null
 		else
 			mission checked "$MISSION_HANDLE" --note "The pull request is still open." >/dev/null
 		fi

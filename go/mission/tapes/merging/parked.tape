@@ -23,7 +23,9 @@ Enter
 Sleep 2s
 Type "gm"
 Sleep 2s
-Wait+Screen@90s /RUNNING +Adopt/
+Wait+Screen@30s /next check/
+Sleep 2s
+Wait+Screen@120s /0\/3/
 Sleep 5s
 Ctrl+C
 Sleep 500ms

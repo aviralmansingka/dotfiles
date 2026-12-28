@@ -8,6 +8,6 @@ printf 'harness: none\n' >"$stage/config/mission/dispatch.yaml"
 nohup mission dispatch >"$stage/dispatch.log" 2>&1 &
 echo $! >"$stage/dispatch.pid"
 mission park app/adopt --on https://github.com/acme/app/pull/7 --note "needs the new index" --check-every 5m --as captain-adopt >/dev/null
-sleep "${1:-290}"
-echo '{"Number":7,"Title":"Build the new index","State":"closed","Merged":true,"Head":"a1"}' >"$stage/pull"
+sleep "${1:-280}"
+echo 'index = new' >index.conf && git add . && git commit -qm "Add the new index" && git push -q origin main
 echo ready
