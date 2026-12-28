@@ -45,7 +45,7 @@ func (s *Shipper) Shipped(r mission.Record) mission.Record {
 	}
 	ship := s.ship
 	if r.State.PullRequestURL() != "" {
-		if r.State.Status != mission.StatusMerging {
+		if !r.State.Merging() {
 			return r
 		}
 		ship = s.push
@@ -102,7 +102,7 @@ func (s *Shipper) Open(h string) (View, error) {
 	switch {
 	case r.State.PullRequestURL() != "" && !r.State.PullRequestFailed():
 		return view(r, true), nil
-	case r.State.Status != mission.StatusMerging && r.State.Status != mission.StatusSucceeded:
+	case !r.State.Merging() && r.State.Status != mission.StatusSucceeded:
 		return View{}, mission.Problem("not_merging", "%s is %s; its pull request opens when every step is done", h, r.State.Status)
 	case !r.Shippable():
 		return View{}, mission.Problem("no_branch", "%s has no mission branch to open a pull request from", h)
@@ -157,11 +157,11 @@ func (s *Shipper) ship(r mission.Record) (mission.Record, error) {
 }
 
 func (s *Shipper) nothing(r mission.Record) (mission.Record, error) {
-	if r.State.Status != mission.StatusMerging {
+	if !r.State.Merging() {
 		return r, nil
 	}
 	return s.Ledger.Update(r.Handle, func(current *mission.Record) error {
-		if current.State.Status != mission.StatusMerging {
+		if !current.State.Merging() {
 			return mission.ErrNoWrite
 		}
 		return current.MergeDone("there is nothing to merge")

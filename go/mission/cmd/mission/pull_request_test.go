@@ -277,6 +277,12 @@ func commitOnMain(t *testing.T, hub fakeHub, file, text string) {
 }
 
 func TestAFixStepBringsMainIntoTheSamePullRequest(t *testing.T) {
+	for name, asked := range map[string]bool{"merging": false, "with an unanswered question": true} {
+		t.Run(name, func(t *testing.T) { fixStepBringsMainIn(t, asked) })
+	}
+}
+
+func fixStepBringsMainIn(t *testing.T, asked bool) {
 	s, h, hub := pullFixture(t, 1, false)
 	cwd := load(t, s, h).State.Runtime.Cwd
 	gitFixture(t, cwd, "push", "-q", "origin", "HEAD:main")
@@ -289,7 +295,11 @@ func TestAFixStepBringsMainIntoTheSamePullRequest(t *testing.T) {
 		r.LookedAt(mission.PullLook{Head: first, Detail: "conflicts with main", Troubles: []mission.Trouble{mission.TroubleConflict}, Reasons: []string{"It conflicts with main."}})
 	})
 
-	captain := "captain-" + crewSlug
+	captain, after := "captain-"+crewSlug, mission.StatusMerging
+	if asked {
+		stepCLI(t, s, captain, "ask", h, "--text", "Please merge it", "--to", "commander")
+		after = mission.StatusWaiting
+	}
 	for actor, code := range map[string]string{"captain-other": "forbidden", stepActor: "forbidden", "general": "forbidden"} {
 		_, e := generalCLI(t, s, "fix", h, "--text", "Take main in", "--as", actor)
 		wantCode(t, e, code)
@@ -314,7 +324,7 @@ func TestAFixStepBringsMainIntoTheSamePullRequest(t *testing.T) {
 	stepCLI(t, s, stepActor, "complete", h, "S02", "--brief", testBrief(t, successBrief))
 
 	r = load(t, s, h)
-	if r.State.Status != mission.StatusMerging || r.State.PullRequestURL() != pullURL || len(hub.opened(t)) != 1 {
+	if r.State.Status != after || r.State.PullRequestURL() != pullURL || len(hub.opened(t)) != 1 {
 		t.Fatalf("%s %+v, opened %d", r.State.Status, r.State.PullRequest, len(hub.opened(t)))
 	}
 	pushed := gitFixture(t, hub.origin, "rev-parse", branch)
@@ -360,11 +370,23 @@ func TestPullRequestUsesTheTemplateHeadings(t *testing.T) {
 }
 
 func TestAMergingCaptainAsksAndGoesOnWithTheAnswer(t *testing.T) {
+	for name, fixing := range map[string]bool{"while it waits": false, "during a fix": true} {
+		t.Run(name, func(t *testing.T) { captainGoesOnWithTheAnswer(t, fixing) })
+	}
+}
+
+func captainGoesOnWithTheAnswer(t *testing.T, fixing bool) {
 	s, h, _ := pullFixture(t, 1, false)
 	finishStep(t, s, h, "S01")
 	receipt := stepCLI(t, s, "captain-"+crewSlug, "ask", h, "--text", "Who merges this?", "--to", "general").(review.AskReceipt)
 	if r := load(t, s, h); r.State.Status != mission.StatusWaiting || !r.AwaitsMerge() {
 		t.Fatalf("after the question: %s", r.State.Status)
+	}
+	after := mission.StatusMerging
+	if fixing {
+		stepCLI(t, s, "captain-"+crewSlug, "fix", h, "--text", "Take main in")
+		stepClaim(t, s, h, "S02")
+		after = mission.StatusRunning
 	}
 	dir, e := s.Store.Dir(h)
 	must(t, e)
@@ -375,7 +397,7 @@ func TestAMergingCaptainAsksAndGoesOnWithTheAnswer(t *testing.T) {
 	_, e = decisionBus{Store: b, Args: args}.Post(t.Context(), bus.PostInput{Author: ledger.User(), Re: receipt.Message.ID, Text: "I do, merge it."})
 	must(t, e)
 	r := load(t, s, h)
-	if r.State.Status != mission.StatusMerging {
+	if r.State.Status != after || r.State.Question != "" {
 		t.Fatalf("after the answer: %s", r.State.Status)
 	}
 	captain, e := ledger.Actor(ledger.CaptainName(r))

@@ -36,7 +36,7 @@ func (s State) PullRequestURL() string {
 func (s State) PullRequestFailed() bool { return s.PullRequest != nil && s.PullRequest.Error != "" }
 
 func (r Record) Shippable() bool {
-	return (r.State.Status == StatusMerging || r.State.Status == StatusSucceeded) && r.Mission.Kind == "implementation" && r.State.Runtime != nil
+	return (r.State.Merging() || r.State.Status == StatusSucceeded) && r.Mission.Kind == "implementation" && r.State.Runtime != nil
 }
 
 func (s *State) OpenedPullRequest(pr PullRequest) {

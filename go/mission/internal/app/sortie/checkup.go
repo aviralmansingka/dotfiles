@@ -36,7 +36,7 @@ func (s Checkups) Look(now time.Time) error {
 	}
 	var errs []error
 	for _, r := range records {
-		if _, ok := s.commanded(r); !ok || !r.State.Status.AwaitsOutside() {
+		if _, ok := s.commanded(r); !ok || !r.State.AwaitsOutside() {
 			continue
 		}
 		if e := s.look(r, now); e != nil {
@@ -142,6 +142,9 @@ func CheckOrders(r mission.Record) string {
 		fmt.Fprintf(&b, ". It has waited since %s", at.UTC().Format("2006-01-02 15:04 UTC"))
 	}
 	b.WriteString(".\n")
+	if r.State.Question != "" {
+		b.WriteString("Your question to the general has no answer yet. Do not ask it again.\n")
+	}
 	if note != "" {
 		fmt.Fprintf(&b, "Your note then: %s\n", note)
 	}

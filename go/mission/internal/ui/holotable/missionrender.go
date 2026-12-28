@@ -41,7 +41,7 @@ func waitNotice(c MissionCard) string {
 	switch status := mission.MissionStatus(c.Status); {
 	case status == mission.StatusParked:
 		parts = append(parts, parkedIcon+" "+parkedNotice(c))
-	case status == mission.StatusMerging:
+	case status == mission.StatusMerging || status == mission.StatusWaiting && c.Merging != "":
 		parts = append(parts, mergingIcon+" merging", c.Merging, pullName(c.PullURL))
 	case status == mission.StatusRunning && c.Merging != "":
 		return mergingIcon + " " + c.Merging + " · " + pullName(c.PullURL)
@@ -263,6 +263,12 @@ func (m *Model) cardLines(c MissionCard, in int) []string {
 	}
 	l = append(l, right(m.progressBar(c, in-lg.Width(m.ticketText(c))-1), m.ticketText(c), in))
 	cur, ok := m.currentStep(c)
+	var notice []string
+	if text := waitNotice(c); text != "" {
+		for _, row := range wrapWords(text, max(1, in)) {
+			notice = append(notice, muted.Render(row))
+		}
+	}
 	switch c.Lane {
 	case LaneCall:
 		if mission.MissionStatus(c.Status) == mission.StatusFailed {
@@ -278,12 +284,9 @@ func (m *Model) cardLines(c MissionCard, in int) []string {
 				}
 			}
 		}
+		l = append(l, notice...)
 	case LaneRunning:
-		if notice := waitNotice(c); notice != "" {
-			for _, row := range wrapWords(notice, max(1, in)) {
-				l = append(l, muted.Render(row))
-			}
-		}
+		l = append(l, notice...)
 		if mission.MissionStatus(c.Status).AwaitsOutside() {
 			break
 		}

@@ -401,7 +401,7 @@ func laneOf(r mission.Record) Lane {
 		return LaneCall
 	case r.State.Ticket != nil && r.State.Ticket.Conflict != nil:
 		return LaneCall
-	case r.State.Pending != "" || r.State.Question != "" || st == mission.StatusWaiting:
+	case r.State.Pending != "" || r.State.Question != "" && st != mission.StatusRunning || st == mission.StatusWaiting:
 		return LaneCall
 	}
 	for _, cs := range r.State.Checkpoints {
@@ -412,7 +412,7 @@ func laneOf(r mission.Record) Lane {
 	if st == mission.StatusStopped {
 		return LaneReady
 	}
-	if r.State.Active != "" || st == mission.StatusRunning || st == mission.StatusRetrying || st.AwaitsOutside() {
+	if r.State.Active != "" || st == mission.StatusRunning || st == mission.StatusRetrying || r.State.AwaitsOutside() {
 		return LaneRunning
 	}
 	return LaneReady
@@ -469,7 +469,7 @@ func doing(events []mission.Event) string {
 }
 
 func (s *Source) stepWorking(r mission.Record, step string) bool {
-	if r.State.Status == mission.StatusStopped || r.State.Status.AwaitsOutside() {
+	if r.State.Status == mission.StatusStopped || r.State.AwaitsOutside() {
 		return false
 	}
 	var active *mission.Attempt

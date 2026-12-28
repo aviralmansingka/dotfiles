@@ -156,7 +156,13 @@ func TestMissionStates(t *testing.T) {
 		"merging question waiting": func() (mission.Record, mission.Move) {
 			return merging(), mission.Move{Event: "question", Note: "Who merges it?"}
 		},
-		"waiting answer merging":  func() (mission.Record, mission.Move) { return asked(), mv("answer") },
+		"waiting answer merging": func() (mission.Record, mission.Move) { return asked(), mv("answer") },
+		"waiting fix running":    func() (mission.Record, mission.Move) { return asked(), mv("fix") },
+		"running answer running": func() (mission.Record, mission.Move) {
+			r := apply(t, asked(), mv("fix"))
+			r.Mission = two
+			return r, mv("answer")
+		},
 		"merging fix running":     func() (mission.Record, mission.Move) { return merging(), mv("fix") },
 		"merging merge succeeded": func() (mission.Record, mission.Move) { return merging(), mv("merge") },
 		"waiting merge succeeded": func() (mission.Record, mission.Move) { return asked(), mv("merge") },

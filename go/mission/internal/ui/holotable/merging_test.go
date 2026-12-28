@@ -33,15 +33,20 @@ func TestAMergingMissionSaysWhatItWaitsFor(t *testing.T) {
 		}{
 			{mission.StatusMerging, "checks running", at.Add(30 * time.Minute), "merging · checks running · #7 · next check 09:30"},
 			{mission.StatusMerging, "in the merge queue", time.Time{}, "merging · in the merge queue · #7"},
+			{mission.StatusWaiting, "conflicts with main", time.Time{}, "merging · conflicts with main · #7"},
 			{mission.StatusRunning, "fixing a conflict", time.Time{}, "fixing a conflict · #7"},
 		} {
 			card := mergingCard("dotfiles/merging", string(c.status), c.waits)
 			card.NextCheck = c.check
+			lane := "RUNNING"
+			if c.status == mission.StatusWaiting {
+				card.Lane, lane = LaneCall, "YOUR CALL"
+			}
 			src := NewDemoMissions(at)
 			src.cards = []MissionCard{card}
 			m := missionsModel(t, size[0], size[1], src)
 			assertFrame(t, m, size[0], size[1])
-			seesAll(t, m, "RUNNING")
+			seesAll(t, m, lane)
 			seesWrapped(t, m, mergingIcon+" "+c.want)
 			m.msn.open = card.Handle
 			assertFrame(t, m, size[0], size[1])

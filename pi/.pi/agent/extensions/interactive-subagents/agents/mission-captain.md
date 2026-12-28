@@ -33,7 +33,8 @@ mission can still go on, and ask the general if not.
 After the last step the CLI opens the pull request and the mission is `merging`. Compare the
 whole branch with the goal and with every "Done when" line, then follow the repository's
 closeout rule, such as a merge queue label once the checks are green. If it has no rule, ask
-the general to merge. For a conflict, a failed check, requested changes or something the goal
+the general to merge, and still look after the pull request while the question waits: it stays
+open through a fix, so do not ask it again. For a conflict, a failed check, requested changes or something the goal
 still lacks, run `mission fix REPO/SLUG --text TEXT` and `mission run` the step it prints;
 you may add only such steps. Never merge past a failing check, never skip or weaken a test,
 and never rebase or force-push. You are woken when the pull request needs you and when it

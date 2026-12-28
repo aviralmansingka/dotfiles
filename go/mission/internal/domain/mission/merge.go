@@ -47,7 +47,7 @@ func (s State) Waits() (since, note string) {
 	switch {
 	case s.Status == StatusParked && s.Parked != nil:
 		return s.Parked.At, s.Parked.Note
-	case s.Status == StatusMerging && s.Merge != nil:
+	case s.Merging() && s.Merge != nil:
 		return s.Merge.Since, ""
 	}
 	return "", ""
@@ -85,17 +85,27 @@ func (r Record) AwaitsMerge() bool {
 	return false
 }
 
-func (s *State) awaitMerge(at string) {
+func (s State) Merging() bool {
+	return s.Status == StatusMerging || s.Status == StatusWaiting && s.Merge != nil && s.Question != "" && s.Pending == ""
+}
+
+func (s State) AwaitsOutside() bool { return s.Status.AwaitsOutside() || s.Merging() }
+
+func (s *State) awaitMerge(at string) MissionStatus {
 	fresh := Merge{Since: at}
 	if s.Merge != nil {
 		fresh = *s.Merge
 		fresh.Detail, fresh.Troubles = "", nil
 	}
 	s.Merge, s.Current = &fresh, ""
+	if s.Question != "" {
+		return StatusWaiting
+	}
+	return StatusMerging
 }
 
 func (s *State) recordFix(st Step) {
-	if s.Status != StatusMerging || s.Merge == nil || !strings.HasPrefix(st.Title, FixTitle) {
+	if !s.Merging() || s.Merge == nil || !strings.HasPrefix(st.Title, FixTitle) {
 		return
 	}
 	next := *s.Merge
@@ -140,7 +150,7 @@ func (g Merge) leftQueue(look PullLook) bool {
 
 func (r *Record) LookedAt(look PullLook) bool {
 	r.State.MergeNote, r.State.MergeStuck = "", ""
-	if r.State.Status != StatusMerging || r.State.Merge == nil {
+	if !r.State.Merging() || r.State.Merge == nil {
 		return false
 	}
 	old := *r.State.Merge
@@ -258,7 +268,7 @@ func (f Fix) doing() string {
 }
 
 func (r *Record) AskRun(step, run string) (*Attempt, error) {
-	if !r.AwaitsMerge() {
+	if !r.AwaitsMerge() && r.State.Question == "" {
 		return r.State.HeldRun(run)
 	}
 	if run != "" {
@@ -280,7 +290,7 @@ func (s State) LastCheck() string {
 }
 
 func (s *State) PlanCheck(to Checkup) bool {
-	if !s.Status.AwaitsOutside() {
+	if !s.AwaitsOutside() {
 		return false
 	}
 	var next Checkup
@@ -306,7 +316,7 @@ func (s *State) CheckFound(note string) bool {
 }
 
 func (s State) NextCheck() time.Time {
-	if s.Checkup == nil || !s.Status.AwaitsOutside() {
+	if s.Checkup == nil || !s.AwaitsOutside() {
 		return time.Time{}
 	}
 	t, _ := time.Parse(time.RFC3339Nano, s.Checkup.Next)

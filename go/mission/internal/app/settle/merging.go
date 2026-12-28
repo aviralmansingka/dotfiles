@@ -22,7 +22,7 @@ func (s *Settler) merging(ctx context.Context, r mission.Record) (done bool, err
 	if status.Merged {
 		return true, s.merged(r, pullReason(number, status.Item))
 	}
-	if status.URL == "" || r.State.Status != mission.StatusMerging {
+	if status.URL == "" || !r.State.Merging() {
 		return false, err
 	}
 	look := lookAt(status, err != nil)

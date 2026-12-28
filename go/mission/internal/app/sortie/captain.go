@@ -94,8 +94,14 @@ func CaptainOrders(r mission.Record) string {
 			target = r.State.Parked.Target
 		}
 		fmt.Fprintf(&b, "## Parked\n\nThis mission is parked until %s settles. Start nothing: dispatch no trooper and run no step. End your turn and wait for the wake-up. A timed check wakes you too, so you can look yourself and go on with `mission unpark %s --note TEXT`.\n\nWhen woken, read what happened. After a merge, bring the new main into branch %s if the step needs it, then go on. After bad news, decide whether the mission can still go on, and ask the general if not.\n\n", target, h, branch)
-	case mission.StatusMerging:
+	case mission.StatusMerging, mission.StatusWaiting:
+		if !r.State.Merging() {
+			break
+		}
 		fmt.Fprintf(&b, "## Merging\n\nEvery step is done and the mission waits for its pull request: %s. Go on with \"Bring it to its merge\" below.\n\n", cmp.Or(r.State.PullRequestURL(), r.MergeWait()))
+		if r.State.Question != "" {
+			b.WriteString("The general has not answered your question about it yet. Do not ask it again.\n\n")
+		}
 	}
 	b.WriteString("## " + heading + " Before each run, read the step's briefing with `mission steps " + h + " --record`.\n\n")
 	for i, st := range r.Mission.Steps {
@@ -133,7 +139,7 @@ func CaptainOrders(r mission.Record) string {
 After the last step the CLI pushes the branch and opens the pull request. The mission is then `+"`merging`"+`, and you go on:
 
 1. Compare the whole branch with the goal and with every "Done when" line of the brief. If something is missing, add it with `+"`mission fix %[1]s --text TEXT`"+` before you ask for the merge.
-2. Follow the repository's own closeout rule, for example a label that puts the pull request in a merge queue once its checks are green. If it has no such rule, ask the general to merge with `+"`mission ask %[1]s --text TEXT --to commander`"+`.
+2. Follow the repository's own closeout rule, for example a label that puts the pull request in a merge queue once its checks are green. If it has no such rule, ask the general to merge with `+"`mission ask %[1]s --text TEXT --to commander`"+`. You still look after the pull request while the question waits. It stays open through a fix, so do not ask it again.
 3. You are woken when the pull request has a conflict, a failed check or requested changes, when it leaves the merge queue, and when it closes or merges. Read what happened, then act in that turn.
 4. For a conflict, a failed check or requested changes, run `+"`mission fix %[1]s --text TEXT`"+` with what is wrong and what must stay true, then `+"`mission run`"+` the step it prints. A trooper makes the change, and the CLI pushes it to the same pull request. You may add only such steps. Repeat until it merges.
 5. If the pull request did not open, or a push failed, run `+"`mission pr %[1]s`"+`.

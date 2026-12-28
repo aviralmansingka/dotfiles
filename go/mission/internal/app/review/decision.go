@@ -224,7 +224,7 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, order *mi
 			through = order.Through
 		}
 		a.RecordAnswer(eventID, in.Author, in.Text, finger, chain, through)
-		if r.AwaitsMerge() && r.State.Question != "" {
+		if r.State.Question != "" && !r.State.Holds(*a) {
 			return move(r, mission.Move{Event: "answer"}, "general")
 		}
 		return nil

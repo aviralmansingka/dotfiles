@@ -5,6 +5,7 @@ echo 'limit = 50' >"$cwd/search.conf"
 finish "$cwd" S01 "Raise the limit" trooper-search-1
 look() { pull '{"Number":7,"Title":"Speed up search","State":"'"${4:-open}"'","Merged":'"${5:-false}"',"Head":"'"$1"'","Mergeable":'"$2"',"Checks":{"CI result":"'"$3"'"},"Labels":['"${6:-}"']}'; }
 look a1 null ""
+[ -z "${ASK:-}" ] || mission --as captain-search ask app/search --text "Please merge pull request 7." --to commander >/dev/null
 echo ready
 [ "${1:-}" = play ] || exit 0
 (
