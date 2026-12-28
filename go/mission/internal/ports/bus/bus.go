@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -301,6 +302,15 @@ func ValidChannel(p string) error {
 		return fmt.Errorf("%w: channel %q", ErrInvalid, p)
 	}
 	return nil
+}
+
+func (m Message) ReactedBy(actor string) bool {
+	for emoji, actors := range m.Reactions {
+		if emoji != "eyes" && slices.Contains(actors, actor) {
+			return true
+		}
+	}
+	return false
 }
 
 func IsAgent(actor string) bool { return strings.Contains(actor, "/") }

@@ -1,6 +1,7 @@
 package brief
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -35,6 +36,19 @@ func Answer(j bus.DispatchJob, thread []bus.Message, m bus.Message, seen int64, 
 	}
 	fmt.Fprintf(&b, "\nAnswer that message. Print only your reply: mission dispatch posts your output %s as you.\n", out)
 	return b.String()
+}
+
+func Wordless(ctx context.Context, thread func(context.Context, bus.DispatchJob) ([]bus.Message, error), j bus.DispatchJob, harness string) (bus.Message, error) {
+	msgs, err := thread(ctx, j)
+	if err != nil {
+		return bus.Message{}, err
+	}
+	for _, m := range msgs {
+		if m.ID == j.Message && !bus.IsAgent(m.Author) && m.ReactedBy(j.Actor) {
+			return m, nil
+		}
+	}
+	return bus.Message{}, fmt.Errorf("%s printed no reply", harness)
 }
 
 func SoFar(j bus.DispatchJob, thread []bus.Message, m bus.Message, seen int64) string {

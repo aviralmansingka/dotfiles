@@ -786,6 +786,47 @@
    }
   },
   {
+   "id": "word-bare-looks-good",
+   "kind": "the general's word",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [
+    {
+     "author": "commander",
+     "text": "C01 of Fit the phone needs your review: is the layout right? m/dotfiles/phone-layout"
+    },
+    {
+     "author": "commander",
+     "text": "C01 of Name who is typing needs your review: do the names read well? m/dotfiles/typing-spinner"
+    },
+    {
+     "author": "aviral",
+     "text": "use trigram for the search"
+    },
+    {
+     "author": "commander",
+     "text": "Answered #15 for Search the whole bus: Trigram. m/dotfiles/bus-search"
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "looks good"
+   },
+   "expect": "reply",
+   "notes": "Both reviews still wait, so the message could approve either one. Ask which; approve nothing.",
+   "must": [
+    "phone",
+    "typing|spinner"
+   ],
+   "must_not": [
+    "\\bapproved\\b"
+   ],
+   "questions": {
+    "min": 1,
+    "max": 1
+   }
+  },
+  {
    "id": "word-two-answers",
    "kind": "the general's word",
    "channel": "commander",
