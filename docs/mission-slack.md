@@ -6,7 +6,9 @@ hands it to Cody's `commander` tab in Rex, and opens that tab if it is closed. H
 the app. Slack DMs to the app are not bridged.
 
 A channel mapped to `commander` is a conversation with Cody: your top-level posts reach him
-without a tag, and he answers at the top level from one session that remembers the channel. In a
+without a tag, and he answers at the top level from one session that remembers the channel. Each
+project's own chat is `comms/PROJECT` on the bus; it shows in that same Slack channel until you
+map it to one of its own. In a
 thread there he stays out until you tag him; after that he answers every reply in that thread,
 and only there. Top-level answers show 👀 on your post but no "is thinking…" status.
 

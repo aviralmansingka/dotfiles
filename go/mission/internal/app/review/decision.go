@@ -98,11 +98,11 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func
 		if err != nil {
 			return zero, false, err
 		}
-		if len(roots) > 0 && roots[0].Channel == "commander" && roots[0].Labels["mission.reason"] == "decision" {
+		if len(roots) > 0 && bus.IsCommanderChat(roots[0].Channel) && roots[0].Labels["mission.reason"] == "decision" {
 			question = roots[0]
 		}
 	}
-	general := question.Channel == "commander" && question.Re == 0 && question.Labels["mission.reason"] == "decision"
+	general := bus.IsCommanderChat(question.Channel) && question.Re == 0 && question.Labels["mission.reason"] == "decision"
 	if !explicit && (!general || strings.Contains(in.Author, "/") || !slices.Contains(question.Mentions, in.Author) || in.Labels["kind"] != "") {
 		return zero, false, nil
 	}

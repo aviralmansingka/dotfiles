@@ -125,16 +125,20 @@ func RunDelegation(t *testing.T, s bus.Store, q bus.DispatchQueue, d bus.Delegat
 		}
 	})
 
+	chat := bus.CommanderChat("Mission Control")
 	t.Run("RecipientReplyAcknowledgesOnce", func(t *testing.T) {
-		source := post(t, s, bus.PostInput{Channel: bus.CommanderChannel, Author: "ana", Text: "Check the spinner."})
+		source := post(t, s, bus.PostInput{Channel: chat, Author: "ana", Text: "Check the spinner."})
 		res := ok(d.Delegate(ctx, bus.DelegateInput{Sender: "ana/commander", Recipient: "ana/trooper-typing-spinner-1", Source: source.ID, Channel: "m/dotfiles/typing-spinner", Mission: "dotfiles/typing-spinner"})).get(t)
+		if res.Receipt.Channel != chat {
+			t.Fatalf("receipt = %+v, want it in %s", res.Receipt, chat)
+		}
 		reply := post(t, s, bus.PostInput{Channel: "m/dotfiles/typing-spinner", Re: res.Delegation.Delivery, Author: res.Delegation.Recipient, Text: "CI is green."})
 		got := ok(d.DelegationOf(ctx, source.ID)).get(t)
 		if got.State != bus.DelegationAcknowledged {
 			t.Fatalf("state = %q, want %q", got.State, bus.DelegationAcknowledged)
 		}
 		acks := 0
-		for _, m := range ok(s.Read(ctx, bus.ReadFilter{Channel: bus.CommanderChannel, Limit: 1000})).get(t) {
+		for _, m := range ok(s.Read(ctx, bus.ReadFilter{Channel: chat, Limit: 1000})).get(t) {
 			if m.Labels["kind"] != "delegation-ack" || m.Labels["delegation.source"] != itoa(source.ID) {
 				continue
 			}
@@ -148,7 +152,7 @@ func RunDelegation(t *testing.T, s bus.Store, q bus.DispatchQueue, d bus.Delegat
 		}
 		post(t, s, bus.PostInput{Channel: "m/dotfiles/typing-spinner", Re: res.Delegation.Delivery, Author: res.Delegation.Recipient, Text: "One more detail."})
 		acks = 0
-		for _, m := range ok(s.Read(ctx, bus.ReadFilter{Channel: bus.CommanderChannel, Limit: 1000})).get(t) {
+		for _, m := range ok(s.Read(ctx, bus.ReadFilter{Channel: chat, Limit: 1000})).get(t) {
 			if m.Labels["kind"] == "delegation-ack" && m.Labels["delegation.source"] == itoa(source.ID) {
 				acks++
 			}
@@ -163,12 +167,12 @@ func RunDelegation(t *testing.T, s bus.Store, q bus.DispatchQueue, d bus.Delegat
 		if !hasBlocker {
 			t.Fatal("store has no delegation blocker")
 		}
-		source := post(t, s, bus.PostInput{Channel: bus.CommanderChannel, Author: "ana", Text: "Ask the reboot captain for an update."})
+		source := post(t, s, bus.PostInput{Channel: chat, Author: "ana", Text: "Ask the reboot captain for an update."})
 		res := ok(d.Delegate(ctx, bus.DelegateInput{Sender: "ana/commander", Recipient: "ana/captain-typing-spinner", Source: source.ID, Channel: "m/dotfiles/typing-spinner", Mission: "dotfiles/typing-spinner"})).get(t)
 		reason := "its worktree /gone no longer exists (mission dotfiles/typing-spinner is succeeded)"
 		first, dup, err := blocker.BlockDelegation(ctx, source.ID, "srv717581", reason)
 		noErr(t, err)
-		if dup || first.Channel != bus.CommanderChannel || first.Author != "ana/commander" || first.Labels["kind"] != "delegation-blocked" || first.Labels["delegation.host"] != "srv717581" || first.Labels["delegation.target"] != res.Delegation.Recipient || !strings.Contains(first.Text, "@captain-typing-spinner") || !strings.Contains(first.Text, "srv717581") || !strings.Contains(first.Text, "/gone") {
+		if dup || first.Channel != chat || first.Author != "ana/commander" || first.Labels["kind"] != "delegation-blocked" || first.Labels["delegation.host"] != "srv717581" || first.Labels["delegation.target"] != res.Delegation.Recipient || !strings.Contains(first.Text, "@captain-typing-spinner") || !strings.Contains(first.Text, "srv717581") || !strings.Contains(first.Text, "/gone") {
 			t.Fatalf("blocker = %+v duplicate=%v", first, dup)
 		}
 		if got := ok(d.DelegationOf(ctx, source.ID)).get(t); got.State != bus.DelegationBlocked {
@@ -180,7 +184,7 @@ func RunDelegation(t *testing.T, s bus.Store, q bus.DispatchQueue, d bus.Delegat
 			t.Fatalf("second block = %+v duplicate=%v", again, dup)
 		}
 		count := 0
-		for _, m := range ok(s.Read(ctx, bus.ReadFilter{Channel: bus.CommanderChannel, Limit: 1000})).get(t) {
+		for _, m := range ok(s.Read(ctx, bus.ReadFilter{Channel: chat, Limit: 1000})).get(t) {
 			if m.Labels["kind"] == "delegation-blocked" && m.Labels["delegation.source"] == itoa(source.ID) {
 				count++
 			}
