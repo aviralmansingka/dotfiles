@@ -83,6 +83,18 @@ func (d *DemoMissions) SendBack(handle, checkpoint, _, _ string) (string, error)
 	return checkpoint + " sent back; its step starts over", d.settleGate(handle, checkpoint, "changes_requested")
 }
 
+func (d *DemoMissions) Work(ctx context.Context) {
+	doing := []string{"Reading tabs.go", "Editing tabs.go", "Running go test", "Editing tabs_test.go"}
+	for i := 1; ; i++ {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(4 * time.Second):
+			d.edit("dotfiles/rex-tabs", "S02", func(s *MissionStep) { s.Doing = doing[i%len(doing)] })
+		}
+	}
+}
+
 func (d *DemoMissions) settleGate(handle, checkpoint, status string) error {
 	return d.thread(handle, func(c *MissionCard) error {
 		g := slices.IndexFunc(c.Gates, func(g MissionGate) bool { return g.ID == checkpoint && g.Status == "pending" })
@@ -191,9 +203,10 @@ func (d *DemoMissions) edit(handle, step string, change func(*MissionStep)) erro
 
 func demoMissionCards(now time.Time) []MissionCard {
 	at := func(d time.Duration) time.Time { return now.Add(-d) }
+	times := map[string][2]time.Duration{"S01": {118 * time.Minute, 96 * time.Minute}, "S02": {94 * time.Minute, 62 * time.Minute}}
 	passed := func(id, title, harness, model string, checks ...string) MissionStep {
 		s := MissionStep{ID: id, Title: title, Status: "passed", Harness: harness, Model: model, Budget: 3, Frozen: "it is merged and frozen", Judged: "it is merged and frozen",
-			Attempts: []MissionAttempt{{ID: "run-1", Model: model, Status: "succeeded", Started: at(3 * time.Hour)}}}
+			Attempts: []MissionAttempt{{ID: "run-1", Model: model, Status: "succeeded", Started: at(times[id][0]), Ended: at(times[id][1])}}}
 		s.Checks = []MissionCheck{{Name: "nonempty-artifact", Verdict: "passed"}}
 		for _, c := range checks {
 			s.Checks = append(s.Checks, MissionCheck{Name: c, Verdict: "passed"})
@@ -228,7 +241,7 @@ func demoMissionCards(now time.Time) []MissionCard {
 					Acceptance: "A step edit lands on the bus; an edit to a running step is refused and reverted.",
 					Checks:     []MissionCheck{{Name: "nonempty-artifact", Verdict: "passed"}, {Name: "cmd: go test ./internal/app/trackersync/...", Verdict: "failed"}, {Name: "cmd: go test -run Redefine ./internal/domain/...", Verdict: "passed"}},
 					Attempts: []MissionAttempt{
-						{ID: "run-3", Model: "claude-sonnet-5-5", Agent: "trooper-tracker-sync-4", Status: "failed", Note: "TestConflict", Started: at(55 * time.Minute)},
+						{ID: "run-3", Model: "claude-sonnet-5-5", Agent: "trooper-tracker-sync-4", Status: "failed", Note: "TestConflict", Started: at(55 * time.Minute), Ended: at(14 * time.Minute)},
 						{ID: "run-4", Model: "claude-sonnet-5-5", Agent: "trooper-tracker-sync-4", Status: "running", Started: at(12 * time.Minute), Active: true},
 					}},
 				waiting("S04", "Revert refused edits with a comment", "codex", "gpt-5-codex", "cmd: go test ./internal/adapters/github/..."),
@@ -253,7 +266,7 @@ func demoMissionCards(now time.Time) []MissionCard {
 			Goal: "Every worktree opens as a tab in the repo's Rex session.", Ticket: "#934", Captain: "captain-rex-tabs", Revision: 3, Created: at(3 * time.Hour),
 			Steps: []MissionStep{
 				passed("S01", "Tab registry", "codex", "gpt-5-codex"),
-				{ID: "S02", Title: "Reuse an open tab", Needs: []string{"S01"}, Status: "running", Live: true, Working: true, Harness: "claude", Model: "claude-opus-5-5", Running: "claude-opus-5-5",
+				{ID: "S02", Title: "Reuse an open tab", Needs: []string{"S01"}, Status: "running", Live: true, Working: true, Harness: "claude", Model: "claude-opus-5-5", Running: "claude-opus-5-5", Doing: "Reading tabs.go",
 					Agent: "trooper-rex-tabs-1", Budget: 3, Checks: []MissionCheck{{Name: "cmd: go test ./internal/adapters/rex/..."}},
 					Attempts: []MissionAttempt{{ID: "run-2", Model: "claude-opus-5-5", Agent: "trooper-rex-tabs-1", Status: "running", Started: at(20 * time.Minute), Active: true}}},
 				{ID: "S03", Title: "Name tabs after their branch", Needs: []string{"S01"}, Status: "running", Live: true, Harness: "codex", Model: "gpt-5-codex", Running: "gpt-5-codex",

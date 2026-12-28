@@ -20,7 +20,10 @@ const (
 	missionBarH = 3
 )
 
-var gliding = harmonica.NewSpring(harmonica.FPS(frameRate), 7, 1)
+var (
+	gliding = harmonica.NewSpring(harmonica.FPS(frameRate), 7, 1)
+	glowing = harmonica.NewSpring(harmonica.FPS(frameRate), 5, 1)
+)
 
 type missionNews struct {
 	text string
@@ -30,8 +33,66 @@ type missionNews struct {
 type cardSpot struct{ x, y int }
 
 type cardMove struct {
+	glow, glide spring
+	from        cardSpot
+	lane        MissionLane
+}
+
+type typedLine struct {
 	spring
-	from cardSpot
+	text string
+}
+
+func (m *Model) typedOut(key, text string, w int) string {
+	t := m.motion.typed[key]
+	if t == nil {
+		t = &typedLine{text: text}
+		t.aim(true, true)
+		m.motion.typed[key] = t
+	}
+	if t.text != text {
+		t.text, t.pos, t.vel, t.k = text, 0, 0, &gliding
+		t.aim(true, m.motion.off)
+	}
+	shown := []rune(ansi.Truncate(text, w, "…"))
+	n := eased(t.pos, len(shown))
+	out := m.pal.fg(m.pal.text).Render(string(shown[:n]))
+	if n < len(shown) {
+		out += m.pal.fg(m.pal.insert).Render("▌")
+	}
+	return out
+}
+
+func (m *Model) litStops(c MissionCard, n int) int {
+	if mv := m.motion.cards[c.Handle]; mv != nil && mv.glow.moving() {
+		return eased(mv.glow.pos, n)
+	}
+	return n
+}
+
+func (m *Model) stepCards() {
+	spots := map[string]cardSpot(nil)
+	for handle, mv := range m.motion.cards {
+		switch {
+		case mv.glow.moving() || mv.glide.moving():
+		case mv.lane != "":
+			if spots == nil {
+				spots = m.cardSpots()
+			}
+			if from, ok := spots[handle]; ok {
+				mv.from, mv.glide = from, spring{to: 1, k: &gliding}
+			}
+			i := slices.IndexFunc(m.msn.cards, func(c MissionCard) bool { return c.Handle == handle })
+			if i >= 0 {
+				m.msn.cards[i].Lane = mv.lane
+			}
+			mv.lane = ""
+			m.keepMissionSel()
+			m.rebuildSide()
+		default:
+			delete(m.motion.cards, handle)
+		}
+	}
 }
 
 func (m *Model) cardSpots() map[string]cardSpot {
@@ -69,23 +130,35 @@ func (m *Model) spots(w, h int) map[string]cardSpot {
 	return out
 }
 
-func (m *Model) noteChanges(was []MissionCard, before map[string]cardSpot) {
+func (m *Model) noteChanges(was, is []MissionCard) {
 	if was == nil {
 		return
 	}
-	for _, c := range m.msn.cards {
-		i := slices.IndexFunc(was, func(o MissionCard) bool { return o.Handle == c.Handle })
-		if i < 0 {
+	watched := m.cardSpots()
+	for i, c := range is {
+		j := slices.IndexFunc(was, func(o MissionCard) bool { return o.Handle == c.Handle })
+		if j < 0 {
 			continue
 		}
-		if text := changeText(was[i], c); text != "" {
+		text := changeText(was[j], c)
+		if text != "" {
 			if m.msn.news == nil {
 				m.msn.news = map[string]missionNews{}
 			}
 			m.msn.news[c.Handle] = missionNews{text, now()}
 		}
-		if from, ok := before[c.Handle]; ok && was[i].Lane != c.Lane && !m.motion.off {
-			m.motion.cards[c.Handle] = &cardMove{spring{to: 1, k: &gliding}, from}
+		if _, on := watched[c.Handle]; !on || m.motion.off || m.tick == nil {
+			delete(m.motion.cards, c.Handle)
+			continue
+		}
+		moved := was[j].Lane != c.Lane
+		mv := m.motion.cards[c.Handle]
+		if mv == nil && (moved || text != "") {
+			mv = &cardMove{glow: spring{to: 1, k: &glowing}}
+			m.motion.cards[c.Handle] = mv
+		}
+		if moved {
+			mv.lane, is[i].Lane = c.Lane, was[j].Lane
 		}
 	}
 }
@@ -132,13 +205,22 @@ func (m *Model) drawMoves(rows []string, w, h int) {
 	}
 	for _, c := range m.boardOrder() {
 		mv, to := m.motion.cards[c.Handle], spots[c.Handle]
-		if mv == nil || !mv.moving() {
-			delete(m.motion.cards, c.Handle)
-			continue
+		switch {
+		case mv == nil:
+		case mv.glow.moving():
+			saved := m.pal
+			tone := m.pal.accent
+			if int(mv.glow.pos*6)%2 == 0 {
+				tone = m.pal.stateClaimed
+			}
+			m.pal.frame, m.pal.frameFocus = tone, tone
+			put(m.missionCard(c, cw, true), to.x, to.y)
+			m.pal = saved
+		case mv.glide.moving():
+			card := m.missionCard(c, cw, true)
+			put(slices.Repeat([]string{strings.Repeat(" ", cw)}, len(card)), to.x, to.y)
+			put(card, mv.from.x+eased(mv.glide.pos, to.x-mv.from.x), mv.from.y+eased(mv.glide.pos, to.y-mv.from.y))
 		}
-		card := m.missionCard(c, cw, true)
-		put(slices.Repeat([]string{strings.Repeat(" ", cw)}, len(card)), to.x, to.y)
-		put(card, mv.from.x+eased(mv.pos, to.x-mv.from.x), mv.from.y+eased(mv.pos, to.y-mv.from.y))
 	}
 }
 
@@ -153,6 +235,9 @@ func (m *Model) lanesBottom(w int) int {
 
 func (m *Model) missionPeek(w, h int) []string {
 	c, _, _ := m.selectedCard()
+	if rows := m.timeline(c, w-4, h-2); rows != nil {
+		return strings.Split(m.box(w, h, c.Title, strings.Join(rows, "\n"), false), "\n")
+	}
 	in, lw := w-4, stepCols(w-4)
 	body := []string{fit(m.pal.fg(m.pal.text).Render(ansi.Truncate(c.Goal, in, "…")), in), ""}
 	at := focusStep(c)
@@ -202,8 +287,8 @@ func (m *Model) missionBar() []barButton {
 		return []barButton{{"New mission", false, m.newMission}, {done, false, run(m.toggleDone)}, more}
 	}
 	bar := []barButton{{"Chat", false, func() tea.Cmd { return m.openChat(c) }}, more}
-	if _, waits := pendingGate(c); waits {
-		return append([]barButton{{"Answer", true, m.answerMission}}, bar...)
+	if g, waits := pendingGate(c); waits {
+		return append(m.gateButtons(c, g), more)
 	}
 	if n := len(pendingEdits(c)); n > 0 {
 		return append([]barButton{{fmt.Sprintf("Review %d", n), true, run(m.openEdits)}}, bar...)
@@ -212,6 +297,13 @@ func (m *Model) missionBar() []barButton {
 		return append([]barButton{{strings.ToUpper(mv.hint[:1]) + mv.hint[1:], mv.needs != "retry", func() tea.Cmd { return m.makeMove(c, mv) }}}, bar...)
 	}
 	return bar
+}
+
+func (m *Model) gateButtons(c MissionCard, g MissionGate) []barButton {
+	return []barButton{
+		{"Approve", true, func() tea.Cmd { return m.approve(c.Handle, g.ID) }},
+		{"Changes", false, func() tea.Cmd { return m.startDecide(c.Handle, g.ID, false) }},
+	}
 }
 
 func barWidths(bar []barButton, w int) []int {
@@ -282,12 +374,16 @@ func (m *Model) tapMissionBar(i int) tea.Cmd {
 	return bar[i].act()
 }
 
-func (m *Model) tapMissionAnswer(row int) tea.Cmd {
+func (m *Model) tapMissionAnswer(row, button int) tea.Cmd {
 	m.focus = PaneMain
 	cards := m.boardOrder()
 	if row < 0 || row >= len(cards) || m.msn.pick != nil || m.msn.note != nil {
 		return nil
 	}
 	m.msn.sel = cards[row].Handle
-	return m.answerMission()
+	g, waits := pendingGate(cards[row])
+	if !waits {
+		return nil
+	}
+	return m.gateButtons(cards[row], g)[button].act()
 }

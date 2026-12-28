@@ -88,7 +88,7 @@ func normalizedDots(m *Model, frame string) string {
 	claimed := "\x1b[" + fgParams(m.pal.stateClaimed) + "m◉"
 	faint := "\x1b[" + fgParams(m.pal.faint) + "m◉"
 	plain := "\x1b[38;2;1;1;1m◉"
-	for _, mark := range []string{"◉", "▰"} {
+	for _, mark := range []string{"◉", "▇"} {
 		frame = strings.ReplaceAll(frame, strings.TrimSuffix(claimed, "◉")+mark, strings.TrimSuffix(plain, "◉")+mark)
 		frame = strings.ReplaceAll(frame, strings.TrimSuffix(faint, "◉")+mark, strings.TrimSuffix(plain, "◉")+mark)
 	}

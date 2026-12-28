@@ -440,7 +440,7 @@ func (m *Model) click(h hit) tea.Cmd {
 			m.toggleRepos()
 		}
 	case zoneMissionAnswer:
-		return m.tapMissionAnswer(h.row)
+		return m.tapMissionAnswer(h.row, h.col)
 	case zoneMissionBar:
 		return m.tapMissionBar(h.row)
 	case zoneMissionBack:

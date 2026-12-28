@@ -71,22 +71,20 @@ func TestStepRail(t *testing.T) {
 }
 
 func TestMissionPageDrawsTheStepGraph(t *testing.T) {
-	for _, size := range [][2]int{{160, 45}, {50, 45}} {
-		m := missionsModel(t, size[0], size[1], NewDemoMissions(time.Now()))
-		m.msn.open, m.msn.step = "dotfiles/rex-tabs", 5
-		assertFrame(t, m, size[0], size[1])
-		screen := screenText(m)
-		for _, want := range []string{"├─╮", "│ ◉   S02 Reuse an open tab", "◉ │   S03 Name tabs", "├─╯", "◌     S06 Drive tape", "NEEDS", "◉ S03 Name tabs after their branch  running"} {
-			if !strings.Contains(screen, want) {
-				t.Errorf("%v: the page lacks %q:\n%s", size, want, screen)
-			}
+	m := missionsModel(t, 160, 45, NewDemoMissions(time.Now()))
+	m.msn.open, m.msn.step = "dotfiles/rex-tabs", 5
+	assertFrame(t, m, 160, 45)
+	screen := screenText(m)
+	for _, want := range []string{"├─╮", "│ ◉   S02 Reuse an open tab", "◉ │   S03 Name tabs", "├─╯", "◌     S06 Drive tape", "NEEDS", "◉ S03 Name tabs after their branch  running"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the page lacks %q:\n%s", want, screen)
 		}
 	}
 }
 
 func TestACardListsEveryRunningStep(t *testing.T) {
 	screen := screenText(missionsModel(t, 160, 45, NewDemoMissions(time.Now())))
-	for _, want := range []string{"◉ S02 Reuse an open tab", "◉ S03 Name tabs after their branch", "claude-opus-5-5", "gpt-5-codex · quiet"} {
+	for _, want := range []string{"◉ S02 Reuse an open tab", "◉ S03 Name tabs after their branch", "› Reading tabs.go", "gpt-5-codex · quiet"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("the board lacks %q:\n%s", want, screen)
 		}

@@ -209,6 +209,7 @@ func cmdHolotable(a Args, parseErr error) int {
 		}
 		go tasks.Run(ctx, every)
 		demo := holotable.NewDemoMissions(time.Now())
+		go demo.Work(ctx)
 		opts = append(opts, holotable.WithCheckpoints(demo), holotable.WithTasks(tasks), holotable.WithProjects(holotable.NewDemoProjects()), holotable.WithMissions(demo), holotable.WithMissionRepo("dotfiles"), holotable.WithTickets(holotable.NewDemoTickets(time.Now())))
 	}
 	if !a.Has("demo") {

@@ -70,6 +70,7 @@ type Step struct {
 	Harness    string
 	Model      string
 	Running    string
+	Doing      string
 	Live       bool
 	Working    bool
 	Frozen     string
@@ -95,6 +96,7 @@ type Attempt struct {
 	Status  string
 	Note    string
 	Started time.Time
+	Ended   time.Time
 	Active  bool
 }
 
@@ -433,15 +435,31 @@ func stepOf(r mission.Record, st mission.Step) Step {
 		}
 		last = a
 		at := Attempt{ID: a.ID, Model: a.RunModel(), Agent: a.Agent, Status: shown(string(a.Status), mission.Active(*a)), Note: a.RetryNote,
-			Started: parse(a.Started), Active: mission.Active(*a) && !stopped}
+			Started: parse(a.Started), Ended: parse(a.Ended), Active: mission.Active(*a) && !stopped}
 		s.Attempts = append(s.Attempts, at)
 		if at.Active {
 			s.Live, s.Running, s.Agent = true, at.Model, a.Agent
+			s.Doing = doing(a.Events)
 		}
 	}
 	s.Checks = checksOf(st, last)
 	s.Frozen, s.Retry = frozenBy(r, st.ID), mission.Allows(r, "retry", st.ID)
 	return s
+}
+
+func doing(events []mission.Event) string {
+	for _, e := range slices.Backward(events) {
+		switch e.Type {
+		case "agent-settled", "session-end":
+			return ""
+		case "tool-start":
+			if e.Summary == "" || strings.HasPrefix(e.Summary, "Tool call ") {
+				return strings.TrimSpace("Using " + e.Tool)
+			}
+			return e.Summary
+		}
+	}
+	return ""
 }
 
 func (s *Source) stepWorking(r mission.Record, step string) bool {

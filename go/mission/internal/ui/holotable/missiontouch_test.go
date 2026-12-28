@@ -32,6 +32,7 @@ func TestPhoneTapOpensAMissionAndItsSteps(t *testing.T) {
 		t.Fatalf("a tap opened %q:\n%s", m.msn.open, screenText(m))
 	}
 	assertFrame(t, m, 48, 40)
+	touch(t, m, tapSteps(cellOf(t, m, "▸ 1 step to go"))...)
 	touch(t, m, tapSteps(cellOf(t, m, "S02 Second half"))...)
 	if m.msn.step != 1 || !strings.Contains(screenText(m), "S02 · Second half") {
 		t.Fatalf("a tap left step %d selected:\n%s", m.msn.step, screenText(m))

@@ -107,36 +107,57 @@ func (m *Model) progressBar(c MissionCard, room int) string {
 	}
 	count := m.pal.fg(m.pal.muted).Render(fmt.Sprintf(" %d/%d", done, len(c.Steps)))
 	room -= lg.Width(count)
-	if len(c.Steps) == 0 || len(c.Steps)+len(c.Gates) > room {
+	stops := m.stations(c)
+	if len(stops) == 0 || len(stops) > room {
 		n := max(0, min(8, room))
 		f := done * n / max(1, len(c.Steps))
 		return m.pal.fg(m.pal.accent).Render(strings.Repeat("▰", f)) + m.pal.fg(m.pal.faint).Render(strings.Repeat("▱", n-f)) + count
 	}
-	cells := max(1, min(3, (min(12, room)-len(c.Gates))/len(c.Steps)))
+	track := 0
+	if len(stops) > 1 {
+		track = min(2, (room-len(stops))/(len(stops)-1))
+	}
+	lit := m.litStops(c, len(stops))
 	var b strings.Builder
-	for _, s := range c.Steps {
-		b.WriteString(strings.Repeat(m.stepSegment(s), cells))
-		for _, g := range c.Gates {
-			if g.After == s.ID {
-				b.WriteString(m.gateIcon(g))
-			}
+	for i, s := range stops {
+		if i > 0 && stops[i-1].done && i < lit {
+			b.WriteString(m.pal.fg(m.pal.accent).Render(strings.Repeat("━", track)))
+		} else if i > 0 {
+			b.WriteString(m.pal.fg(m.pal.faint).Render(strings.Repeat("┄", track)))
+		}
+		if i < lit {
+			b.WriteString(s.shown)
+		} else {
+			b.WriteString(m.pal.fg(m.pal.faint).Render(s.mark))
 		}
 	}
 	return b.String() + count
 }
 
-func (m *Model) stepSegment(s MissionStep) string {
-	switch {
-	case s.Live:
-		return m.pal.fg(m.liveColor(s)).Render("▰")
-	case s.Status == "passed":
-		return m.pal.fg(m.pal.accent).Render("▰")
-	case s.Status == "failed":
-		return m.pal.fg(m.pal.alert).Render("▰")
-	case s.Status == "needs_changes":
-		return m.pal.fg(m.pal.stateBlocked).Render("▰")
+type station struct {
+	mark  string
+	shown string
+	done  bool
+}
+
+func (m *Model) stations(c MissionCard) []station {
+	var out []station
+	for _, s := range c.Steps {
+		st := station{shown: m.stepIcon(s), mark: "○", done: s.Status == "passed"}
+		switch {
+		case st.done:
+			st.mark, st.shown = "●", m.pal.fg(m.pal.accent).Render("●")
+		case !s.Live && s.Status != "failed" && s.Status != "needs_changes":
+			st.shown = m.pal.fg(m.pal.faint).Render("○")
+		}
+		out = append(out, st)
+		for _, g := range c.Gates {
+			if g.After == s.ID {
+				out = append(out, station{mark: "◇", shown: m.gateIcon(g), done: g.Status == "accepted"})
+			}
+		}
 	}
-	return m.pal.fg(m.pal.faint).Render("▱")
+	return out
 }
 
 func (m *Model) stepTitle(s MissionStep, end string, w int) string {
@@ -150,6 +171,13 @@ func (m *Model) liveLines(s MissionStep, w int) []string {
 	since := ""
 	if n := len(s.Attempts); n > 0 && !s.Attempts[n-1].Started.IsZero() {
 		since = muted.Render(ago(s.Attempts[n-1].Started, m.at))
+	}
+	if s.Doing != "" && s.Working {
+		try := ""
+		if len(s.Attempts) > 1 {
+			try = muted.Render(fmt.Sprintf("try %d/%d", len(s.Attempts), s.Budget))
+		}
+		return []string{m.stepTitle(s, since, w), right("  "+muted.Render("› ")+m.typedOut(s.Agent+s.ID, s.Doing, max(1, w-5-lg.Width(try))), try, w)}
 	}
 	fields := []string{m.runsOn(s)}
 	if len(s.Attempts) > 1 {
@@ -204,7 +232,7 @@ func (m *Model) runsOn(s MissionStep) string {
 	return m.pal.fg(m.pal.text).Render(cmp.Or(s.Model, "default"))
 }
 
-func (m *Model) cardLines(c MissionCard, in int, selected bool) []string {
+func (m *Model) cardLines(c MissionCard, in int) []string {
 	bright, muted := m.pal.fg(m.pal.bright).Bold(true), m.pal.fg(m.pal.muted)
 	var l []string
 	for i, t := range wrapWords(c.Title, in) {
@@ -259,18 +287,17 @@ func (m *Model) cardLines(c MissionCard, in int, selected bool) []string {
 	if n, ok := m.msn.news[c.Handle]; ok && m.at.Sub(n.at) < newsFor {
 		l = append(l, right(m.pal.fg(m.pal.accent).Render(n.text), muted.Render(ago(n.at, m.at)), in))
 	}
-	if _, waits := pendingGate(c); waits {
-		row := m.tag(m.pal.stateBlocked, m.pal.pillText, true, " Answer ")
-		if !m.phone() && selected {
-			row += " " + m.keyHints("a", "")
+	if g, waits := pendingGate(c); waits {
+		l = append(l, "")
+		for _, row := range m.missionBarRows(m.gateButtons(c, g), in+2) {
+			l = append(l, cut(row, 1, in+1))
 		}
-		l = append(l, row)
 	}
 	return l
 }
 
 func (m *Model) missionCard(c MissionCard, w int, selected bool) []string {
-	body := m.cardLines(c, w-4, selected)
+	body := m.cardLines(c, w-4)
 	return strings.Split(m.box(w, len(body)+2, "", strings.Join(body, "\n"), selected), "\n")
 }
 
@@ -595,16 +622,8 @@ func stepCols(in int) int { return min(60, in/2) }
 func (m *Model) phoneMission(c MissionCard, in int) (body []string, owners []int) {
 	body = m.conflictLines(c, in)
 	owners = slices.Repeat([]int{-1}, len(body))
-	steps, rows := m.stepList(c, in, m.msn.step)
-	body, owners = append(append(body, steps...), ""), append(owners, rows...)
-	owners = append(owners, -1)
-	for _, l := range m.inspector(c, in, m.msn.step) {
-		owner := -1
-		if strings.Contains(l, tapToChange) {
-			owner = modelRow
-		}
-		body, owners = append(body, l), append(owners, owner)
-	}
+	steps, rows := m.phoneSteps(c, in)
+	body, owners = append(body, steps...), append(owners, rows...)
 	if rows := wrapWords(c.Goal, in); len(rows) > 2 && m.msn.pick == nil {
 		body = append(body, "", inspectorHead(m, "goal"))
 		for _, l := range rows {
@@ -714,10 +733,23 @@ func (m *Model) inspector(c MissionCard, w, step int) []string {
 		return []string{m.pal.fg(m.pal.muted).Render("This mission has no steps yet.")}
 	}
 	s := c.Steps[step]
-	muted, text, bright := m.pal.fg(m.pal.muted), m.pal.fg(m.pal.text), m.pal.fg(m.pal.bright)
+	muted := m.pal.fg(m.pal.muted)
 	out := []string{m.titleStyle(true).Render(s.ID+" · "+s.Title) + "  " + muted.Render(s.Status), ""}
 	out = append(out, m.needsLines(c, s, w)...)
-	if p := m.msn.pick; p != nil {
+	if m.msn.pick != nil {
+		return append(out, m.pickLines(s, w)...)
+	}
+	out = append(out, m.runLines(s, w)...)
+	if len(s.Checks) > 0 {
+		out = append(append(out, "", inspectorHead(m, "verifiers")), m.checkLines(s, w)...)
+	}
+	return append(out, m.historyLines(s, w)...)
+}
+
+func (m *Model) pickLines(s MissionStep, w int) (out []string) {
+	p := m.msn.pick
+	muted, text, bright := m.pal.fg(m.pal.muted), m.pal.fg(m.pal.text), m.pal.fg(m.pal.bright)
+	{
 		out = append(out, inspectorHead(m, "runs on")+muted.Render("   writes the step's "+map[bool]string{false: "harness and model labels", true: "judge_model label"}[p.judge]), "")
 		for _, r := range []struct {
 			judge     bool
@@ -767,6 +799,10 @@ func (m *Model) inspector(c MissionCard, w, step int) []string {
 		out = append(out, muted.Render(fmt.Sprintf("  attempt #%d starts on the new model", len(s.Attempts)+1)))
 		return out
 	}
+}
+
+func (m *Model) runLines(s MissionStep, w int) (out []string) {
+	muted, text, bright := m.pal.fg(m.pal.muted), m.pal.fg(m.pal.text), m.pal.fg(m.pal.bright)
 	change := "   m to change"
 	switch {
 	case m.msn.open == "":
@@ -793,8 +829,12 @@ func (m *Model) inspector(c MissionCard, w, step int) []string {
 		tr += text.Render(cmp.Or(s.Model, "default"))
 	}
 	out = append(out, tr, bright.Render("judge    ")+muted.Render(judgeHarnesses[0]+" · ")+text.Render(cmp.Or(s.Judge, "default")))
-	if len(s.Checks) > 0 {
-		out = append(out, "", inspectorHead(m, "verifiers"))
+	return out
+}
+
+func (m *Model) checkLines(s MissionStep, w int) (out []string) {
+	text := m.pal.fg(m.pal.text)
+	{
 		for _, ch := range s.Checks {
 			for i, l := range wrapWords(m.checkText(ch.Name), w-4) {
 				lead := m.verdictMark(ch.Verdict) + " "
@@ -807,6 +847,11 @@ func (m *Model) inspector(c MissionCard, w, step int) []string {
 			}
 		}
 	}
+	return out
+}
+
+func (m *Model) historyLines(s MissionStep, w int) (out []string) {
+	muted, text := m.pal.fg(m.pal.muted), m.pal.fg(m.pal.text)
 	if s.Acceptance != "" {
 		out = append(out, "", inspectorHead(m, "acceptance"))
 		for _, l := range wrapWords(s.Acceptance, w-2) {

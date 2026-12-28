@@ -66,6 +66,7 @@ type motion struct {
 	max            spring
 	folds          map[foldKey]*spring
 	cards          map[string]*cardMove
+	typed          map[string]*typedLine
 	fling          fling
 	reveals        map[int64]*reveal
 	ticking        bool
@@ -80,7 +81,7 @@ type blinkMsg struct{}
 const blinkPeriod = 600 * time.Millisecond
 
 func newMotion() motion {
-	return motion{off: os.Getenv(MotionEnv) == "off", folds: map[foldKey]*spring{}, cards: map[string]*cardMove{}, max: spring{k: &snappy}, blinkOn: true}
+	return motion{off: os.Getenv(MotionEnv) == "off", folds: map[foldKey]*spring{}, cards: map[string]*cardMove{}, typed: map[string]*typedLine{}, max: spring{k: &snappy}, blinkOn: true}
 }
 
 // fold is how far k's message is unfolded, aiming it at open. A message
@@ -104,7 +105,11 @@ func (mo *motion) springs(each func(*spring)) {
 		each(s)
 	}
 	for _, c := range mo.cards {
-		each(&c.spring)
+		each(&c.glow)
+		each(&c.glide)
+	}
+	for _, t := range mo.typed {
+		each(&t.spring)
 	}
 }
 
