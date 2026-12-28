@@ -110,7 +110,7 @@ func TestPhoneActionBar(t *testing.T) {
 		bar  string
 		rows int
 	}{
-		{40, 20, "       Reply          React     More    ", 1},
+		{40, 20, " ▐     Reply      ▌ ▐ React ▌ ▐ More  ▌ ", 1},
 		{50, 30, "         Reply             React        More      ", 3},
 	} {
 		m := seeded(t, c.w, c.h)
