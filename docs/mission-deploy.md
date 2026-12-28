@@ -222,8 +222,10 @@ current one lives in the bus database (table `credentials`), AES-GCM sealed unde
    with the client, the refresh token and a generated state key through
    `ssh homelab openbao-hosts put-env`. Expected: `authorized the app in <workspace> as <app>`
    and one `wrote secret/shared/mission-linear version N … field(s): …` line.
-3. A new app reaches every public team. Open <https://linear.app/settings/applications>, pick the app, and
-   limit its team access to the teams agents may use.
+3. A new app reaches every public team. Open <https://linear.app/settings/applications>, pick the app
+   under **Authorized applications**, and under **App user**, **Team access** choose **Only select
+   teams…** and the teams agents may use. Press **Update**, then **Confirm**. The app's own **Edit
+   application** form does not have this setting.
 4. List the keys of those teams: `fleet.mission.linearTeams = [ "MTEST" ];` in `nix/hosts/homelab.nix`, and
    merge it. While the app can reach any other team, turns get no Linear token and fail naming that
    team. Then
