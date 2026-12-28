@@ -40,7 +40,7 @@ aws ec2 describe-vpcs --region ap-south-1 --filters Name=is-default,Values=true 
 aws ec2 describe-vpcs --region ap-south-1 --query 'Vpcs[].[VpcId,CidrBlock]' --output text
 aws ec2 describe-subnets --region ap-south-1 --query 'Subnets[].[SubnetId,VpcId,AvailabilityZone]' --output text
 aws ec2 describe-subnets --region ap-south-1 --filters "Name=vpc-id,Values=<vpc-id>" --query 'Subnets[0].SubnetId' --output text
-# The default image root volume is 8 GiB. The block-device mapping above makes
+# The default image root volume is 8 GiB. The block-device mapping below makes
 # it 30 GiB, which the Nix store needs.
 # 3. security group, SSH from your own address only
 aws ec2 create-security-group --region ap-south-1 --group-name probe-ssh --vpc-id <vpc-id>
