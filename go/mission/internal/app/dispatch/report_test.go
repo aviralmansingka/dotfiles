@@ -74,7 +74,7 @@ func TestDispatchReportsEventsOfOneMinuteTogether(t *testing.T) {
 	if len(got) != 1 || got[0].Author != cody || got[0].Re != 0 || len(got[0].Mentions) != 0 {
 		t.Fatalf("want one top-level report: %+v", got)
 	}
-	want := "pong from aviral/commander\n\n1. Yes: today (recommended)\n2. No\n\nm/widgets/login #" + itoa(done.ID) + " #" + itoa(opened.ID) + " · " + pull + "\nm/widgets/search #" + itoa(asked.ID)
+	want := "pong from aviral/commander\n\n1. Yes: today (recommended)\n2. No\n\nm/widgets/login #" + itoa(done.ID) + " #" + itoa(opened.ID) + " · " + pull + "\nm/widgets/search #" + itoa(asked.ID) + " in commander"
 	if got[0].Text != want {
 		t.Fatalf("report:\n%s\nwant:\n%s", got[0].Text, want)
 	}
