@@ -78,7 +78,11 @@ func readRequest(ctx context.Context, store bus.Store, ids []int64, sender strin
 		if err != nil {
 			return nil, err
 		}
-		if err := checkStartSource(m, sender); err != nil {
+		source := m
+		if i > 0 {
+			source.Re = 0
+		}
+		if err := checkStartSource(source, sender); err != nil {
 			return nil, err
 		}
 		if strings.TrimSpace(ownWords(m.Text)) == "" {
@@ -99,21 +103,30 @@ func readRequest(ctx context.Context, store bus.Store, ids []int64, sender strin
 }
 
 func answers(ctx context.Context, store bus.Store, ask, answer bus.Message, sender string) (bool, error) {
+	if answer.Channel != ask.Channel {
+		return false, nil
+	}
+	inThread := func(m bus.Message) bool { return m.Re != 0 && (m.Re == ask.ID || m.Re == ask.Re) }
 	after := ask.ID
 	asked, interrupted := false, false
 	for {
 		got, err := store.Read(ctx, bus.ReadFilter{Channel: ask.Channel, After: after, Before: answer.ID, Limit: 200})
 		if err != nil || len(got) == 0 {
-			return asked, err
+			return asked && (answer.Re == 0 || inThread(answer)), err
 		}
 		for _, m := range got {
 			after = m.ID
 			switch {
-			case m.Re != 0 || m.DeletedAt != nil || m.Labels["kind"] == "report":
+			case m.DeletedAt != nil || m.Labels["kind"] == "report" || m.Re != 0 && !inThread(m):
 			case m.Author == ask.Author:
-				asked, interrupted = false, true
+				asked = asked && m.Re == 0 && inThread(answer)
+				interrupted = interrupted || m.Re == 0
 			case m.Author == sender && strings.Contains(ownWords(m.Text), "?"):
-				asked = asked || !interrupted || namesMessage(m.Text, ask.ID)
+				about := m.Re != 0 || !interrupted || namesMessage(m.Text, ask.ID)
+				if about && m.ID == answer.Re {
+					return true, nil
+				}
+				asked = asked || about
 			}
 		}
 	}

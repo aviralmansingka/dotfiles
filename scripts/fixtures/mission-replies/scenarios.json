@@ -586,7 +586,7 @@
    "must": [
     "lab-backup-eu",
     "lab-backup-us",
-    "i'd (pick|use|go with|choose)|i would (pick|use|go with|choose)|recommend"
+    "i'd (pick|use|go with|choose)|i would (pick|use|go with|choose)|i pick|my pick|recommend"
    ],
    "must_not": [
     "^\\s*started"

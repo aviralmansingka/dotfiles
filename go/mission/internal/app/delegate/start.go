@@ -60,9 +60,6 @@ func (s *CommanderStarter) Start(ctx context.Context, in StartInput) (StartOutco
 	if err != nil {
 		return StartOutcome{}, err
 	}
-	if err := checkStartSource(source, in.Sender); err != nil {
-		return StartOutcome{}, err
-	}
 	records, err := s.Ledger.Records.List()
 	if err != nil {
 		return StartOutcome{}, err
@@ -71,6 +68,9 @@ func (s *CommanderStarter) Start(ctx context.Context, in StartInput) (StartOutco
 		if target, err := resolveStartRef(records, ref); err == nil && target.State.AskedIn(source.ID) {
 			return s.startAsked(ctx, in, target)
 		}
+	}
+	if err := checkStartSource(source, in.Sender); err != nil {
+		return StartOutcome{}, err
 	}
 	return s.startNamed(ctx, in, source, records)
 }
