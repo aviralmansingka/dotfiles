@@ -163,7 +163,7 @@ func TestAAnswersTheOpenThreadsDecision(t *testing.T) {
 	if !m.threadOpen {
 		t.Fatalf("enter did not open the thread")
 	}
-	if !strings.Contains(frameText(m), "Reply… · a answers") {
+	if !strings.Contains(frameText(m), "Reply to the captain · a answers") {
 		t.Fatalf("the reply composer does not point at the decision:\n%s", frameText(m))
 	}
 	press(m, "a")

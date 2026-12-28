@@ -357,16 +357,29 @@ VALUES (?, ?, ?, ?, ?, ?)`, id, i, f.Name, f.ContentType, f.Size, f.SHA256); err
 	if err := deliverMentions(ctx, tx, id, thread, in.Author, reason, at, slices.Collect(maps.Keys(mentions))); err != nil {
 		return bus.PostResult{}, err
 	}
+	addressed := bus.Addressed(channel, in)
+	if addressed && !in.Mirrored {
+		to, err := addressee(ctx, tx, in.Author, channel, root)
+		if err != nil {
+			return bus.PostResult{}, err
+		}
+		if to != "" {
+			if err := deliverMentions(ctx, tx, id, thread, in.Author, bus.UntaggedReason(root), at, []string{to}); err != nil {
+				return bus.PostResult{}, err
+			}
+		}
+	}
+	peopleOnly := addressed || bus.IsAgent(in.Author)
 	if root != 0 {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO inbox(actor, message, reason)
 SELECT actor, ?::bigint, 'thread' FROM follows WHERE thread = ? AND actor <> ? AND (NOT ?::boolean OR strpos(actor, '/') = 0)
-ON CONFLICT DO NOTHING`, id, root, in.Author, bus.IsAgent(in.Author)); err != nil {
+ON CONFLICT DO NOTHING`, id, root, in.Author, peopleOnly); err != nil {
 			return bus.PostResult{}, err
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO inbox(actor, message, reason)
 SELECT actor, ?::bigint, 'channel' FROM follows WHERE channel = ? AND actor <> ? AND (NOT ?::boolean OR strpos(actor, '/') = 0)
-ON CONFLICT DO NOTHING`, id, channel, in.Author, bus.IsAgent(in.Author)); err != nil {
+ON CONFLICT DO NOTHING`, id, channel, in.Author, peopleOnly); err != nil {
 		return bus.PostResult{}, err
 	}
 	if commander, ok := bus.ConversationWith(channel, root, in.Author); ok {
