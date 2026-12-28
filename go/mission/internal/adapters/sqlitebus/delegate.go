@@ -50,91 +50,95 @@ func delegationResult(ctx context.Context, q *sql.Tx, d bus.Delegation, duplicat
 	return res, nil
 }
 
-func (s *Store) Delegate(ctx context.Context, in bus.DelegateInput) (bus.DelegationResult, error) {
-	var out bus.DelegationResult
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		source, err := loadMessage(ctx, tx, in.Source)
+func (s *Store) Delegate(ctx context.Context, ins ...bus.DelegateInput) ([]bus.DelegationResult, error) {
+	ins, err := bus.OneRequest(ins)
+	if err != nil {
+		return nil, err
+	}
+	var out []bus.DelegationResult
+	err = s.tx(ctx, func(tx *sql.Tx) error {
+		out = nil
+		source, err := loadMessage(ctx, tx, ins[0].Source)
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: message %d", bus.ErrNotFound, in.Source)
+			return fmt.Errorf("%w: message %d", bus.ErrNotFound, ins[0].Source)
 		}
 		if err != nil {
 			return err
 		}
-		if err := bus.CheckDelegationSource(source, in.Sender); err != nil {
+		if err := bus.CheckDelegationSource(source, ins[0].Sender); err != nil {
 			return err
 		}
-		if err := bus.CheckDelegationRecipient(in.Sender, in.Recipient); err != nil {
-			return err
-		}
-		if err := bus.ValidChannel(in.Channel); err != nil {
-			return err
-		}
-		if existing, err := loadDelegation(ctx, tx, `source = ?`, in.Source); err == nil {
-			out, err = delegationResult(ctx, tx, existing, true)
-			return err
-		} else if !errors.Is(err, bus.ErrNotFound) {
-			return err
-		}
-		at := s.stamp()
-		n, err := affected(tx.ExecContext(ctx, `INSERT INTO delegations(sender, recipient, source, delivery, receipt, mission, channel, state, created_at)
-VALUES (?, ?, ?, 0, 0, ?, ?, ?, ?) ON CONFLICT(source) DO NOTHING`, in.Sender, in.Recipient, in.Source, in.Mission, in.Channel, bus.DelegationPosted, at))
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			existing, err := loadDelegation(ctx, tx, `source = ?`, in.Source)
+		var sent []bus.Delegation
+		for _, in := range ins {
+			if err := bus.CheckDelegationRecipient(in.Sender, in.Recipient); err != nil {
+				return err
+			}
+			if err := bus.ValidChannel(in.Channel); err != nil {
+				return err
+			}
+			at := s.stamp()
+			n, err := affected(tx.ExecContext(ctx, `INSERT INTO delegations(sender, recipient, source, delivery, receipt, mission, channel, state, created_at)
+VALUES (?, ?, ?, 0, 0, ?, ?, ?, ?) ON CONFLICT(source, recipient, channel) DO NOTHING`, in.Sender, in.Recipient, in.Source, in.Mission, in.Channel, bus.DelegationPosted, at))
 			if err != nil {
 				return err
 			}
-			out, err = delegationResult(ctx, tx, existing, true)
-			return err
+			if n > 0 {
+				if err := s.deliver(ctx, tx, source, in, at); err != nil {
+					return err
+				}
+			}
+			d, err := loadDelegation(ctx, tx, `source = ? AND recipient = ? AND channel = ?`, in.Source, in.Recipient, in.Channel)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				sent = append(sent, d)
+			}
+			out = append(out, bus.DelegationResult{Delegation: d, Duplicate: n == 0})
 		}
-		if err := s.touchActor(ctx, tx, in.Recipient, "", at); err != nil {
-			return err
+		if len(sent) > 0 {
+			receipt, err := s.post(ctx, tx, bus.DelegationReceipt(source, sent), nil)
+			if err != nil {
+				return err
+			}
+			for _, d := range sent {
+				if _, err := tx.ExecContext(ctx, `UPDATE delegations SET receipt = ? WHERE id = ?`, receipt.Message.ID, d.ID); err != nil {
+					return err
+				}
+			}
 		}
-		delivered, err := s.post(ctx, tx, bus.PostInput{
-			Channel:        in.Channel,
-			Author:         in.Sender,
-			Text:           bus.DelegationText(source, in.Note),
-			Labels:         map[string]string{"kind": "delegation", "mission.source": strconv.FormatInt(in.Source, 10), "mission.handle": in.Mission},
-			Mentions:       []string{in.Recipient},
-			Reserved:       true,
-			IdempotencyKey: "delegation/" + strconv.FormatInt(in.Source, 10) + "/delivery",
-		}, nil)
-		if err != nil {
-			return err
+		for i := range out {
+			d, err := loadDelegation(ctx, tx, `id = ?`, out[i].Delegation.ID)
+			if err != nil {
+				return err
+			}
+			if out[i], err = delegationResult(ctx, tx, d, out[i].Duplicate); err != nil {
+				return err
+			}
 		}
-		receipt, err := s.post(ctx, tx, bus.PostInput{
-			Channel: source.Channel,
-			Author:  in.Sender,
-			Text:    bus.DelegationReceipt(in.Source, in.Recipient, delivered.Message.ID),
-			Labels: map[string]string{
-				"kind":                "delegation",
-				"delegation.source":   strconv.FormatInt(in.Source, 10),
-				"delegation.target":   in.Recipient,
-				"delegation.delivery": strconv.FormatInt(delivered.Message.ID, 10),
-			},
-			Reserved:       true,
-			IdempotencyKey: "delegation/" + strconv.FormatInt(in.Source, 10) + "/receipt",
-		}, nil)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE delegations SET delivery = ?, receipt = ? WHERE source = ?`, delivered.Message.ID, receipt.Message.ID, in.Source); err != nil {
-			return err
-		}
-		d, err := loadDelegation(ctx, tx, `source = ?`, in.Source)
-		if err != nil {
-			return err
-		}
-		out, err = delegationResult(ctx, tx, d, false)
-		return err
+		return nil
 	})
 	return out, err
 }
 
-func (s *Store) DelegationOf(ctx context.Context, source int64) (bus.Delegation, error) {
-	return loadDelegation(ctx, s.db, `source = ?`, source)
+func (s *Store) deliver(ctx context.Context, tx *sql.Tx, source bus.Message, in bus.DelegateInput, at string) error {
+	if err := s.touchActor(ctx, tx, in.Recipient, "", at); err != nil {
+		return err
+	}
+	delivered, err := s.post(ctx, tx, bus.PostInput{
+		Channel:        in.Channel,
+		Author:         in.Sender,
+		Text:           bus.DelegationText(source, in.Note),
+		Labels:         map[string]string{"kind": "delegation", "mission.source": strconv.FormatInt(in.Source, 10), "mission.handle": in.Mission},
+		Mentions:       []string{in.Recipient},
+		Reserved:       true,
+		IdempotencyKey: "delegation/" + strconv.FormatInt(in.Source, 10) + "/" + in.Channel + "/" + bus.DelegationProfile(in.Recipient),
+	}, nil)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE delegations SET delivery = ? WHERE source = ? AND recipient = ? AND channel = ?`, delivered.Message.ID, in.Source, in.Recipient, in.Channel)
+	return err
 }
 
 func (s *Store) DelegationByDelivery(ctx context.Context, delivery int64) (bus.Delegation, error) {
@@ -158,8 +162,8 @@ func (s *Store) Delegations(ctx context.Context) ([]bus.Delegation, error) {
 	return out, rows.Err()
 }
 
-func delegationNoticeKey(source int64, kind string) string {
-	return "delegation/" + strconv.FormatInt(source, 10) + "/" + kind
+func delegationNoticeKey(d bus.Delegation, kind string) string {
+	return "delegation/" + strconv.FormatInt(d.Source, 10) + "/" + strconv.FormatInt(d.Delivery, 10) + "/" + kind
 }
 
 func (s *Store) acknowledgeDelegation(ctx context.Context, tx *sql.Tx, id, thread int64, in bus.PostInput) error {
@@ -176,7 +180,7 @@ func (s *Store) acknowledgeDelegation(ctx context.Context, tx *sql.Tx, id, threa
 	if d.State == bus.DelegationAcknowledged {
 		return nil
 	}
-	n, err := affected(tx.ExecContext(ctx, `UPDATE delegations SET state = ? WHERE source = ? AND state <> ?`, bus.DelegationAcknowledged, d.Source, bus.DelegationAcknowledged))
+	n, err := affected(tx.ExecContext(ctx, `UPDATE delegations SET state = ? WHERE id = ? AND state <> ?`, bus.DelegationAcknowledged, d.ID, bus.DelegationAcknowledged))
 	if err != nil || n == 0 {
 		return err
 	}
@@ -196,16 +200,16 @@ func (s *Store) acknowledgeDelegation(ctx context.Context, tx *sql.Tx, id, threa
 			"delegation.reply":    strconv.FormatInt(id, 10),
 		},
 		Reserved:       true,
-		IdempotencyKey: delegationNoticeKey(d.Source, "ack"),
+		IdempotencyKey: delegationNoticeKey(d, "ack"),
 	}, nil)
 	return err
 }
 
-func (s *Store) BlockDelegation(ctx context.Context, source int64, host, reason string) (bus.Message, bool, error) {
+func (s *Store) BlockDelegation(ctx context.Context, delivery int64, host, reason string) (bus.Message, bool, error) {
 	var out bus.Message
 	var duplicate bool
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		d, err := loadDelegation(ctx, tx, `source = ?`, source)
+		d, err := loadDelegation(ctx, tx, `delivery = ?`, delivery)
 		if err != nil {
 			return err
 		}
@@ -214,7 +218,7 @@ func (s *Store) BlockDelegation(ctx context.Context, source int64, host, reason 
 			duplicate = true
 			return err
 		}
-		key := delegationNoticeKey(d.Source, "blocked")
+		key := delegationNoticeKey(d, "blocked")
 		if d.State == bus.DelegationBlocked {
 			var id int64
 			err := tx.QueryRowContext(ctx, `SELECT id FROM messages WHERE author = ? AND idempotency_key = ?`, d.Sender, key).Scan(&id)
@@ -227,7 +231,7 @@ func (s *Store) BlockDelegation(ctx context.Context, source int64, host, reason 
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE delegations SET state = ? WHERE source = ?`, bus.DelegationBlocked, d.Source); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE delegations SET state = ? WHERE id = ?`, bus.DelegationBlocked, d.ID); err != nil {
 			return err
 		}
 		reason = strings.Join(strings.Fields(reason), " ")

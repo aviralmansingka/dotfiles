@@ -62,10 +62,10 @@ func (s *Definer) EditStep(h, id string, updated mission.Step, revision int, res
 	return s.EditMission(h, next, revision, reset)
 }
 
-func (s *Definer) Define(h string, m mission.Mission, revision string) (any, error) {
+func (s *Definer) Define(h string, m mission.Mission, revision string, prepare ...func(*mission.State)) (any, error) {
 	var problem *mission.DomainError
 	if _, e := s.Records.Read(h); errors.As(e, &problem) && problem.Code == "not_found" {
-		return s.Ledger.Create(m)
+		return s.Ledger.Create(m, prepare...)
 	}
 	if p, e := s.Definitions.EditPath(h); e == nil {
 		if _, e := os.Stat(p); e == nil {

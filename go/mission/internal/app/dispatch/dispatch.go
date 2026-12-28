@@ -531,7 +531,7 @@ func (d *Dispatcher) block(ctx context.Context, j bus.DispatchJob, del bus.Deleg
 	reason = oneLine(reason)
 	err := d.insist(j, "block", func(ctx context.Context) error {
 		if b, ok := d.store.(bus.DelegationBlocker); ok {
-			_, _, err := b.BlockDelegation(ctx, del.Source, host, reason)
+			_, _, err := b.BlockDelegation(ctx, del.Delivery, host, reason)
 			return err
 		}
 		source, err := d.store.Read(ctx, bus.ReadFilter{After: del.Source - 1, Before: del.Source + 1, Limit: 1})
@@ -551,7 +551,7 @@ func (d *Dispatcher) block(ctx context.Context, j bus.DispatchJob, del bus.Deleg
 				"delegation.blocker":  reason,
 			},
 			Reserved:       true,
-			IdempotencyKey: "delegation/" + strconv.FormatInt(del.Source, 10) + "/blocked",
+			IdempotencyKey: "delegation/" + strconv.FormatInt(del.Source, 10) + "/" + strconv.FormatInt(del.Delivery, 10) + "/blocked",
 		})
 		return err
 	})
