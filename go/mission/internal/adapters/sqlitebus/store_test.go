@@ -49,6 +49,16 @@ func TestCommanderReport(t *testing.T) {
 	bustest.RunCommanderReport(t, s, s)
 }
 
+func TestMissionAddressee(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
+	bustest.RunMissionAddressee(t, s, s)
+}
+
+func TestLiveCaptain(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
+	bustest.RunLiveCaptain(t, s, s)
+}
+
 func TestPortConformance(t *testing.T) {
 	bustest.Run(t, func(t *testing.T) (bus.Store, func(*testing.T) bus.Store) {
 		path := filepath.Join(t.TempDir(), "bus.db")

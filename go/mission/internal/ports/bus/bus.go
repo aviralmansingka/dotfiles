@@ -153,6 +153,7 @@ type PostInput struct {
 	IdempotencyKey string
 	Reserved       bool
 	Unfollowed     bool
+	Mirrored       bool
 	Attachments    []AttachmentInput
 }
 
@@ -255,6 +256,8 @@ type Store interface {
 	Unfollow(ctx context.Context, actor string, t FollowTarget) error
 	Follows(ctx context.Context, actor string) ([]FollowTarget, error)
 	Watches(ctx context.Context, actor string) ([]FollowTarget, error)
+	Hold(ctx context.Context, actor string, thread int64, holder string) error
+	Addressee(ctx context.Context, author, channel string, thread int64) (string, error)
 	MarkRead(ctx context.Context, actor string, ids []int64) (int, error)
 	MarkReadThrough(ctx context.Context, actor string, through int64) (int, error)
 	MarkUnread(ctx context.Context, actor string, ids []int64) (int, error)
