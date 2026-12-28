@@ -1,6 +1,8 @@
 package holotable
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 	lg "charm.land/lipgloss/v2"
 )
@@ -49,6 +51,12 @@ func (m *Model) tapMissionJump(x, y int) tea.Cmd {
 }
 
 func (m *Model) missionHit(x, y, w, h int) hit {
+	if bar := m.missionBar(); bar != nil {
+		if y >= h-missionBarH {
+			return hit{zone: zoneMissionBar, row: missionBarAt(bar, x, w)}
+		}
+		h -= missionBarH - 1
+	}
 	if y == 1 && x >= w-5 {
 		return hit{zone: zoneMissionFind, row: -1}
 	}
@@ -70,7 +78,39 @@ func (m *Model) missionHit(x, y, w, h int) hit {
 		}
 		y, h = y-top, h-top-1
 	}
+	if row := m.answerRowAt(x, y, w, h); row >= 0 {
+		return hit{zone: zoneMissionAnswer, row: row}
+	}
 	return hit{zone: zoneMission, row: m.missionRowAt(x, y, w, h)}
+}
+
+func (m *Model) boardOwners(x, w, h int) (owners []int, at int) {
+	if m.phone() {
+		cards, owners, sel := m.phoneCards(w)
+		return owners, m.scrolledTo(sel-1, len(cards), h)
+	}
+	lanes := m.visibleLanes()
+	cw := w / len(lanes)
+	if x/cw >= len(lanes) {
+		return nil, 0
+	}
+	_, owners = m.laneColumn(lanes[x/cw], cw)
+	return owners, 0
+}
+
+func (m *Model) answerRowAt(x, y, w, h int) int {
+	if m.msn.open != "" || !m.msn.loaded || y < 0 || y >= h {
+		return -1
+	}
+	owners, at := m.boardOwners(x, w, h)
+	i := y + at
+	if i < 1 || i+1 >= len(owners) || owners[i] < 0 || owners[i] != owners[i+1] || i+2 < len(owners) && owners[i+2] == owners[i] {
+		return -1
+	}
+	if _, waits := pendingGate(m.boardOrder()[owners[i]]); !waits {
+		return -1
+	}
+	return owners[i]
 }
 
 func (m *Model) missionRowAt(x, y, w, h int) int {
@@ -94,7 +134,7 @@ func (m *Model) missionRowAt(x, y, w, h int) int {
 			return at(owners, i+m.scrolledTo(0, len(body), missionRoom(h, head)))
 		}
 		if lw := stepCols(in); x < lw+2 {
-			_, owners := m.stepList(c, lw-2)
+			_, owners := m.stepList(c, lw-2, m.msn.step)
 			return at(owners, i)
 		}
 		return -1
@@ -102,21 +142,21 @@ func (m *Model) missionRowAt(x, y, w, h int) int {
 	if y < 0 || y >= h || !m.msn.loaded {
 		return -1
 	}
-	if m.phone() {
-		cards, owners, sel := m.phoneCards(w)
-		return at(owners, y+m.scrolledTo(sel-1, len(cards), h))
+	if !m.phone() {
+		if low := m.lanesBottom(w); y >= low && h-low >= peekLeast {
+			return slices.IndexFunc(m.boardOrder(), func(c MissionCard) bool { return c.Handle == m.msn.sel })
+		}
 	}
-	lanes := m.visibleLanes()
-	cw := w / len(lanes)
-	if x/cw >= len(lanes) {
-		return -1
-	}
-	_, owners := m.laneColumn(lanes[x/cw], cw)
-	return at(owners, y)
+	owners, from := m.boardOwners(x, w, h)
+	return at(owners, y+from)
 }
 
 func (m *Model) tapMission(row int) tea.Cmd {
 	m.focus = PaneMain
+	if row == modelRow && m.msn.pick == nil && m.msn.note == nil {
+		m.startPick()
+		return nil
+	}
 	if row < 0 || m.msn.pick != nil || m.msn.note != nil {
 		return nil
 	}
@@ -135,6 +175,9 @@ func (m *Model) tapMission(row int) tea.Cmd {
 
 func (m *Model) dragMissions(g gesture) {
 	w, h := m.width, m.height
+	if m.missionBar() != nil {
+		h -= missionBarH - 1
+	}
 	if m.dragBase == nil {
 		if m.hitAt(g.x, g.y).zone != zoneMission || !m.phone() || m.msn.edits {
 			return

@@ -152,7 +152,12 @@ func TestDoneKeyAndTallyToggleOnlyBoardCards(t *testing.T) {
 		hidden := func(tally string) {
 			t.Helper()
 			assertFrame(t, m, size[0], size[1])
-			seesAll(t, m, tally, "d show done", "Work")
+			seesAll(t, m, tally, "Work")
+			if m.phone() {
+				seesAll(t, m, strings.Replace(tally, "✓ d", "D", 1))
+			} else {
+				seesAll(t, m, "d show done")
+			}
 			for _, text := range []string{"DONE", "Shipped", "Dropped", "Archived"} {
 				if strings.Contains(screenText(m), text) {
 					t.Fatalf("%v shows %s:\n%s", size, text, screenText(m))
@@ -164,7 +169,7 @@ func TestDoneKeyAndTallyToggleOnlyBoardCards(t *testing.T) {
 		}
 		hidden("✓ done 2")
 		press(m, "d")
-		seesAll(t, m, "d hide done", "DONE", "Shipped", "Dropped", "✓ done 2")
+		seesAll(t, m, "ide done", "DONE", "Shipped", "Dropped", "✓ done 2")
 		press(m, "l")
 		if m.msn.sel != "dotfiles/ok" {
 			t.Fatalf("%v selected %q instead of a done mission", size, m.msn.sel)
@@ -182,7 +187,7 @@ func TestDoneKeyAndTallyToggleOnlyBoardCards(t *testing.T) {
 			}
 		}
 		toggle()
-		seesAll(t, m, "d hide done", "DONE", "Shipped", "Dropped", "Archived")
+		seesAll(t, m, "ide done", "DONE", "Shipped", "Dropped", "Archived")
 		toggle()
 		hidden("✓ done 3")
 	}

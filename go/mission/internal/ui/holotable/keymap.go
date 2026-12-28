@@ -196,6 +196,7 @@ var screenKeys = map[screenID][]Binding{
 		bind(actLeft, "h l", "previous or next lane", "h", "left"),
 		unlisted(actRight, "l", "right"),
 		bind(actAdvance, "s", "run: start, resume or reopen", "s"),
+		bind(actAnswer, "a", "answer what waits on you", "a"),
 		bind(actNew, "n", "new mission, written in $EDITOR", "n"),
 		bind(actToggleDone, "d", "show or hide finished missions", "d"),
 		bind(actOpenChat, "c", "open the chat", "c"),

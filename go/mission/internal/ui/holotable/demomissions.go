@@ -75,6 +75,34 @@ func (d *DemoMissions) SendBackEdit(_ context.Context, handle string, id int64, 
 	return d.decide(handle, id, proposals.SentBack, feedback, actor)
 }
 
+func (d *DemoMissions) Accept(handle, checkpoint, _, _ string) (string, error) {
+	return checkpoint + " approved; " + handle + " goes on", d.settleGate(handle, checkpoint, "accepted")
+}
+
+func (d *DemoMissions) SendBack(handle, checkpoint, _, _ string) (string, error) {
+	return checkpoint + " sent back; its step starts over", d.settleGate(handle, checkpoint, "changes_requested")
+}
+
+func (d *DemoMissions) settleGate(handle, checkpoint, status string) error {
+	return d.thread(handle, func(c *MissionCard) error {
+		g := slices.IndexFunc(c.Gates, func(g MissionGate) bool { return g.ID == checkpoint && g.Status == "pending" })
+		if g < 0 {
+			return mission.Problem("not_found", "checkpoint %s is not waiting", checkpoint)
+		}
+		c.Gates, c.Steps = slices.Clone(c.Gates), slices.Clone(c.Steps)
+		c.Gates[g].Status, c.Lane, c.Status = status, LaneRunning, "running"
+		next := slices.IndexFunc(c.Steps, func(s MissionStep) bool {
+			return status == "accepted" && s.Status == "pending" || status != "accepted" && s.ID == c.Gates[g].After
+		})
+		if next >= 0 {
+			s := &c.Steps[next]
+			s.Status, s.Live, s.Working, s.Running, s.Frozen, s.Retry = "running", true, true, s.Model, "", true
+			s.Attempts = append(slices.Clone(s.Attempts), MissionAttempt{ID: "run-demo", Model: s.Model, Status: "running", Started: time.Now(), Active: true})
+		}
+		return nil
+	})
+}
+
 func (d *DemoMissions) decide(handle string, id int64, state proposals.State, text, actor string) error {
 	return d.thread(handle, func(c *MissionCard) error {
 		i := slices.IndexFunc(c.Edits, func(n proposals.Note) bool { return n.ID == id && n.Edit != nil })

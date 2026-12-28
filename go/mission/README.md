@@ -725,7 +725,7 @@ phone, a long press opens the same menu.
 | Tags | `r` reply |
 | Tasks | `h` `l` state |
 | Task | `a` accept, resume or unblock |
-| Missions | `h` `l` lane, `s` run, `n` new, `d` show or hide finished, `c` open the chat |
+| Missions | `h` `l` lane, `s` run, `a` answer, `n` new, `d` show or hide finished, `c` open the chat |
 | Mission | `s` run, `a` answer, `m` model, `e` spec edits, `o` open the agent, `c` open the chat |
 | Spec edits | `a` accept or send back, `e` ask Cody |
 | Tickets | `d` open or finished |

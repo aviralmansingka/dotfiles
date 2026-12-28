@@ -86,7 +86,7 @@ func TestMissionPageDrawsTheStepGraph(t *testing.T) {
 
 func TestACardListsEveryRunningStep(t *testing.T) {
 	screen := screenText(missionsModel(t, 160, 45, NewDemoMissions(time.Now())))
-	for _, want := range []string{"◉ S02 claude-opus-5-5", "◉ S03 gpt-5-codex"} {
+	for _, want := range []string{"◉ S02 Reuse an open tab", "◉ S03 Name tabs after their branch", "claude-opus-5-5", "gpt-5-codex · quiet"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("the board lacks %q:\n%s", want, screen)
 		}

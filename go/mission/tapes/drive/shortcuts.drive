@@ -39,7 +39,7 @@ key h
 key Enter
 wait /Judges vote on step output/
 key a
-wait /a Approve C01….*r Ask for changes….*d Its decisions/
+wait /y Approve C01.*a Approve with a note….*r Ask for changes….*d Its decisions/
 capture shortcuts-mission-answer
 key Escape
 sleep 0.3

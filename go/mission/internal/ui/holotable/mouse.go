@@ -78,6 +78,8 @@ const (
 	zoneMissionFind
 	zoneMissionRepos
 	zoneMissionDone
+	zoneMissionBar
+	zoneMissionAnswer
 )
 
 // hit is a mouse cell's zone and the row under it: an index into side,
@@ -416,6 +418,10 @@ func (m *Model) click(h hit) tea.Cmd {
 		} else {
 			m.toggleRepos()
 		}
+	case zoneMissionAnswer:
+		return m.tapMissionAnswer(h.row)
+	case zoneMissionBar:
+		return m.tapMissionBar(h.row)
 	case zoneMissionBack:
 		m.focus = PaneMain
 		m.closeCard()

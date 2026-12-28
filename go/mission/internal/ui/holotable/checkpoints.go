@@ -50,10 +50,10 @@ func actingProfile(actor string) string {
 	return profile
 }
 
-func (m *Model) startDecide(handle, id string, accept bool) tea.Cmd {
+func (m *Model) mayDecide(id string, accept bool) bool {
 	if m.checkpoints == nil {
 		m.flash = "this holotable has no mission ledger to decide " + id
-		return nil
+		return false
 	}
 	action, verb := mission.Action("retry"), "ask for changes on"
 	if accept {
@@ -61,6 +61,33 @@ func (m *Model) startDecide(handle, id string, accept bool) tea.Cmd {
 	}
 	if err := mission.Allow(actingProfile(m.actor), action); err != nil {
 		m.flash = fmt.Sprintf("%s may not %s %s; only the %s may", m.actor, verb, id, mission.Who(action))
+		return false
+	}
+	return true
+}
+
+func (m *Model) approve(handle, id string) tea.Cmd {
+	if !m.mayDecide(id, true) {
+		return nil
+	}
+	return m.decide(deciding{handle: handle, checkpoint: id, accept: true}, "Approved")
+}
+
+func (m *Model) decide(d deciding, note string) tea.Cmd {
+	m.flash = "deciding " + d.checkpoint + "…"
+	c, actor := m.checkpoints, m.actor
+	return func() tea.Msg {
+		decide := c.SendBack
+		if d.accept {
+			decide = c.Accept
+		}
+		result, err := decide(d.handle, d.checkpoint, note, actor)
+		return checkpointDecidedMsg{result, err}
+	}
+}
+
+func (m *Model) startDecide(handle, id string, accept bool) tea.Cmd {
+	if !m.mayDecide(id, accept) {
 		return nil
 	}
 	m.mode, m.deciding = ModeLabel, &deciding{handle: handle, checkpoint: id, accept: accept}
@@ -90,16 +117,7 @@ func (m *Model) decideKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.flash = d.checkpoint + " needs a note; nothing was decided"
 			return nil
 		}
-		m.flash = "deciding " + d.checkpoint + "…"
-		c, actor := m.checkpoints, m.actor
-		return func() tea.Msg {
-			decide := c.SendBack
-			if d.accept {
-				decide = c.Accept
-			}
-			result, err := decide(d.handle, d.checkpoint, note, actor)
-			return checkpointDecidedMsg{result, err}
-		}
+		return m.decide(d, note)
 	}
 	var cmd tea.Cmd
 	m.filter, cmd = m.filter.Update(msg)
@@ -111,5 +129,5 @@ func (m *Model) applyDecided(v checkpointDecidedMsg) tea.Cmd {
 	if v.err != nil {
 		m.flash = v.err.Error()
 	}
-	return tea.Batch(m.loadItems(true), m.readThread(true), m.loadSidebar())
+	return tea.Batch(m.loadItems(true), m.readThread(true), m.loadSidebar(), m.loadMissions())
 }

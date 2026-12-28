@@ -222,7 +222,8 @@ func (m *Model) choose(title string, items ...sheetItem) tea.Cmd {
 
 func (m *Model) checkpointItems(handle, id string) []sheetItem {
 	return []sheetItem{
-		{"a", "Approve " + id + "…", func() tea.Cmd { return m.startDecide(handle, id, true) }},
+		{"y", "Approve " + id, func() tea.Cmd { return m.approve(handle, id) }},
+		{"a", "Approve with a note…", func() tea.Cmd { return m.startDecide(handle, id, true) }},
 		{"r", "Ask for changes…", func() tea.Cmd { return m.startDecide(handle, id, false) }},
 	}
 }
@@ -243,10 +244,17 @@ func (m *Model) answerMessage() tea.Cmd {
 func (m *Model) answerMission() tea.Cmd {
 	c, ok := m.openMission()
 	if !ok {
-		return nil
+		if c, _, _ = m.selectedCard(); c.Handle == "" {
+			m.flash = "no mission selected"
+			return nil
+		}
 	}
 	if m.msn.edits {
 		return m.answerSelectedEdit(c)
+	}
+	review := func() {
+		m.openCard(c)
+		m.openEdits()
 	}
 	var items []sheetItem
 	for _, g := range c.Gates {
@@ -258,13 +266,13 @@ func (m *Model) answerMission() tea.Cmd {
 	edits := len(pendingEdits(c))
 	if len(items) == 0 {
 		if edits > 0 {
-			m.openEdits()
+			review()
 			return nil
 		}
 		return m.openMissionDecisions(c.Handle)
 	}
 	if edits > 0 {
-		items = append(items, sheetItem{"e", "Review " + plural(edits, "spec edit", "spec edits"), run(m.openEdits)})
+		items = append(items, sheetItem{"e", "Review " + plural(edits, "spec edit", "spec edits"), run(review)})
 	}
 	return m.choose("Waiting on you", append(items, sheetItem{"d", "Its decisions", func() tea.Cmd { return m.openMissionDecisions(c.Handle) }})...)
 }

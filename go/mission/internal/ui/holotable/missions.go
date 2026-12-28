@@ -152,6 +152,7 @@ type missionsState struct {
 	note     *missionNote
 	busy     bool
 	drafts   map[string]string
+	news     map[string]missionNews
 }
 
 type modelPick struct {
@@ -211,9 +212,11 @@ func (m *Model) updateMissions(msg tea.Msg) (tea.Cmd, bool) {
 		m.msn.seqDone = v.seq
 		m.errs[srcMissions] = v.err
 		if v.err == nil {
+			before, was := m.cardSpots(), m.msn.cards
 			m.msn.cards, m.msn.loaded = v.cards, true
 			m.liveStatuses()
 			m.keepMissionSel()
+			m.noteChanges(was, before)
 			if m.jump != nil && m.jump.missions {
 				m.refreshJump()
 			}

@@ -22,7 +22,7 @@ func TestMissionFinderOpensEveryLoadedMission(t *testing.T) {
 				if page {
 					press(m, "enter")
 				}
-				if !page {
+				if !page && !m.phone() {
 					seesAll(t, m, "/ find")
 				}
 				press(m, "/")
@@ -40,7 +40,11 @@ func TestMissionFinderOpensEveryLoadedMission(t *testing.T) {
 				if !ok || c.Title != tc.title || m.mode != ModeNormal || m.msn.all || m.msn.showDone {
 					t.Fatalf("%q from page=%v opened %q:\n%s", tc.query, page, c.Title, screenText(m))
 				}
-				seesAll(t, m, c.Handle)
+				if m.phone() {
+					seesAll(t, m, "‹", c.Ticket)
+				} else {
+					seesAll(t, m, c.Handle)
+				}
 				press(m, "esc")
 			}
 		}
