@@ -58,7 +58,7 @@ sleep 0.3
 
 key l
 key Enter
-wait /RUNS ON/
+wait /m to change/
 expect /S03 · Apply the edit through Redefine/
 expect /claude-sonnet-5-5 now ↻ claude-opus-5-5 next/
 capture missions-page
@@ -86,7 +86,7 @@ capture missions-edits-revised
 key a a
 wait /✓ accepted edit #2 v2/
 key Escape
-wait /RUNS ON/
+wait /m to change/
 key Escape
 wait /YOUR CALL/
 

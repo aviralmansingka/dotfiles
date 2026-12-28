@@ -26,7 +26,7 @@ capture shortcuts-missions-menu
 key Escape
 sleep 0.3
 key Enter
-wait /RUNS ON/
+wait /m to change/
 key ?
 wait /Keys.*Mission.*answer what waits on you.*change the step's model/
 expect-not /show or hide finished missions|snooze/

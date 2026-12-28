@@ -27,7 +27,7 @@ expect-not /waiting on you/
 capture comms-phone-answered
 click 10 18
 wait /Message the captain/
-expect /Codes go out by email now/
+wait /Codes go out by email now/
 expect-not /Message Cody/
 capture comms-phone-mission
 click 3 1

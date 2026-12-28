@@ -9,7 +9,7 @@ key g m
 wait /Tracker edits flow back/
 key l
 key Enter
-wait /RUNS ON/
+wait /m to change/
 key k
 key k
 wait /S01 · Poll issue and sub-issue/
