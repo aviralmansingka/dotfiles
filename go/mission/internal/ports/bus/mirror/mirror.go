@@ -58,7 +58,7 @@ func (m *Mirror) create(ctx context.Context, it Item) (bus.Message, error) {
 		return bus.Message{}, nil
 	}
 	in := bus.PostInput{Channel: it.Channel, Author: it.Author, AuthorName: it.AuthorName, Text: it.Text, Labels: it.Labels,
-		IdempotencyKey: m.System + ":" + it.Key}
+		IdempotencyKey: m.System + ":" + it.Key, Mirrored: true}
 	if it.Parent != "" {
 		parent, err := m.Links.LinkByKey(ctx, m.System, it.Parent)
 		if err != nil {

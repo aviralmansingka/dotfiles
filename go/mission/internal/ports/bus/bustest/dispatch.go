@@ -135,31 +135,164 @@ func RunCommanderConversation(t *testing.T, s bus.Store, q bus.DispatchQueue) {
 	}
 }
 
-func RunThreadReplies(t *testing.T, s bus.Store, q bus.DispatchQueue) {
+type wakes struct {
+	t     *testing.T
+	s     bus.Store
+	q     bus.DispatchQueue
+	floor int64
+}
+
+func waking(t *testing.T, s bus.Store, q bus.DispatchQueue) wakes {
+	t.Helper()
+	return wakes{t, s, q, ok(q.DispatchFloor(context.Background())).get(t)}
+}
+
+func (w wakes) want(name string, m bus.Message, want ...string) {
+	w.t.Helper()
 	ctx := context.Background()
-	floor := ok(q.DispatchFloor(ctx)).get(t)
-	root := post(t, s, bus.PostInput{Channel: "m/dotfiles/x", Author: "ana/captain-x", Text: "S01 Build", Unfollowed: true})
-	post(t, s, bus.PostInput{Re: root.ID, Author: "ana/trooper-x-1", Text: "on it"})
-	wakes := func(name string, m bus.Message, want ...string) {
-		t.Helper()
-		ok(q.QueueDispatch(ctx, floor)).get(t)
-		var got []string
-		for _, j := range ok(q.DispatchJobs(ctx)).get(t) {
-			if j.Message == m.ID {
-				got = append(got, j.Actor)
-			}
-		}
-		slices.Sort(got)
-		if !slices.Equal(got, want) {
-			t.Fatalf("%s woke %v, want %v", name, got, want)
+	ok(w.q.QueueDispatch(ctx, w.floor)).get(w.t)
+	var got, unread []string
+	for _, j := range ok(w.q.DispatchJobs(ctx)).get(w.t) {
+		if j.Message == m.ID {
+			got = append(got, j.Actor)
 		}
 	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		w.t.Fatalf("%s woke %v, want %v", name, got, want)
+	}
+	if len(m.Mentions) > 0 {
+		return
+	}
+	for _, a := range ok(w.s.Actors(ctx)).get(w.t) {
+		if !bus.IsAgent(a.ID) {
+			continue
+		}
+		for _, e := range ok(w.s.Inbox(ctx, bus.InboxQuery{Actor: a.ID, UnreadOnly: true, Tags: true, After: m.ID - 1})).get(w.t) {
+			if e.Message.ID == m.ID {
+				unread = append(unread, a.ID)
+			}
+		}
+	}
+	slices.Sort(unread)
+	if !slices.Equal(unread, want) {
+		w.t.Fatalf("%s shows as unread to %v, want %v", name, unread, want)
+	}
+}
+
+func RunThreadReplies(t *testing.T, s bus.Store, q bus.DispatchQueue) {
+	ctx := context.Background()
+	w := waking(t, s, q)
+	root := post(t, s, bus.PostInput{Channel: "m/dotfiles/demo", Author: "ana/captain-demo", Text: "S01 Build", Unfollowed: true})
+	noErr(t, s.Hold(ctx, "ana/captain-demo", root.ID, "ana/trooper-demo-1"))
+	post(t, s, bus.PostInput{Re: root.ID, Author: "ana/trooper-demo-1", Text: "on it"})
 	reply := func(text string, mentions ...string) bus.Message {
 		t.Helper()
 		return post(t, s, bus.PostInput{Re: root.ID, Author: "ana", Text: text, Mentions: mentions})
 	}
-	wakes("an untagged reply", reply("why this way?"), "ana/trooper-x-1")
-	wakes("a reply that tags the captain", reply("@captain your call?", "ana/captain-x"), "ana/captain-x")
-	wakes("an untagged reply after the captain was tagged", reply("and now?"), "ana/captain-x", "ana/trooper-x-1")
-	wakes("a reply that tags the trooper", reply("@trooper-1 go on", "ana/trooper-x-1"), "ana/trooper-x-1")
+	w.want("an untagged reply", reply("why this way?"), "ana/trooper-demo-1")
+	w.want("a reply that tags the captain", reply("@captain your call?", "ana/captain-demo"), "ana/captain-demo")
+	w.want("an untagged reply after the captain was tagged", reply("and now?"), "ana/captain-demo")
+	w.want("a reply that tags the trooper", reply("@trooper-1 go on", "ana/trooper-demo-1"), "ana/trooper-demo-1")
+	w.want("an untagged reply after the trooper was tagged", reply("faster?"), "ana/trooper-demo-1")
+}
+
+func RunMissionAddressee(t *testing.T, s bus.Store, q bus.DispatchQueue) {
+	ctx := context.Background()
+	const channel = "m/dotfiles/demo"
+	for _, a := range []string{"ana/commander", "bo", "bo/commander", "ana/trooper-demo-1", "ana/trooper-demo-2"} {
+		noErr(t, s.RegisterActor(ctx, a, ""))
+	}
+	w := waking(t, s, q)
+	says := func(in bus.PostInput) bus.Message {
+		t.Helper()
+		if in.Re == 0 && in.Channel == "" {
+			in.Channel = channel
+		}
+		if in.Author == "" {
+			in.Author = "ana"
+		}
+		if in.Text == "" {
+			in.Text = "how is it going?"
+		}
+		return post(t, s, in)
+	}
+	would := func(name, author string, thread int64, want string) {
+		t.Helper()
+		if got := ok(s.Addressee(ctx, author, channel, thread)).get(t); got != want {
+			t.Fatalf("%s goes to %q, want %q", name, got, want)
+		}
+	}
+
+	would("before the start", "ana", 0, "ana/commander")
+	early := says(bus.PostInput{})
+	w.want("a message before the start", early, "ana/commander")
+	w.want("a reply before the start", says(bus.PostInput{Re: early.ID}), "ana/commander")
+
+	event := says(bus.PostInput{Author: "ana/captain-demo", Text: "started: dotfiles/demo", Reserved: true, Labels: map[string]string{"kind": "event", "mission.event": "started"}})
+	w.want("a ledger post", event)
+	would("a top-level message", "ana", 0, "ana/captain-demo")
+	top := says(bus.PostInput{})
+	w.want("a top-level message", top, "ana/captain-demo")
+	w.want("a reply under it", says(bus.PostInput{Re: top.ID}), "ana/captain-demo")
+	w.want("a scheduled message", says(bus.PostInput{Reserved: true, Labels: map[string]string{bus.LabelSchedule: "s1"}}), "ana/captain-demo")
+	w.want("a reply to the ledger", says(bus.PostInput{Re: event.ID}), "ana/captain-demo")
+
+	step := says(bus.PostInput{Author: "ana/captain-demo", Text: "S01 Build", Unfollowed: true})
+	noErr(t, s.Follow(ctx, "ana/trooper-demo-1", bus.FollowTarget{Thread: step.ID}))
+	noErr(t, s.Hold(ctx, "ana/captain-demo", step.ID, "ana/trooper-demo-1"))
+	says(bus.PostInput{Re: step.ID, Author: "ana/trooper-demo-1", Text: "on it"})
+	would("a reply to a working trooper", "ana", step.ID, "ana/trooper-demo-1")
+	w.want("a reply to a working trooper", says(bus.PostInput{Re: step.ID}), "ana/trooper-demo-1")
+	noErr(t, s.Hold(ctx, "ana/captain-demo", step.ID, "ana/trooper-demo-2"))
+	w.want("a reply after another trooper claimed the step", says(bus.PostInput{Re: step.ID}), "ana/trooper-demo-2")
+	noErr(t, s.Hold(ctx, "ana/captain-demo", step.ID, ""))
+	would("a reply after the step finished", "ana", step.ID, "ana/captain-demo")
+	w.want("a reply after the step finished", says(bus.PostInput{Re: step.ID}), "ana/captain-demo")
+	w.want("a tag of a finished trooper", says(bus.PostInput{Re: step.ID, Text: "@trooper-1 why?", Mentions: []string{"ana/trooper-demo-1"}}), "ana/trooper-demo-1")
+	w.want("a reply after that tag", says(bus.PostInput{Re: step.ID}), "ana/trooper-demo-1")
+	noErr(t, s.Hold(ctx, "ana/captain-demo", step.ID, "ana/trooper-demo-2"))
+	w.want("a reply after that tag, with another trooper at work", says(bus.PostInput{Re: step.ID}), "ana/trooper-demo-1")
+	w.want("a tag of a person", says(bus.PostInput{Text: "@bo see this", Mentions: []string{"bo"}}))
+
+	w.want("the captain's own post", says(bus.PostInput{Author: "ana/captain-demo"}))
+	w.want("a trooper's reply", says(bus.PostInput{Author: "ana/trooper-demo-2", Re: step.ID}))
+	for _, author := range []string{"bo", "slack.U7"} {
+		would("a message by "+author, author, 0, "")
+		w.want("a message by "+author, says(bus.PostInput{Author: author}))
+		w.want("a step reply by "+author, says(bus.PostInput{Author: author, Re: step.ID}))
+	}
+	w.want("a mirrored comment", says(bus.PostInput{Mirrored: true}))
+	w.want("a mirrored comment in a thread", says(bus.PostInput{Mirrored: true, Re: step.ID}))
+	w.want("a message elsewhere", says(bus.PostInput{Channel: "general"}))
+	would("a message elsewhere", "ana", 0, "ana/captain-demo")
+
+	root := says(bus.PostInput{Author: "ana/captain-demo", Text: "S02 Ship", Unfollowed: true})
+	question := says(bus.PostInput{Author: "ana/trooper-demo-2", Re: root.ID, Text: "A or B?"})
+	answer := says(bus.PostInput{Re: root.ID, ReplyTo: question.ID, Text: "A", Reserved: true, Labels: map[string]string{"kind": "answer"}})
+	w.want("an answer to a decision", answer, "ana/trooper-demo-2")
+}
+
+func RunLiveCaptain(t *testing.T, s bus.Store, q interface {
+	bus.DispatchQueue
+	SetPresence(ctx context.Context, actor string, ttl time.Duration) error
+}) {
+	ctx := context.Background()
+	w := waking(t, s, q)
+	post(t, s, bus.PostInput{Channel: "m/dotfiles/demo", Author: "ana/captain-demo", Text: "started"})
+	noErr(t, q.SetPresence(ctx, "ana/captain-demo", time.Hour))
+	m := post(t, s, bus.PostInput{Channel: "m/dotfiles/demo", Author: "ana", Text: "status?"})
+	ok(q.QueueDispatch(ctx, w.floor)).get(t)
+	if jobs := ok(q.DispatchJobs(ctx)).get(t); len(jobs) != 0 {
+		t.Fatalf("a live captain was woken again: %+v", jobs)
+	}
+	tags := ok(s.Inbox(ctx, bus.InboxQuery{Actor: "ana/captain-demo", UnreadOnly: true, Tags: true})).get(t)
+	if len(tags) != 1 || tags[0].Message.ID != m.ID {
+		t.Fatalf("a live captain reads %+v, want message %d once", tags, m.ID)
+	}
+	ok(s.MarkRead(ctx, "ana/captain-demo", []int64{m.ID})).get(t)
+	noErr(t, q.SetPresence(ctx, "ana/captain-demo", 0))
+	if n := ok(q.QueueDispatch(ctx, w.floor)).get(t); n != 0 {
+		t.Fatalf("a message the captain has read queued %d jobs", n)
+	}
 }

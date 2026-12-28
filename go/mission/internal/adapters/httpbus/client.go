@@ -331,6 +331,14 @@ func (c *Client) Watches(ctx context.Context, actor string) ([]bus.FollowTarget,
 	return get[[]bus.FollowTarget](c, ctx, "watches", followArgs{Actor: actor})
 }
 
+func (c *Client) Hold(ctx context.Context, actor string, thread int64, holder string) error {
+	return c.call(ctx, "hold", holdArgs{Actor: actor, Thread: thread, Holder: holder}, nil)
+}
+
+func (c *Client) Addressee(ctx context.Context, author, channel string, thread int64) (string, error) {
+	return get[string](c, ctx, "addressee", addresseeArgs{Author: author, Channel: channel, Thread: thread})
+}
+
 func (c *Client) Snooze(ctx context.Context, actor string, ids []int64, until time.Time) (int, error) {
 	return get[int](c, ctx, "snooze", triageArgs{Actor: actor, IDs: ids, Until: until})
 }

@@ -45,7 +45,7 @@ func TestDispatchHandsTheCommandersMessagesToItsTab(t *testing.T) {
 	letters := make(chan Letter, 4)
 	cody.reads(t, letters)
 	f.cody = cody
-	root := f.say("m/sandbox/smoke", "the build is red")
+	root := f.post("aviral/trooper-demo-1", "m/sandbox/smoke", "the build is red", false)
 	first := f.say(strconv.FormatInt(root.ID, 10), "@commander why?")
 	if jobs := f.once(); len(jobs) != 1 || jobs[0].State != "done" {
 		t.Fatalf("jobs = %+v", jobs)

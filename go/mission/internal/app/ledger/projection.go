@@ -32,10 +32,14 @@ type ledgerSnapshot struct {
 	checkpoints       map[string]mission.CheckState
 	attempts          map[string]bool
 	events            map[string]bool
+	holders           map[string]string
 }
 
 func snapshotLedger(r mission.Record) ledgerSnapshot {
-	s := ledgerSnapshot{status: r.State.Status, sortie: r.State.Sortie, decisions: len(r.State.Decisions), steps: maps.Clone(r.State.Steps), checkpoints: maps.Clone(r.State.Checkpoints), attempts: map[string]bool{}, events: map[string]bool{}}
+	s := ledgerSnapshot{status: r.State.Status, sortie: r.State.Sortie, decisions: len(r.State.Decisions), steps: maps.Clone(r.State.Steps), checkpoints: maps.Clone(r.State.Checkpoints), attempts: map[string]bool{}, events: map[string]bool{}, holders: map[string]string{}}
+	for step := range r.State.Steps {
+		s.holders[step] = holder(r, step)
+	}
 	if r.State.PullRequest != nil {
 		s.pullRequest = *r.State.PullRequest
 	}
@@ -185,7 +189,7 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 		if p.step != "" {
 			root, e = s.StepThread(r, b, author, p.step)
 			if e == nil && p.event == "claimed" {
-				if e := followStep(context.Background(), b, *r, p, root); e != nil {
+				if e := errors.Join(followStep(context.Background(), b, *r, p, root), threadHolds{s}.hold(*r, root, holder(*r, p.step))); e != nil {
 					s.Log(*r, p.attempt, e)
 				}
 			}
@@ -264,6 +268,47 @@ func registerCrew(ctx context.Context, b bus.Store, r mission.Record, attempt st
 func Held(r mission.Record, step string) bool {
 	a, e := mission.FindAttempt(&r.State, r.State.Steps[step].Attempt)
 	return e == nil && crewed(a.Agent)
+}
+
+func holder(r mission.Record, step string) string {
+	a := r.State.Claim(step)
+	if a == nil || a.Status == mission.AttemptStopped || r.State.Status.Finished() || !crewed(a.Agent) {
+		return ""
+	}
+	return a.Agent
+}
+
+type threadHolds struct{ *Ledger }
+
+func (s threadHolds) update(r mission.Record, before map[string]string, posts []ledgerPost) {
+	if s.Bus == nil {
+		return
+	}
+	for step, st := range r.State.Steps {
+		held := holder(r, step)
+		posted := slices.ContainsFunc(posts, func(p ledgerPost) bool { return p.step == step })
+		if st.ThreadID == 0 || held == before[step] && !posted {
+			continue
+		}
+		if e := s.hold(r, st.ThreadID, held); e != nil {
+			s.Log(r, st.Attempt, e)
+		}
+	}
+}
+
+func (s threadHolds) hold(r mission.Record, thread int64, agent string) error {
+	b, e := s.Bus()
+	if e != nil {
+		return e
+	}
+	author, e := Actor(CaptainName(r))
+	if e == nil && agent != "" {
+		agent, e = Actor(agent)
+	}
+	if e != nil {
+		return e
+	}
+	return b.Hold(context.Background(), author, thread, agent)
 }
 
 func crewed(agent string) bool {

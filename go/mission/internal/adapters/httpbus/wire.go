@@ -108,6 +108,18 @@ type followArgs struct {
 	Target bus.FollowTarget `json:"target"`
 }
 
+type holdArgs struct {
+	Actor  string `json:"actor"`
+	Thread int64  `json:"thread"`
+	Holder string `json:"holder,omitempty"`
+}
+
+type addresseeArgs struct {
+	Author  string `json:"author"`
+	Channel string `json:"channel"`
+	Thread  int64  `json:"thread,omitempty"`
+}
+
 type registerArgs struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

@@ -252,7 +252,30 @@ func TestLedgerProjectionStepThreadBelongsToItsTrooper(t *testing.T) {
 	want("after the retry", map[string]bool{"captain-test-mission": false, "trooper-test-mission-1": false, "trooper-test-mission-2": true})
 	_, e := b.Post(ctx, bus.PostInput{Re: load(t, s, h).State.Steps["S01"].ThreadID, Author: "projection-test/captain-test-mission", Text: "I'd keep it"})
 	must(t, e)
-	want("after the captain posts", map[string]bool{"captain-test-mission": true, "trooper-test-mission-2": true})
+	want("after the captain posts", map[string]bool{"captain-test-mission": false, "trooper-test-mission-2": true})
+	move := func(status mission.AttemptStatus, whole mission.MissionStatus) {
+		t.Helper()
+		_, e := s.Update(h, func(r *mission.Record) error {
+			r.State.Attempts[1].Status, r.State.Status = status, whole
+			return nil
+		})
+		must(t, e)
+	}
+	captain := map[string]bool{"captain-test-mission": true, "trooper-test-mission-1": false, "trooper-test-mission-2": false}
+	trooper := map[string]bool{"captain-test-mission": false, "trooper-test-mission-1": false, "trooper-test-mission-2": true}
+	move(mission.AttemptStopped, mission.StatusStopped)
+	want("while the mission is stopped", captain)
+	move(mission.AttemptRunning, mission.StatusRunning)
+	want("after it resumes", trooper)
+	move(mission.AttemptRunning, mission.StatusParked)
+	want("while it is parked with the trooper at work", trooper)
+	move(mission.AttemptSucceeded, mission.StatusRunning)
+	want("after the step is done", captain)
+	move(mission.AttemptSucceeded, mission.StatusSucceeded)
+	want("after the mission is done", captain)
+	if st := load(t, s, h).State.Status; st != mission.StatusSucceeded {
+		t.Fatalf("a message reopened the finished mission: %s", st)
+	}
 }
 
 func TestLedgerProjectionCaptainHearsAStepNoCrewHolds(t *testing.T) {
