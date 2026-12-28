@@ -1,16 +1,17 @@
 display_information:
   name: Cody
-  description: Cody, the mission commander. Tag @Cody to ask him; mirrors mission chat channels to Slack.
+  description: Cody, the mission commander. Message Cody or tag @Cody; mirrors mission chat channels to Slack.
 features:
   bot_user:
     display_name: Cody
     always_online: true
-  assistant_view:
-    assistant_description: Shows "is thinking…" while Cody or another mission agent works on a reply.
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
 oauth_config:
   scopes:
     bot:
-      - assistant:write
       - chat:write
       - chat:write.customize
       - channels:history
@@ -18,6 +19,7 @@ oauth_config:
       - channels:manage
       - groups:history
       - groups:read
+      - im:history
       - users:read
       - reactions:read
       - reactions:write
@@ -28,6 +30,7 @@ settings:
     bot_events:
       - message.channels
       - message.groups
+      - message.im
       - reaction_added
       - reaction_removed
   interactivity:
