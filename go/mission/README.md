@@ -208,7 +208,7 @@ and in the mission channel. The mission is then `merging`, and its issue stays o
 pull request merges. If the push or GitHub fails, it stays `merging` and `mission pr REPO/SLUG`
 retries. A mission without a pull request, such as research, succeeds after its last step.
 
-While a mission is merging, the bus server reads its pull request every minute and wakes the
+While a mission is merging, or waits for your answer about the merge, the bus server reads its pull request every minute and wakes the
 captain in the mission channel for a conflict, a failed check, requested changes, a pull request
 that left the merge queue, or one that closed: once per trouble and commit. After three fixes in a
 row for the same trouble it tells the general once. A GitHub App needs Checks and Commit statuses

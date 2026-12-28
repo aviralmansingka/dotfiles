@@ -77,6 +77,20 @@ func (d *desk) look(t *testing.T, every, after time.Duration) string {
 	return check.Text
 }
 
+func TestATimedCheckComesWhileAQuestionAboutThePullRequestWaits(t *testing.T) {
+	d := checkupDesk(t, mission.StatusMerging, nil)
+	d.set(t, func(r *mission.Record) { r.State.Status, r.State.Question = mission.StatusWaiting, "Please merge it" })
+	if got := d.look(t, time.Hour, 59*time.Minute); got != "" {
+		t.Fatalf("early check: %s", got)
+	}
+	got := d.look(t, time.Hour, 61*time.Minute)
+	for _, want := range []string{"checks running", "pull/7", "Do not ask it again"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the check lacks %q:\n%s", want, got)
+		}
+	}
+}
+
 func (d *desk) posts(t *testing.T) int {
 	t.Helper()
 	b, e := d.Bus()

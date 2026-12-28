@@ -92,6 +92,7 @@ var Transitions = []Row{
 	{StatusRunning, "question", StatusWaiting, "the crew asks the general"},
 	{StatusMerging, "question", StatusWaiting, "the captain asks the general about the pull request"},
 	{StatusWaiting, "answer", StatusRunning, "the general answers the question"},
+	{StatusRunning, "answer", StatusRunning, "the general answers a question about the pull request during a fix"},
 	{StatusWaiting, "answer", StatusMerging, "the general answers a question about the pull request"},
 	{StatusWaiting, "accept", StatusRunning, "the general accepts the checkpoint and steps remain"},
 	{StatusRunning, "accept", StatusRunning, "another step is running beside the pending checkpoint"},
@@ -99,6 +100,7 @@ var Transitions = []Row{
 	{StatusWaiting, "accept", StatusSucceeded, "the general accepts the checkpoint after the last step, and there is no pull request to merge"},
 	{StatusWaiting, "accept", StatusMerging, "the general accepts the checkpoint after the last step, and the mission has a pull request"},
 	{StatusMerging, "fix", StatusRunning, "the captain adds a step that fixes what blocks the pull request"},
+	{StatusWaiting, "fix", StatusRunning, "the captain fixes the pull request while a question about it waits"},
 	{StatusMerging, "merge", StatusSucceeded, "the pull request is merged, or the branch had nothing to merge"},
 	{StatusWaiting, "merge", StatusSucceeded, "the pull request is merged while a question about it waits"},
 	{StatusParked, "merge", StatusSucceeded, "the pull request is merged while the mission is parked"},
@@ -321,7 +323,7 @@ func move(m Mission, s *State, mv Move, actor string) (MissionStatus, error) {
 		return StatusRunning, nil
 	case "claim":
 		id := mv.Step
-		if s.Question != "" {
+		if s.Question != "" && s.Merge == nil {
 			return "", Problem("invalid_move", "claim %s: a question is waiting for an answer", id)
 		}
 		ss := s.Steps[id]
@@ -361,6 +363,9 @@ func move(m Mission, s *State, mv Move, actor string) (MissionStatus, error) {
 		s.Question = ""
 		return s.underway(m), nil
 	case "fix":
+		if !s.Merging() {
+			return "", Problem("invalid_move", "only a mission that waits for its pull request takes a fix")
+		}
 		return StatusRunning, nil
 	case "merge":
 		if s.underway(m) != StatusMerging {
@@ -502,8 +507,7 @@ func settle(m Mission, s *State, mv Move) MissionStatus {
 		return StatusRunning
 	}
 	if mv.Lands || s.Merge != nil {
-		s.awaitMerge(mv.At)
-		return StatusMerging
+		return s.awaitMerge(mv.At)
 	}
 	closeSortie(s, StatusSucceeded, mv.At)
 	s.Current = ""

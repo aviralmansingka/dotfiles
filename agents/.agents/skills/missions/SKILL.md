@@ -201,7 +201,7 @@ A STEP is `S01` inside `$MISSION_HANDLE`, `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 | `mission fail STEP --brief FILE [--note TEXT]` | Record the failed attempt and its briefing. |
 | `mission retry STEP --note TEXT` | Start a fresh attempt from the recorded step base. It is not mission recovery. |
 | `mission pr REPO/SLUG` | Open the pull request of a merging mission again, or push its branch again, after a failure. It finds an existing one before it opens another. |
-| `mission fix REPO/SLUG --text TEXT` | Captain of a merging mission: add the next step, which fixes what blocks the pull request. Run it as usual; it lands on the same pull request. |
+| `mission fix REPO/SLUG --text TEXT` | Captain of a merging mission, also while a question about the merge waits: add the next step, which fixes what blocks the pull request. Run it as usual; it lands on the same pull request. |
 | `mission checked REPO/SLUG --note TEXT` | Record what a timed check found, without a post. The captain's Pi does this by itself. |
 | `mission progress REPO/SLUG --status working --summary TEXT --event-id ID` | Record progress in the current run. Reuse an event ID only to resend the same event. |
 | `mission heartbeat REPO/SLUG` | Update the machine-local heartbeat for `$MISSION_RUN`. The wrapper does this for its trooper. |
@@ -222,7 +222,8 @@ mission can still go on, and ask the general if not.
 A captain's job ends when the code is merged. After the last step the mission is `merging`:
 the captain compares the whole branch with the goal and every "Done when" line, then follows
 the repository's closeout rule, such as a merge queue label once the checks are green. If it
-has no rule, the captain asks the general to merge. The bus server reads the pull request
+has no rule, the captain asks the general to merge. The mission then shows as `waiting`, and the
+captain still looks after the pull request; the question stays open through a fix. The bus server reads the pull request
 every minute and wakes the captain once per trouble and commit: a conflict, a failed check,
 requested changes, leaving the merge queue, or closing. The captain adds a step with
 `mission fix`, a trooper makes the change, and the CLI pushes it to the same pull request.
