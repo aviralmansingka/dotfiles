@@ -61,6 +61,22 @@ func delegationMethods() map[string]method {
 			}
 			return d.Delegations(ctx)
 		}),
+		"block_delegation": call(false, func(ctx context.Context, h *Handler, p string, in blockDelegationInput) (any, error) {
+			d, reads := h.Backend.(bus.Delegator)
+			b, blocks := h.Backend.(bus.DelegationBlocker)
+			if !reads || !blocks {
+				return nil, fmt.Errorf("%w: this bus cannot block a delegation", bus.ErrInvalid)
+			}
+			del, err := d.DelegationOf(ctx, in.Source)
+			if err != nil {
+				return nil, err
+			}
+			if err := as(p, del.Sender); err != nil {
+				return nil, err
+			}
+			m, dup, err := b.BlockDelegation(ctx, in.Source, in.Host, in.Reason)
+			return blockDelegationResult{Message: m, Duplicate: dup}, err
+		}),
 	}
 }
 
