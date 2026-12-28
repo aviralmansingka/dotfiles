@@ -9,7 +9,7 @@ Enter
 Type `t new-session -d -x $COLUMNS -y $LINES 'mission holotable --demo' \; set -g status off \; set -ga terminal-overrides ',*:Tc'; sleep 3; t send-keys g; sleep 0.3; t send-keys m; sleep 1; echo size $LINES`
 Enter
 Wait+Screen@20s /size \d+/
-Type `clear; { tap 4 10 12; tap 2 20 20; tap 5 14 9; tap 3 38 $((LINES-1)); } & t attach`
+Type `clear; { tap 4 18 14; tap 6 20 8; tap 3 10 9; tap 3 3 2; } & t attach`
 Enter
 Wait+Screen@15s /YOUR CALL/
 Sleep 300ms

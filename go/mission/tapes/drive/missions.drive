@@ -113,7 +113,7 @@ expect /S04 Close tabs with their worktree +pending/
 capture missions-graph
 size 50x40
 sleep 0.5
-wait /├─╮/
+wait /▾ 3 steps to go/
 capture missions-graph-phone
 
 size 160x45

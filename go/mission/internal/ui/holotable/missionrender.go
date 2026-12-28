@@ -85,19 +85,6 @@ func (m *Model) verdictMark(v string) string {
 	return m.pal.fg(m.pal.faint).Render("·")
 }
 
-func (m *Model) stepDots(c MissionCard) string {
-	var b strings.Builder
-	for _, s := range c.Steps {
-		b.WriteString(m.stepIcon(s))
-		for _, g := range c.Gates {
-			if g.After == s.ID {
-				b.WriteString(m.gateIcon(g))
-			}
-		}
-	}
-	return b.String()
-}
-
 func (m *Model) progressBar(c MissionCard, room int) string {
 	done := 0
 	for _, s := range c.Steps {
@@ -543,7 +530,7 @@ func (m *Model) missionHead(c MissionCard, in int) []string {
 	}
 	head := []string{
 		right(back+m.lanePill(c)+"  "+m.titleStyle(true).Render(c.Title), m.ticketText(c)+"  "+m.missionFindButton(), in),
-		muted.Render(c.Handle) + muted.Render("  ·  ") + m.stepDots(c),
+		muted.Render(c.Handle) + muted.Render("  ·  ") + m.progressBar(c, in/2),
 	}
 	if c.Captain != "" {
 		head[1] += muted.Render("  ·  captain ") + m.pal.fg(m.pal.roleCaptain).Render(c.Captain)
