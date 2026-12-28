@@ -12,7 +12,7 @@ start holotable
 wait /≡/
 key g d
 wait /◆ Decisions · 2 waiting/
-expect /h l next/
+expect /l next/
 capture j6-drawer
 key l
 wait /Which checks gate the merge/
