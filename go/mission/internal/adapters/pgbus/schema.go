@@ -340,6 +340,10 @@ CREATE TABLE delegations (
 );
 CREATE INDEX delegations_delivery ON delegations(delivery);
 `,
+	`
+ALTER TABLE delegations DROP CONSTRAINT delegations_source_key;
+ALTER TABLE delegations ADD UNIQUE (source, recipient, channel);
+`,
 }
 
 const schemaVersionTable = `

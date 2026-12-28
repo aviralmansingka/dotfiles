@@ -1,9 +1,12 @@
 package bus
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,14 +43,13 @@ type DelegationResult struct {
 }
 
 type Delegator interface {
-	Delegate(ctx context.Context, in DelegateInput) (DelegationResult, error)
-	DelegationOf(ctx context.Context, source int64) (Delegation, error)
+	Delegate(ctx context.Context, in ...DelegateInput) ([]DelegationResult, error)
 	DelegationByDelivery(ctx context.Context, delivery int64) (Delegation, error)
 	Delegations(ctx context.Context) ([]Delegation, error)
 }
 
 type DelegationBlocker interface {
-	BlockDelegation(ctx context.Context, source int64, host, reason string) (Message, bool, error)
+	BlockDelegation(ctx context.Context, delivery int64, host, reason string) (Message, bool, error)
 }
 
 const (
@@ -107,8 +109,43 @@ func DelegationText(source Message, note string) string {
 	return text
 }
 
-func DelegationReceipt(source int64, recipient string, delivery int64) string {
-	return fmt.Sprintf("Delegated request #%d to @%s: message #%d. Posted; no acknowledgment yet.", source, DelegationProfile(recipient), delivery)
+func DelegationReceipt(source Message, sent []Delegation) PostInput {
+	var names, targets, deliveries []string
+	for _, d := range sent {
+		delivery := strconv.FormatInt(d.Delivery, 10)
+		names = append(names, fmt.Sprintf("@%s: message #%s", DelegationProfile(d.Recipient), delivery))
+		targets = append(targets, d.Recipient)
+		deliveries = append(deliveries, delivery)
+	}
+	return PostInput{
+		Channel: source.Channel,
+		Author:  sent[0].Sender,
+		Text:    fmt.Sprintf("Delegated request #%d to %s. Posted; no acknowledgment yet.", source.ID, strings.Join(names, ", ")),
+		Labels: map[string]string{
+			"kind":                "delegation",
+			"delegation.source":   strconv.FormatInt(source.ID, 10),
+			"delegation.target":   strings.Join(targets, ","),
+			"delegation.delivery": strings.Join(deliveries, ","),
+		},
+		Reserved:       true,
+		IdempotencyKey: "delegation/" + strconv.FormatInt(source.ID, 10) + "/" + deliveries[0] + "/receipt",
+	}
+}
+
+func OneRequest(ins []DelegateInput) ([]DelegateInput, error) {
+	if len(ins) == 0 {
+		return nil, fmt.Errorf("%w: a delegation needs a recipient", ErrInvalid)
+	}
+	for _, in := range ins {
+		if in.Source != ins[0].Source || in.Sender != ins[0].Sender {
+			return nil, fmt.Errorf("%w: one delegation passes on one message from one sender", ErrInvalid)
+		}
+	}
+	same := func(a, b DelegateInput) int {
+		return cmp.Or(cmp.Compare(a.Recipient, b.Recipient), cmp.Compare(a.Channel, b.Channel))
+	}
+	ins = slices.SortedStableFunc(slices.Values(ins), same)
+	return slices.CompactFunc(ins, func(a, b DelegateInput) bool { return same(a, b) == 0 }), nil
 }
 
 func DelegationAck(source int64, recipient string, delivery, reply int64) string {

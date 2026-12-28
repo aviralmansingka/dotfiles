@@ -45,13 +45,14 @@ func TestATokenOnlyBlocksItsOwnDelegations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ana.Delegate(ctx, bus.DelegateInput{Sender: "ana/commander", Recipient: "ana/captain-spinner", Source: source.Message.ID, Channel: "m/dotfiles/spinner", Mission: "dotfiles/spinner"}); err != nil {
+	sent, err := ana.Delegate(ctx, bus.DelegateInput{Sender: "ana/commander", Recipient: "ana/captain-spinner", Source: source.Message.ID, Channel: "m/dotfiles/spinner", Mission: "dotfiles/spinner"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := bo.BlockDelegation(ctx, source.Message.ID, "host", "gone"); !errors.Is(err, bus.ErrForbidden) {
+	if _, _, err := bo.BlockDelegation(ctx, sent[0].Delivery.ID, "host", "gone"); !errors.Is(err, bus.ErrForbidden) {
 		t.Fatalf("bo blocking ana's delegation: %v, want ErrForbidden", err)
 	}
-	if _, dup, err := ana.BlockDelegation(ctx, source.Message.ID, "host", "gone"); err != nil || dup {
+	if _, dup, err := ana.BlockDelegation(ctx, sent[0].Delivery.ID, "host", "gone"); err != nil || dup {
 		t.Fatalf("ana blocking their own delegation: duplicate=%v, %v", dup, err)
 	}
 }
