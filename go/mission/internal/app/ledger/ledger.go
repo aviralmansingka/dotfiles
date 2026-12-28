@@ -131,7 +131,7 @@ func (s Ledger) updateProjected(handle string, pending bool, fn func(*mission.Re
 	return r, e
 }
 
-func (s Ledger) Create(m mission.Mission) (mission.Record, error) {
+func (s Ledger) Create(m mission.Mission, prepare ...func(*mission.State)) (mission.Record, error) {
 	var rec mission.Record
 	mission.NormalizeMission(&m)
 	if e := mission.Validate(m); e != nil {
@@ -153,7 +153,7 @@ func (s Ledger) Create(m mission.Mission) (mission.Record, error) {
 	if s.tracked {
 		queue = []mission.PendingSync{{ID: m.ID + "/define", Kind: "define"}}
 	}
-	rec, err := s.Records.CreateQueued(m, queue)
+	rec, err := s.Records.CreateQueued(m, queue, prepare...)
 	if err == nil {
 		s.syncTracker(&rec)
 	}

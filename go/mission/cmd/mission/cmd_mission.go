@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"mission.local/prototype/internal/app/delegate"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/proposals"
 	"mission.local/prototype/internal/domain/mission"
@@ -58,7 +59,35 @@ func cmdDefine(a Args, s *app) (any, error) {
 	for _, warning := range mission.DeprecationWarnings(m) {
 		fmt.Fprintln(os.Stderr, "warning: "+warning)
 	}
-	return s.definer().Define(h, m, a.Get("revision"))
+	sources, e := messageIDs(a.Flags["source"])
+	if e != nil {
+		return nil, e
+	}
+	if len(sources) == 0 {
+		return s.definer().Define(h, m, a.Get("revision"))
+	}
+	sender, e := ledger.Actor(busProfile(a))
+	if e != nil {
+		return nil, e
+	}
+	store, e := s.Bus()
+	if e != nil {
+		return nil, e
+	}
+	d := &delegate.RequestDefiner{Ledger: s.ledger(), Store: store, Definer: s.definer()}
+	return d.Define(context.Background(), delegate.DefineInput{Handle: h, Mission: m, Revision: a.Get("revision"), Sender: sender, Sources: sources})
+}
+
+func messageIDs(raw []string) ([]int64, error) {
+	var out []int64
+	for _, v := range raw {
+		id, e := strconv.ParseInt(strings.TrimPrefix(v, "#"), 10, 64)
+		if e != nil || id <= 0 {
+			return nil, mission.Problem("usage", "--source must be a message id")
+		}
+		out = append(out, id)
+	}
+	return out, nil
 }
 
 func cmdPropose(a Args, s *app) (any, error) {
