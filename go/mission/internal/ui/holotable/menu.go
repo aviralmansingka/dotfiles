@@ -47,6 +47,8 @@ func (m *Model) menu() (string, []sheetItem) {
 		return m.ticketMenu()
 	case screenProjects:
 		return m.projectMenu()
+	case screenComms, screenCommsMission:
+		return m.commsMenu(s)
 	}
 	title, items := m.messageMenu()
 	if _, d := m.fileDraft(); d != nil {
@@ -95,6 +97,9 @@ func (m *Model) sidebarMenu() (string, []sheetItem) {
 		switch r := m.side[m.sideCur]; r.kind {
 		case entryChannel:
 			title = "#" + channelName(r.path)
+			if isComms(r.view()) {
+				title = r.label
+			}
 			items = append(items, m.watchItem("channel", bus.FollowTarget{Channel: r.path}))
 			if it, ok := m.archiveItem(); ok {
 				items = append(items, it)
@@ -196,7 +201,7 @@ func (m *Model) openGo() {
 	place := func(key, label string, kind entryKind) sheetItem {
 		return sheetItem{key, label, func() tea.Cmd { return m.goView(view{kind: kind}) }}
 	}
-	items := []sheetItem{place("i", "Inbox", entryInbox), {"c", "Channels", m.focusChannels}, place("@", "Tags", entryThreads), place("t", "Tasks", entryTasks)}
+	items := []sheetItem{place("i", "Inbox", entryInbox), {"C", "Comms", m.openComms}, {"c", "Channels", m.focusChannels}, place("@", "Tags", entryThreads), place("t", "Tasks", entryTasks)}
 	if m.msn.src != nil {
 		items = append(items, place("m", "Missions", entryMissions))
 	}

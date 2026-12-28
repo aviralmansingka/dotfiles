@@ -10,9 +10,11 @@ const historyMost = 100
 type place struct {
 	ok      bool // a view was open: the frame was past loading
 	view    view
-	thread  bool   // the thread pane or the task card was open
-	root    int64  // the selected main-pane message: the thread's root
-	reply   int64  // the selected thread message
+	thread  bool  // the thread pane or the task card was open
+	root    int64 // the selected main-pane message: the thread's root
+	reply   int64 // the selected thread message
+	mission string
+	stub    string
 	card    string // the task on the card
 	task    string // the selected task
 	tab     int    // the tasks view's state tab
@@ -36,7 +38,11 @@ func (m *Model) here() place {
 	}
 	if m.mainCur < len(m.items) {
 		p.root = m.items[m.mainCur].msg.ID
+		if m.items[m.mainCur].stub {
+			p.stub = m.items[m.mainCur].card
+		}
 	}
+	p.mission = m.commsMission()
 	if m.threadOpen && m.threadCur < len(m.thread) {
 		p.reply = m.thread[m.threadCur].ID
 	}
@@ -54,6 +60,9 @@ func (p place) same(q place) bool {
 	}
 	if p.view.kind == entryTasks {
 		return p.card == q.card
+	}
+	if p.mission != "" || q.mission != "" {
+		return p.mission == q.mission
 	}
 	return p.root == q.root
 }
@@ -142,12 +151,13 @@ func (m *Model) goBack() tea.Cmd {
 // is gone leaves the selection where it is.
 func (m *Model) restoreRows(p place) tea.Cmd {
 	for i, it := range m.items {
-		if it.msg.ID == p.root {
+		if it.msg.ID == p.root && (!it.stub || it.card == p.stub) {
 			m.mainCur = i
 		}
 	}
 	m.wantMainAt = &p.mainAt
-	m.threadOpen = p.thread && len(m.items) > 0
+	m.comms.mission = p.mission
+	m.threadOpen = p.thread && (len(m.items) > 0 || p.mission != "")
 	if !m.threadOpen {
 		m.thread, m.threadID = nil, 0
 		return nil
