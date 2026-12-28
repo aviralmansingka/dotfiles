@@ -1,6 +1,7 @@
 package holotable
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
 	"regexp"
@@ -183,15 +184,13 @@ func (m *Model) sync() {
 	m.filter.SetWidth(max(1, noteW-9))
 	m.composer.Placeholder = m.placeholder()
 	m.reply.Placeholder = "Reply…"
-	if m.commsMission() != "" {
-		m.reply.Placeholder = "Message the captain"
-	} else {
-		if to := m.addressee(true); to != "" {
-			m.reply.Placeholder = "Reply to " + to
-		}
-		if m.threadDecisionWaiting() {
-			m.reply.Placeholder += " · a answers"
-		}
+	if to := m.addressee(true); m.commsMission() != "" {
+		m.reply.Placeholder = "Message " + cmp.Or(to, "the captain")
+	} else if to != "" {
+		m.reply.Placeholder = "Reply to " + to
+	}
+	if m.commsMission() == "" && m.threadDecisionWaiting() {
+		m.reply.Placeholder += " · a answers"
 	}
 
 	if m.help {
