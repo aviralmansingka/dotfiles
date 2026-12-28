@@ -508,8 +508,12 @@ func agentRepliesWakeAgentsOnlyOnMention(t *testing.T, f Factory) {
 	markAll()
 	human := post(t, s, bus.PostInput{Re: root.ID, Author: "ana", Text: "thanks"})
 	for _, a := range agents {
-		if got := unread(a); !eq(got, []int64{human.ID}) {
-			t.Fatalf("human reply for %s = %v", a, got)
+		var want []int64
+		if a == "ana/captain-demo" {
+			want = []int64{human.ID}
+		}
+		if got := unread(a); !eq(got, want) {
+			t.Fatalf("human reply for %s = %v, want %v", a, got, want)
 		}
 	}
 	markAll()

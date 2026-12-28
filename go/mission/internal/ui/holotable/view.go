@@ -176,8 +176,11 @@ func (m *Model) sync() {
 	m.filter.SetWidth(max(1, noteW-9))
 	m.composer.Placeholder = m.placeholder()
 	m.reply.Placeholder = "Reply…"
+	if to := m.addressee(true); to != "" {
+		m.reply.Placeholder = "Reply to " + to
+	}
 	if m.threadDecisionWaiting() {
-		m.reply.Placeholder = "Reply… · a answers"
+		m.reply.Placeholder += " · a answers"
 	}
 
 	if m.help {
@@ -783,6 +786,9 @@ func (m *Model) paneHead(w int) (string, string) {
 }
 
 func (m *Model) placeholder() string {
+	if to := m.addressee(false); m.opened && to != "" {
+		return "Message " + to
+	}
 	if m.opened && m.view.kind == entryChannel {
 		return "Message #" + channelName(m.view.path)
 	}

@@ -426,6 +426,12 @@ CREATE TABLE delegations (
 CREATE INDEX delegations_delivery ON delegations(delivery);
 `,
 	`
+CREATE TABLE thread_holders (
+	thread INTEGER PRIMARY KEY REFERENCES messages(id),
+	actor  TEXT NOT NULL REFERENCES actors(id)
+);
+`,
+	`
 CREATE TABLE reports (
 	id           INTEGER PRIMARY KEY AUTOINCREMENT,
 	commander    TEXT NOT NULL,

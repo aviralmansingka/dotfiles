@@ -96,6 +96,7 @@ func (s Ledger) updateProjected(handle string, pending bool, fn func(*mission.Re
 		update = s.Records.UpdatePending
 	}
 	var posts []ledgerPost
+	var holders map[string]string
 	var events []mission.PendingSync
 	var editing bool
 	r, e := update(handle, s.Writer, func(r *mission.Record) error {
@@ -108,7 +109,7 @@ func (s Ledger) updateProjected(handle string, pending bool, fn func(*mission.Re
 			return e
 		}
 		r.State.KeepThreads(before.steps)
-		posts = before.posts(*r)
+		posts, holders = before.posts(*r), before.holders
 		editing = pending || definition != r.DefinitionHash
 		events = s.trackerEvents(*r, posts, hash != r.State.SpecHash, before.decisions)
 		if s.tracked && len(events) != 0 {
@@ -124,6 +125,7 @@ func (s Ledger) updateProjected(handle string, pending bool, fn func(*mission.Re
 		return nil
 	})
 	if committedProjection(e) {
+		threadHolds{&s}.update(r, holders, posts)
 		s.project(&r, posts)
 		if len(events) != 0 && !editing {
 			s.syncTracker(&r)
