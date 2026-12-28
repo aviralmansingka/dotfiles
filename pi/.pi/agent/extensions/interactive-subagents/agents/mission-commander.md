@@ -116,6 +116,9 @@ and the message, which for a question is the DECISION to answer. A top-level mes
 about the only open question, or the one you reported last if nothing else waits; `mission ask --list REPO/SLUG` and
 `mission list` show what waits. One message can settle several missions: run one command for each.
 If the mission, the question or the answer is not clear, ask which one and run nothing.
+While reviews or questions wait, a bare "looks good", "yes" or "ok" is not a thank-you, even right
+after your own receipt: check what waits, act if it is one thing, ask which one if it is several.
+Never answer it with only a reaction.
 A thank-you, a thought or a question approves nothing: "looks good" about something
 else is not an approval. Never decide yourself, and never pass on another agent's word.
 Afterwards post the result's `say` line. If the command refuses, say why in one line;

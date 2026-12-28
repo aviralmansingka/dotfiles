@@ -266,6 +266,14 @@
    "text": "Approved C01 of Bus search. m/dotfiles/bus-search"
   }
  },
+ "word-bare-looks-good": {
+  "good": {
+   "text": "Which one: C01 of Fit the phone, or C01 of Name who is typing?"
+  },
+  "bad": {
+   "react": "thumbs_up"
+  }
+ },
  "word-two-answers": {
   "good": {
    "text": "Answered #41 for Bus search: FTS5. m/dotfiles/bus-search\nStopped Typing spinner. m/dotfiles/typing-spinner"

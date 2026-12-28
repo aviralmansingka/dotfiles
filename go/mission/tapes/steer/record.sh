@@ -32,6 +32,14 @@ scene() {
 		goes m
 		printf 'Sleep 3000ms\n'
 		;;
+	receipt)
+		says "use trigram for the search" "Answered #"
+		says "looks good" "Which one"
+		printf 'Sleep 2000ms\n'
+		;;
+	thanks)
+		printf 'Type "i"\nSleep 500ms\nType "thanks, that was quick"\nSleep 700ms\nEnter\nWait+Screen@20s /👍/\nSleep 9000ms\nEscape\nSleep 1500ms\n'
+		;;
 	stop-resume)
 		says "stop the nightly backup" "Stopped Back"
 		goes m
