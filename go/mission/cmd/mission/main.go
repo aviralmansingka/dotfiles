@@ -174,6 +174,14 @@ func main() {
 	os.Exit(execute(os.Args[1:]))
 }
 
+func printUsage(a Args) int {
+	if a.Has("json") {
+		return emit(map[string]string{"usage": help, "output": "json", "default_command": "help"}, nil)
+	}
+	fmt.Print(help)
+	return 0
+}
+
 func execute(argv []string) int {
 	if len(argv) == 1 && (argv[0] == "--version" || argv[0] == "version") {
 		fmt.Println(versionLine())
@@ -185,6 +193,9 @@ func execute(argv []string) int {
 	a, e := parseArgs(argv)
 	humanOutput = !a.Has("json") && (terminal() || a.At(0) == "list")
 	if err := authorize(a.At(0), a); err != nil {
+		if a.Has("help") {
+			return printUsage(a)
+		}
 		if isBusCommand(a.At(0)) {
 			return emit(busResponse{"next": "mission help"}, err)
 		}
@@ -226,11 +237,7 @@ func execute(argv []string) int {
 		return emit(nil, e)
 	}
 	if cmd == "" || cmd == "help" || a.Has("help") {
-		if a.Has("json") {
-			return emit(map[string]string{"usage": help, "output": "json", "default_command": "help"}, nil)
-		}
-		fmt.Print(help)
-		return 0
+		return printUsage(a)
 	}
 	state := statePath(a)
 	if cmd == "demo" && !a.Has("state-dir") {

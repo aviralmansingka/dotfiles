@@ -97,7 +97,24 @@ choice is unresolved; when the request came from chat, ask there instead. Write 
 or `implementation`), `goal`, `steps` (id, title, needs, instructions, acceptance, checks),
 and `checkpoints` (id, after, kind: human, question). Use `mission checks` for
 presets. Run each required `cmd:` check in the checkout before committing to it;
-missing tools block completion. Prefix a non-blocking check with `advisory:`.
+missing tools block completion. Prefix a non-blocking check with `advisory:`. Quote a check
+or a text that contains a colon:
+
+<!-- brief -->
+```yaml
+---
+title: Fix login on expired links
+kind: implementation
+goal: An expired login link shows why it failed instead of a server error.
+steps:
+  - id: S01
+    title: Return a clear error
+    instructions: "Fix login/link.go: an expired link returns 410 with a reason."
+    acceptance: An expired link returns 410, and a test covers it.
+    checks:
+      - "cmd:go test ./login -run ExpiredLink"
+---
+```
 
 A step waits for the step before it. Give it `needs: [S01]` to wait only for the
 steps it names, or `needs: []` to wait for none, so independent steps can be claimed

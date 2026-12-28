@@ -242,7 +242,7 @@ function taggedSomeoneElse(entry, actor) {
 }
 
 const letterID = (message, report) => report ? `${message.id}-${report}` : message.id;
-const topLevel = message => message.channel === "commander" && !message.re;
+const topLevel = message => /^(commander|comms\/[^/]+)$/.test(message.channel) && !message.re;
 
 function seatRefusal({ blockID, blockCwd, cwd }) {
   if (blockCwd === undefined) {
@@ -409,7 +409,7 @@ export class MissionBridge {
       ...(context ? [context] : []),
       JSON.stringify(message),
       ...(message.labels?.kind === "event" ? [] : [
-        topLevel(message) ? "To answer in Holotable, use the mission tool with action=post, channel=commander, and text."
+        topLevel(message) ? `To answer in Holotable, use the mission tool with action=post, channel=${message.channel}, and text.`
           : `To answer in Holotable, use the mission tool with action=reply, message_id=${message.id}, and text.`,
         "A local Pi response does not reach Holotable. Follow this chat style:",
         this.chatStyle ??= chatStyle(this.env),

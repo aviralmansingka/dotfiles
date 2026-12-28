@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -258,5 +259,33 @@ func TestCodysAskCommandsAreNamedTheSameEverywhere(t *testing.T) {
 	}
 	if who := mission.Who("start"); who != "general" {
 		t.Errorf("start belongs to %s, want the general", who)
+	}
+}
+
+func TestTheSkillsExampleBriefDefinesAMission(t *testing.T) {
+	_, rest, found := strings.Cut(readRepoFile(t, skillPath), "<!-- brief -->\n```yaml\n")
+	example, _, closed := strings.Cut(rest, "```")
+	if !found || !closed {
+		t.Fatal("the skill has no example brief")
+	}
+	f := newStartFixture(t)
+	brief := filepath.Join(t.TempDir(), "brief.md")
+	must(t, os.WriteFile(brief, []byte(example), 0o600))
+	if _, err := generalCLI(t, f.s, "define", "dotfiles/expired-links", "--file", brief); err != nil {
+		t.Fatal(err)
+	}
+	if got := load(t, f.s, "dotfiles/expired-links").Mission.Steps[0].Checks; !slices.Contains(got, "cmd:go test ./login -run ExpiredLink") {
+		t.Fatalf("checks = %q", got)
+	}
+}
+
+func TestHelpIsForEveryRank(t *testing.T) {
+	out := captureStdout(t, func() {
+		if code := execute([]string{"start", "--help", "--as", "commander"}); code != 0 {
+			t.Errorf("exit %d", code)
+		}
+	})
+	if !strings.Contains(out, "mission start REPO/SLUG") {
+		t.Fatalf("no help: %s", out)
 	}
 }
