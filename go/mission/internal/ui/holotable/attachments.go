@@ -156,8 +156,15 @@ func (m *Model) pickFile(act action, files []bus.Attachment) tea.Cmd {
 	if len(files) == 1 {
 		return m.fileAct(act, files[0])
 	}
-	m.picking = &filePick{act: act, files: files}
 	verb := map[action]string{actOpenFile: "open", actYankFile: "yank", actViewFile: "view"}[act]
+	if m.drawer() {
+		var items []sheetItem
+		for i, f := range files[:min(9, len(files))] {
+			items = append(items, sheetItem{strconv.Itoa(i + 1), f.Name, func() tea.Cmd { return m.fileAct(act, f) }})
+		}
+		return m.choose(strings.ToUpper(verb[:1])+verb[1:]+" which file?", items...)
+	}
+	m.picking = &filePick{act: act, files: files}
 	parts := []string{verb + ":"}
 	for i, f := range files[:min(9, len(files))] {
 		parts = append(parts, fmt.Sprintf("%d %s", i+1, f.Name))

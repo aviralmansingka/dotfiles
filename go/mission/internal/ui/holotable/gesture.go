@@ -192,11 +192,15 @@ func (m *Model) pollGestures() tea.Cmd {
 }
 
 func (m *Model) gesture(g gesture) tea.Cmd {
-	if m.mode == ModeJump && m.jump.missions {
-		if g.kind == gestTap || g.kind == gestDoubleTap {
-			return m.tapMissionJump(g.x, g.y)
-		}
+	if g.kind == gestNone {
 		return nil
+	}
+	m.tapped = g.kind == gestTap || g.kind == gestDoubleTap
+	if m.viewer != nil {
+		return m.viewerGesture(g)
+	}
+	if cmd, ok := m.popupGesture(g); ok {
+		return cmd
 	}
 	switch g.kind {
 	case gestTap:
@@ -219,6 +223,9 @@ func (m *Model) gesture(g gesture) tea.Cmd {
 func (m *Model) tapAt(x, y int) tea.Cmd {
 	if m.actions != nil {
 		return m.actionsTap(x, y)
+	}
+	if m.tapCompletion(x, y) {
+		return nil
 	}
 	h := m.hitAt(x, y)
 	if m.mode == ModeNormal && m.long(h) {
@@ -301,11 +308,14 @@ func (m *Model) longPress(h hit) tea.Cmd {
 	if h.zone == zoneSend && m.actions == nil && (m.mode == ModeNormal || m.mode == ModeInsert) {
 		return m.openLater(h.row == 1)
 	}
-	if m.mode != ModeNormal || m.actions != nil || h.row < 0 || h.zone != zoneMain && h.zone != zoneThread && h.zone != zoneMission || m.msn.pick != nil {
+	if m.mode != ModeNormal || m.actions != nil || h.zone != zoneMain && h.zone != zoneThread && h.zone != zoneMission || m.msn.pick != nil {
 		return nil
 	}
 	m.pendingTap = nil
-	cmd := m.selectHit(h)
+	var cmd tea.Cmd
+	if h.row >= 0 {
+		cmd = m.selectHit(h)
+	}
 	m.openMenu()
 	return cmd
 }

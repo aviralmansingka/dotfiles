@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -256,7 +257,7 @@ func (m *Model) selectDecision() tea.Cmd {
 			}
 		}
 		f.prompt.SetValue("")
-		f.typing = d.pending() && len(d.opts) == 0
+		f.typing = d.pending() && len(d.opts) == 0 && !m.drawer()
 		f.focusPrompt(f.typing)
 		f.idem = newIdem()
 	}
@@ -629,7 +630,7 @@ func (m *Model) decisionBox() (string, bool) {
 		}
 		body = append(body, fit(a, rw)+" "+m.pal.fg(m.pal.line).Render("│")+" "+fit(b, dw))
 	}
-	body = append(body, m.decisionKeys())
+	body = append(body, m.hintRows(math.MaxInt, false, " · ", m.decisionHints()...)...)
 	title := fmt.Sprintf("Decisions · %d waiting", f.waiting())
 	return m.box(w, h-1, title, strings.Join(body, "\n"), true), false
 }
@@ -702,12 +703,16 @@ func oneLine(s string) string {
 	return s
 }
 
-func (m *Model) decisionTabs() string {
+func (m *Model) decisionTabNames() []string {
 	f := m.decisions
 	d, _ := f.current()
-	names := []string{"Question", fmt.Sprintf("Context %d", len(f.context[d.q.ID])), fmt.Sprintf("History %d", len(m.decisionHistory(d)))}
+	return []string{"Question", fmt.Sprintf("Context %d", len(f.context[d.q.ID])), fmt.Sprintf("History %d", len(m.decisionHistory(d)))}
+}
+
+func (m *Model) decisionTabs() string {
+	f := m.decisions
 	var parts []string
-	for i, n := range names {
+	for i, n := range m.decisionTabNames() {
 		if decisionTab(i) == f.tab {
 			parts = append(parts, m.tag(m.pal.frameFocus, m.pal.pillText, true, " "+n+" "))
 		} else {
@@ -971,31 +976,60 @@ func (m *Model) decisionPrompt(d decisionItem, w int) []string {
 	return append(rows, "  "+ansi.Truncate(hint, w-2, "…"))
 }
 
-func (m *Model) decisionKeys() string {
+func (m *Model) decisionHints() []string {
 	f := m.decisions
 	d, ok := f.current()
-	pairs := []string{"h l", "decision", "space", "more", "esc", "close"}
+	options := ok && d.pending() && len(d.opts) > 0
 	switch {
+	case m.drawer() && f.typing:
+		return []string{"enter", "send", "esc", "options"}
+	case m.drawer():
+		pairs := []string{"h", "back", "l", "next", "space", "more", "esc", "close"}
+		if ok && d.pending() {
+			pairs = append([]string{"i", "own words", "enter", "send"}, pairs...)
+		}
+		if options {
+			pairs = append([]string{"1-9", "pick"}, pairs...)
+		}
+		return pairs
 	case f.typing:
-		pairs = []string{"enter", "send", "alt+enter", "new line", "esc", "stop writing"}
-	case ok && d.pending() && len(d.opts) > 0:
+		return []string{"enter", "send", "alt+enter", "new line", "esc", "stop writing"}
+	}
+	pairs := []string{"h l", "decision", "space", "more", "esc", "close"}
+	if options {
 		pick := "pick"
 		if d.multi {
 			pick = "toggle"
 		}
 		pairs = append([]string{fmt.Sprintf("1-%d", len(d.opts)), pick, "i", "own words", "enter", "send"}, pairs...)
 	}
-	var parts []string
-	for i := 0; i+1 < len(pairs); i += 2 {
-		parts = append(parts, m.pal.fg(m.pal.insert).Render(pairs[i])+m.pal.fg(m.pal.muted).Render(" "+pairs[i+1]))
-	}
-	return strings.Join(parts, m.pal.fg(m.pal.faint).Render(" · "))
+	return pairs
 }
 
 func (m *Model) decisionDrawer() string {
 	f := m.decisions
 	w := m.width
 	inner := w - 4
+	hints := m.hintRows(inner, false, " · ", m.decisionHints()...)
+	head := strings.Join(m.decisionStrip(), m.pal.fg(m.pal.faint).Render("│"))
+	if lg.Width(head) > inner {
+		head = ansi.Truncate(head, inner-2, "") + m.pal.fg(m.pal.insert).Render(" ›")
+	}
+	h := min(m.height-1, 26)
+	body := []string{head, m.pal.fg(m.pal.line).Render(strings.Repeat("─", inner))}
+	if !f.loaded {
+		body = append(body, m.pal.fg(m.pal.muted).Render("loading…"))
+	} else if len(f.visible()) == 0 {
+		body = append(body, m.pal.fg(m.pal.muted).Render("Nothing waits on you."))
+	} else {
+		body = append(body, m.decisionRight(inner, h-4-len(hints))...)
+	}
+	body = append(body, hints...)
+	return m.box(w, len(body)+2, fmt.Sprintf("◆ Decisions · %d waiting", f.waiting()), strings.Join(body, "\n"), true)
+}
+
+func (m *Model) decisionStrip() []string {
+	f := m.decisions
 	var strip []string
 	for i, d := range f.visible() {
 		mark := m.pal.fg(m.pal.decision).Render("◆ ")
@@ -1008,29 +1042,7 @@ func (m *Model) decisionDrawer() string {
 		}
 		strip = append(strip, s)
 	}
-	head := strings.Join(strip, m.pal.fg(m.pal.faint).Render("│"))
-	if lg.Width(head) > inner {
-		head = ansi.Truncate(head, inner-2, "") + m.pal.fg(m.pal.insert).Render(" ›")
-	}
-	h := min(m.height-1, 26)
-	body := []string{head, m.pal.fg(m.pal.line).Render(strings.Repeat("─", inner))}
-	if !f.loaded {
-		body = append(body, m.pal.fg(m.pal.muted).Render("loading…"))
-	} else if len(f.visible()) == 0 {
-		body = append(body, m.pal.fg(m.pal.muted).Render("Nothing waits on you."))
-	} else {
-		body = append(body, m.decisionRight(inner, h-5)...)
-	}
-	pairs := []string{"1-9", "pick", "enter", "send", "h l", "next", "space", "more", "esc", "close"}
-	if f.typing {
-		pairs = []string{"enter", "send", "esc", "options"}
-	}
-	var parts []string
-	for i := 0; i+1 < len(pairs); i += 2 {
-		parts = append(parts, m.pal.fg(m.pal.insert).Render(pairs[i])+m.pal.fg(m.pal.muted).Render(" "+pairs[i+1]))
-	}
-	body = append(body, strings.Join(parts, m.pal.fg(m.pal.faint).Render(" · ")))
-	return m.box(w, len(body)+2, fmt.Sprintf("◆ Decisions · %d waiting", f.waiting()), strings.Join(body, "\n"), true)
+	return strip
 }
 
 func (m *Model) overlayBottom(frame, box string) string {
