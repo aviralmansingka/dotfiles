@@ -245,6 +245,7 @@ function taggedSomeoneElse(entry, actor) {
 
 const letterID = (message, report) => report ? `${message.id}-${report}` : message.id;
 const topLevel = message => /^(commander|comms\/[^/]+)$/.test(message.channel) && !message.re;
+const typesAt = (message, inChat) => ({ channel: message.channel, thread: inChat || topLevel(message) ? 0 : message.re || message.id });
 
 function seatRefusal({ blockID, blockCwd, cwd }) {
   if (blockCwd === undefined) {
@@ -362,10 +363,10 @@ export class MissionBridge {
       }
     }
   }
-  startTyping(message) {
+  startTyping(where) {
     this.stopTyping();
-    this.typingFor = message;
-    const args = ["typing", message.channel, ...(topLevel(message) ? [] : ["--thread", String(message.re || message.id)])];
+    this.typingFor = where;
+    const args = ["typing", where.channel, ...(where.thread ? ["--thread", String(where.thread)] : [])];
     const beat = () => this.busCall(args).catch(() => {});
     beat();
     this.typing = setInterval(beat, TYPING_EVERY_MS);
@@ -396,7 +397,7 @@ export class MissionBridge {
     if (request.completion) session.after = Math.max(session.after, request.id);
     await this.markBus(session, request);
   }
-  deliverBus(pi, ctx, message, { tagged = false, completion = false, context = "", report = 0 } = {}) {
+  deliverBus(pi, ctx, message, { tagged = false, completion = false, context = "", report = 0, inChat = false } = {}) {
     const session = this.busSession, handle = this.env.MISSION_HANDLE;
     const id = letterID(message, report);
     const previous = session.pending.get(id) || session.delivered.get(id);
@@ -413,6 +414,7 @@ export class MissionBridge {
       ...(message.labels?.kind === "event" ? [] : [
         topLevel(message) ? `To answer in Holotable, use the mission tool with action=post, channel=${message.channel}, and text.`
           : `To answer in Holotable, use the mission tool with action=reply, message_id=${message.id}, and text.`,
+        ...(topLevel(message) || inChat ? ["Your answer shows in the chat itself, right after the message, so leave out the ✅ reaction."] : []),
         "A local Pi response does not reach Holotable. Follow this chat style:",
         this.chatStyle ??= chatStyle(this.env),
       ]),
@@ -427,10 +429,10 @@ export class MissionBridge {
       pi.sendMessage({ customType: "mission-bus", content, display: true, details: { missionBusDelivery: request.token } },
         { deliverAs: ctx.isIdle() ? "followUp" : "steer", triggerTurn: true });
     } catch (e) { session.pending.delete(id); throw e; }
-    const typing = tagged ? message : undefined;
+    const typing = tagged ? typesAt(message, inChat) : undefined;
     if (typing) this.typingFor = typing;
     Promise.resolve().then(() => report || this.busCall(["react", String(message.id), "eyes"])).catch(() => {})
-      .then(() => { if (typing && this.typingFor === typing && session.active) this.startTyping(message); });
+      .then(() => { if (typing && this.typingFor === typing && session.active) this.startTyping(typing); });
     return request;
   }
   spooled() {
@@ -448,11 +450,11 @@ export class MissionBridge {
     const session = this.busSession;
     if (!session?.active) return;
     for (const file of this.spooled()) {
-      const { message, context, report, memory } = JSON.parse(readFileSync(file, "utf8"));
+      const { message, context, report, memory, in_chat: inChat } = JSON.parse(readFileSync(file, "utf8"));
       const id = letterID(message, report);
       if (!session.pending.has(id) && !session.delivered.has(id)) {
         this.recall(pi, memory);
-        this.deliverBus(pi, ctx, message, { tagged: true, context, report });
+        this.deliverBus(pi, ctx, message, { tagged: true, context, report, inChat });
       }
       if (file.endsWith(".json")) renameSync(file, file.replace(/json$/, "taken"));
     }
@@ -801,8 +803,8 @@ export class MissionBridge {
       if (!reply && (!channel?.trim() || channel.startsWith("--") || /^\d+$/.test(channel))) throw new Error("Post needs a channel name.");
       const target = reply ? String(p.message_id) : channel;
       const posted = await this.busCall([p.action, target, p.text, "--idempotency-key", p.event_id || eventID]);
-      const thread = posted?.message?.re;
-      if (reply && thread && [this.typingFor?.id, this.typingFor?.re].includes(thread)) this.stopTyping();
+      const landed = posted?.message;
+      if (landed && landed.channel === this.typingFor?.channel && (landed.re || 0) === this.typingFor.thread) this.stopTyping();
       return posted;
     }
     if (p.action === "react") {

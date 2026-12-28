@@ -2,6 +2,7 @@ package bus
 
 import (
 	"hash/crc32"
+	"slices"
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
@@ -61,6 +62,12 @@ func ConversationWith(channel string, re int64, author string) (string, bool) {
 
 func UnderCommander(m, root Message) bool {
 	return m.Re != 0 && root.ID == m.Re && root.Re == 0 && root.DeletedAt == nil && root.Channel == m.Channel && root.Author == CommanderOf(m.Author)
+}
+
+func AnswersInChat(actor, channel string, thread []Message) bool {
+	return IsCommanderChat(channel) && IsCommander(actor) && !slices.ContainsFunc(thread, func(m Message) bool {
+		return m.Re != 0 && m.DeletedAt == nil && slices.Contains(m.Mentions, actor)
+	})
 }
 
 func InConversation(actor, channel string, re int64) bool {

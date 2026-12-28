@@ -140,7 +140,7 @@ export default function missions(pi: ExtensionAPI, options: any = {}) {
     description: (chatOnly ? "" : "Define and inspect vault missions, start a captain, or report and verify an owned step. ") +
       "Post to Holotable with channel and text. Reply in a thread with message_id and text. React to a message with message_id and emoji.",
     promptGuidelines: [
-      "Use the mission tool to answer Holotable questions in the original thread. Use action=reply and the incoming message ID.",
+      "Use the mission tool to answer Holotable questions, with the action, and the channel or message ID, that the delivered message names.",
       "Follow the chat style in each delivered Holotable message: answer first in 1-3 lines with exact names and numbers, no filler, one question at most, silence when the message is not for you, and a thumbs_up reaction instead of a reply to thanks.",
     ],
     parameters: Type.Object({

@@ -70,7 +70,7 @@ func TestDecisionAnswerQuotedEscalationReply(t *testing.T) {
 	var question review.AskReceipt
 	must(t, json.Unmarshal(f.ok("commander", "ask", f.handle, "S01", "--text", "Which branch?", "--to", "general"), &question))
 	var quote bus.PostResult
-	must(t, json.Unmarshal(f.ok("commander", "reply", strconv.FormatInt(question.Message.ID, 10), "Additional context"), &quote))
+	must(t, json.Unmarshal(f.ok("judge-ledger-events-1", "reply", strconv.FormatInt(question.Message.ID, 10), "Additional context"), &quote))
 	var answer bus.PostResult
 	args := []string{"reply", strconv.FormatInt(quote.Message.ID, 10), "Use main", "--label", "kind=answer", "--idempotency-key", "quoted-answer"}
 	must(t, json.Unmarshal(f.ok("", args...), &answer))

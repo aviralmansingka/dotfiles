@@ -438,3 +438,54 @@ func TestInTheCommanderChannelCodyJoinsAThreadOnlyOnceTaggedThere(t *testing.T) 
 		t.Fatalf("Cody said %+v, want one reply in the thread only", said)
 	}
 }
+
+func TestCodyAnswersInTheChatUntilAReplyTagsHim(t *testing.T) {
+	newCodyWorld(t)
+	busOK(t, "aviral", "actors", "register", "--as", "commander")
+	busOK(t, "aviral", "actors", "register", "--as", "captain-demo")
+	id := func(m bus.Message) string { return strconv.FormatInt(m.ID, 10) }
+	cody := func(verb string, to bus.Message) bus.Message {
+		t.Helper()
+		return busOK(t, "aviral", "--as", "commander", verb, id(to), "Nothing is running.").Data.Message
+	}
+	for _, chat := range []string{"commander", bus.CommanderChat("dotfiles")} {
+		ask := busOK(t, "aviral", "post", chat, "what's running?", "--as", "").Data.Message
+		for _, verb := range []string{"reply", "post"} {
+			if said := cody(verb, ask); said.Channel != chat || said.Re != 0 || said.ReplyTo != 0 {
+				t.Fatalf("%s in %s landed at %+v, want the chat itself", verb, chat, said)
+			}
+		}
+		if crew := busOK(t, "aviral", "--as", "captain-demo", "reply", id(ask), "S02 is green").Data.Message; crew.Re != ask.ID {
+			t.Fatalf("a captain's reply left its thread: %+v", crew)
+		}
+		under := busOK(t, "aviral", "reply", id(ask), "and the deploy?", "--as", "").Data.Message
+		if said := cody("reply", under); said.Re != 0 || said.ReplyTo != under.ID {
+			t.Fatalf("the answer to an untagged reply is %+v, want it in the chat, quoting #%d", said, under.ID)
+		}
+		tag := busOK(t, "aviral", "reply", id(ask), "@commander in here please", "--as", "").Data.Message
+		if said := cody("reply", tag); said.Re != ask.ID || said.ReplyTo != tag.ID {
+			t.Fatalf("the answer to a tag is %+v, want it in thread #%d", said, ask.ID)
+		}
+	}
+	elsewhere := busOK(t, "aviral", "post", "m/dotfiles/demo", "@commander why?", "--as", "").Data.Message
+	if said := cody("reply", elsewhere); said.Re != elsewhere.ID {
+		t.Fatalf("the answer in a mission's channel is %+v, want its thread", said)
+	}
+}
+
+func TestAnUntaggedReplyUnderCodysPostIsAnsweredInTheChat(t *testing.T) {
+	w := newCodyWorld(t)
+	w.dispatch()
+	busOK(t, "aviral", "actors", "register", "--as", "commander")
+	post := busOK(t, "aviral", "--as", "commander", "post", "commander", "S02 is done").Data.Message
+	under := busOK(t, "aviral", "reply", strconv.FormatInt(post.ID, 10), "what is next?", "--as", "").Data.Message
+	if jobs := w.dispatch(); len(jobs) != 1 || jobs[0].Message != under.ID || jobs[0].State != "done" {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	if said := w.commanderSays(under.ID); len(said) != 1 || said[0].Re != 0 || said[0].ReplyTo != under.ID {
+		t.Fatalf("Cody said %+v, want one top-level answer that quotes #%d", said, under.ID)
+	}
+	if brief := w.briefs()[0]; !strings.Contains(brief, "S02 is done") || !strings.Contains(brief, "posts your output at the top level of commander") {
+		t.Fatalf("the brief lacks the thread or misplaces the answer:\n%s", brief)
+	}
+}

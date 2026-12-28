@@ -52,7 +52,8 @@ func (d handoff) hail(ctx context.Context, thread []bus.Message, m bus.Message, 
 	if waiting, err := d.unread(ctx); err != nil || !waiting {
 		return err
 	}
-	rctx, stop := d.beating(ctx, d.job, m.Channel)
+	at := brief.Lands(d.job, m, thread)
+	rctx, stop := d.beating(ctx, at, m.Channel)
 	defer stop()
 	tab, err := d.Cody.Hail(m.Channel, cwd)
 	if err != nil {
@@ -62,7 +63,7 @@ func (d handoff) hail(ctx context.Context, thread []bus.Message, m bus.Message, 
 	if err != nil || sess.Session != tab.Session {
 		sess.LastMessage = 0
 	}
-	if err := d.deliver(rctx, tab, Letter{Message: m, Context: brief.SoFar(d.job, thread, m, sess.LastMessage), Memory: d.recall(ctx, m.Channel, cwd).Text}); err != nil {
+	if err := d.deliver(rctx, tab, Letter{Message: m, InChat: at.Thread == 0, Context: brief.SoFar(d.job, thread, m, sess.LastMessage), Memory: d.recall(ctx, m.Channel, cwd).Text}); err != nil {
 		return err
 	}
 	return d.insist(d.job, "session", func(ctx context.Context) error {

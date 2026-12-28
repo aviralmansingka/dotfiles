@@ -569,13 +569,20 @@ func cliPost(ctx context.Context, s bus.Store, a Args, actor string) (bus.PostRe
 		if err != nil {
 			return zero, err
 		}
-		thread, err := s.Read(ctx, bus.ReadFilter{Thread: id, Limit: 1})
+		thread, err := s.Read(ctx, bus.ReadFilter{Thread: id})
 		if err != nil {
 			return zero, err
 		}
-		in.Re, in.Channel = thread[0].ID, thread[0].Channel
+		root := thread[0].ID
+		in.Re, in.Channel = root, thread[0].Channel
 		if a.At(0) == "reply" {
 			in.ReplyTo = id
+		}
+		if !slices.Contains(a.Flags["label"], "kind=answer") && bus.AnswersInChat(actor, in.Channel, thread) {
+			in.Re, in.ReplyTo = 0, 0
+			if id != root {
+				in.ReplyTo = id
+			}
 		}
 	} else {
 		in.Channel = target
