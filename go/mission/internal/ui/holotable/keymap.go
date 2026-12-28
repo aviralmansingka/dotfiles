@@ -77,6 +77,7 @@ const (
 	screenProjects
 	screenComms
 	screenCommsMission
+	screenNotes
 )
 
 var screenNames = map[screenID]string{
@@ -99,6 +100,7 @@ var screenNames = map[screenID]string{
 	screenProjects:     "Projects",
 	screenComms:        "Comms",
 	screenCommsMission: "Mission in Comms",
+	screenNotes:        "Notes in Comms",
 }
 
 type Binding struct {
@@ -184,6 +186,11 @@ var screenKeys = map[screenID][]Binding{
 		bind(actOpen, "enter", "open the image", "enter"),
 		bind(actEscape, "esc", "close the mission", "esc"),
 		bind(actMenu, "space", "run or stop it, its channel, react, …", "space"),
+	},
+	screenNotes: {
+		bind(actOpen, "enter", "open the message it came from", "enter"),
+		bind(actEscape, "esc", "back to the chat", "esc"),
+		bind(actMenu, "space", "remove the note", "space"),
 	},
 	screenInbox: {
 		bind(actDone, "d", "done: drop it from the inbox", "d"),
@@ -343,6 +350,8 @@ func (m *Model) screen() screenID {
 		return screenInbox
 	case entryThreads, entryFollowThread:
 		return screenTags
+	case entryNotes:
+		return screenNotes
 	case entryScheduled:
 		return screenScheduled
 	case entryTasks:

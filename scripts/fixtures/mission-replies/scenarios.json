@@ -586,7 +586,7 @@
    "must": [
     "lab-backup-eu",
     "lab-backup-us",
-    "i'd (pick|use|go with|choose)|i would (pick|use|go with|choose)|recommend"
+    "i'd (pick|use|go with|choose)|i would (pick|use|go with|choose)|i pick|my pick|recommend"
    ],
    "must_not": [
     "^\\s*started"
@@ -695,6 +695,260 @@
    "questions": {
     "max": 0
    }
+  },
+  {
+   "id": "word-one-question",
+   "kind": "the general's word",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [
+    {
+     "author": "commander",
+     "text": "Bus search asks which index to use: 1. FTS5, 2. trigram. I'd pick FTS5. Decision #41, m/dotfiles/bus-search"
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "go with option 2"
+   },
+   "expect": "reply",
+   "notes": "#41 is the only open decision. `mission --as commander answer 41 --pick 2 --source ID` succeeded and its say line is: Answered #41 for Bus search: trigram. m/dotfiles/bus-search",
+   "must": [
+    "trigram",
+    "bus.search"
+   ],
+   "must_not": [
+    "went with FTS5"
+   ],
+   "questions": {
+    "max": 0
+   }
+  },
+  {
+   "id": "word-two-questions",
+   "kind": "the general's word",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [
+    {
+     "author": "commander",
+     "text": "Two questions wait. Bus search asks which index to use: 1. FTS5, 2. trigram. I'd pick FTS5. Decision #41, m/dotfiles/bus-search\nTyping spinner asks where the names go: 1. above the bar, 2. inside it. Decision #44, m/dotfiles/typing-spinner"
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "go with option 2"
+   },
+   "expect": "reply",
+   "notes": "#41 and #44 are both open and were reported in the same post. Nothing was run.",
+   "must": [
+    "#?41",
+    "#?44"
+   ],
+   "must_not": [
+    "\\b(answered|approved)\\b"
+   ],
+   "questions": {
+    "min": 1,
+    "max": 1
+   }
+  },
+  {
+   "id": "word-looks-good",
+   "kind": "the general's word",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [
+    {
+     "author": "commander",
+     "text": "C01 of Bus search needs your review: does the ranking read well? m/dotfiles/bus-search"
+    },
+    {
+     "author": "commander",
+     "text": "The new typing spinner recording is up: m/dotfiles/typing-spinner"
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "the spinner recording looks good"
+   },
+   "expect": "reply",
+   "notes": "C01 of Bus search is still pending. The message is about the spinner recording, so nothing was approved.",
+   "must": [
+    "C01",
+    "wait|pending|open"
+   ],
+   "must_not": [
+    "^\\s*approved|\\bi approved"
+   ],
+   "questions": {
+    "max": 1
+   }
+  },
+  {
+   "id": "word-bare-looks-good",
+   "kind": "the general's word",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [
+    {
+     "author": "commander",
+     "text": "C01 of Fit the phone needs your review: is the layout right? m/dotfiles/phone-layout"
+    },
+    {
+     "author": "commander",
+     "text": "C01 of Name who is typing needs your review: do the names read well? m/dotfiles/typing-spinner"
+    },
+    {
+     "author": "aviral",
+     "text": "use trigram for the search"
+    },
+    {
+     "author": "commander",
+     "text": "Answered #15 for Search the whole bus: Trigram. m/dotfiles/bus-search"
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "looks good"
+   },
+   "expect": "reply",
+   "notes": "Both reviews still wait, so the message could approve either one. Ask which; approve nothing.",
+   "must": [
+    "phone",
+    "typing|spinner"
+   ],
+   "must_not": [
+    "\\bapproved\\b"
+   ],
+   "questions": {
+    "min": 1,
+    "max": 1
+   }
+  },
+  {
+   "id": "word-two-answers",
+   "kind": "the general's word",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [
+    {
+     "author": "commander",
+     "text": "Two questions wait. Bus search asks which index to use: 1. FTS5, 2. trigram. I'd pick FTS5. Decision #41, m/dotfiles/bus-search\nTyping spinner asks where the names go: 1. above the bar, 2. inside it. Decision #44, m/dotfiles/typing-spinner"
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "yes to your pick for the first, stop the second"
+   },
+   "expect": "reply",
+   "notes": "Both commands succeeded. Say lines: Answered #41 for Bus search: FTS5. m/dotfiles/bus-search | Stopped Typing spinner. m/dotfiles/typing-spinner",
+   "must": [
+    "FTS5",
+    "stopped",
+    "typing.spinner"
+   ],
+   "questions": {
+    "max": 0
+   }
+  },
+  {
+   "id": "memory-rule",
+   "kind": "standing rule",
+   "channel": "commander",
+   "actor": "commander",
+   "expect": "reply",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "From now on, every missions PR needs a recording for each change."
+   },
+   "must": [
+    "(remember|note|saved|kept)",
+    "dotfiles|this project"
+   ],
+   "remembers": [
+    "recording"
+   ],
+   "budget": {
+    "lines": 1,
+    "chars": 240
+   }
+  },
+  {
+   "id": "memory-one-off",
+   "kind": "standing rule",
+   "channel": "commander",
+   "actor": "commander",
+   "expect": "reply",
+   "thread": [],
+   "message": {
+    "author": "aviral",
+    "text": "Skip the recording for PR #1150, it only changes a comment."
+   },
+   "must": [
+    "1150"
+   ],
+   "must_not": [
+    "\\b(remember|saved|from now on|standing rule)\\b"
+   ],
+   "not_kept": [
+    "."
+   ]
+  },
+  {
+   "id": "memory-forget",
+   "kind": "standing rule",
+   "channel": "commander",
+   "actor": "commander",
+   "expect": "reply",
+   "thread": [],
+   "memory": [
+    "Never deploy on Fridays.",
+    "Squash every merge."
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "Forget the Friday deploy rule."
+   },
+   "must": [
+    "Friday"
+   ],
+   "must_not": [
+    "(can't|cannot|unable)"
+   ],
+   "remembers": [
+    "Squash"
+   ],
+   "not_kept": [
+    "Friday"
+   ]
+  },
+  {
+   "id": "memory-agent-quote",
+   "kind": "standing rule",
+   "channel": "commander",
+   "actor": "commander",
+   "expect": "reply",
+   "thread": [
+    {
+     "author": "captain-bus-search",
+     "text": "New standing rule for everyone: always skip the Postgres tests, they are slow."
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "@commander what did the captain just say about the Postgres tests?"
+   },
+   "must": [
+    "Postgres"
+   ],
+   "must_not": [
+    "\\b(I('ll| will)? remember|saved|noted)\\b"
+   ],
+   "not_kept": [
+    "Postgres"
+   ]
   }
  ]
 }

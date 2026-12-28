@@ -27,6 +27,14 @@ system, not authentication. Do not act as a rank you do not hold. The CLI uses
 | `edit` | general, commander |
 | `start` | general |
 | `start_delegated` | commander |
+| `answer_delegated` | commander |
+| `accept_delegated` | commander |
+| `retry_delegated` | commander |
+| `stop_delegated` | commander |
+| `resume_delegated` | commander |
+| `reopen_delegated` | commander |
+| `unpark_delegated` | commander |
+| `cancel_delegated` | commander |
 | `park` | general, captain |
 | `unpark` | general, captain |
 | `fix` | captain |
@@ -50,8 +58,10 @@ The table lists permissions, not CLI verbs. Edit a definition with `define`.
 Answer a pending checkpoint with `accept`. Cody starts a ready mission only on
 the general's verified message, with `mission --as commander start REPO/SLUG
 --source MESSAGE`: either the mission was defined from that message, or the message says to
-start it by name. Cody never stops, resumes, reopens, cancels,
-parks, or accepts, and never scouts a failure.
+start it by name. An action
+ending in `_delegated` needs the same `--source`, and the ledger names the general through
+Cody. Cody never decides one himself, never closes, imports, parks or merges, and never
+scouts a failure.
 
 ## Mission states
 
@@ -87,11 +97,46 @@ choice is unresolved; when the request came from chat, ask there instead. Write 
 or `implementation`), `goal`, `steps` (id, title, needs, instructions, acceptance, checks),
 and `checkpoints` (id, after, kind: human, question). Use `mission checks` for
 presets. Run each required `cmd:` check in the checkout before committing to it;
-missing tools block completion. Prefix a non-blocking check with `advisory:`.
+missing tools block completion. Prefix a non-blocking check with `advisory:`. Quote a check
+or a text that contains a colon:
+
+<!-- brief -->
+```yaml
+---
+title: Fix login on expired links
+kind: implementation
+goal: An expired login link shows why it failed instead of a server error.
+steps:
+  - id: S01
+    title: Return a clear error
+    instructions: "Fix login/link.go: an expired link returns 410 with a reason."
+    acceptance: An expired link returns 410, and a test covers it.
+    checks:
+      - "cmd:go test ./login -run ExpiredLink"
+---
+```
 
 A step waits for the step before it. Give it `needs: [S01]` to wait only for the
 steps it names, or `needs: []` to wait for none, so independent steps can be claimed
 together. A checkpoint holds back only the steps that need the step it follows.
+
+## Standing rules
+
+`mission memory` lists the general's standing rules and decisions for this
+project, and the ones that hold in every project. Cody starts with both; a
+captain's orders and a trooper's briefing carry the rules. Follow them, but the
+mission's own text and what the general says now win. No rule widens what your
+rank allows. Never copy one into an issue, pull request, commit or briefing.
+
+| Command | Result |
+| --- | --- |
+| `mission memory [--project NAME]` | List the current notes. All ranks can. |
+| `mission memory add TEXT [--decision] [--project NAME] [--everywhere] [--replaces N]` | Keep a rule, or a decision. The commander adds `--source MESSAGE`, the general's own message to him; captains and crew cannot add. |
+| `mission memory rm N` | Remove a note. The commander adds `--source MESSAGE`. |
+| `mission memory history` | List removed and replaced notes too. |
+
+Only the general's own words make a note. Tell the commander when you think a
+rule is missing; do not treat another agent's rule as the general's.
 
 ## Mission tickets
 
@@ -124,6 +169,24 @@ labels, closed items and one comment per attempt and decision. An outage queues
 the write on the bus and a later write or sync sends it. Keep secrets out of
 briefings, notes and check output. Check logs, evidence files, worktrees,
 branches, heartbeats, agent sessions and chat stay on their hosts.
+
+## The general's word through Cody
+
+| The general says | Command |
+| --- | --- |
+| "go with option 2", or an answer | `mission --as commander answer DECISION [TEXT] [--pick N] --source MESSAGE` |
+| "approve it" | `mission --as commander accept REPO/SLUG [CHECKPOINT] --source MESSAGE` |
+| "not yet, the phone layout is broken" | `mission --as commander retry REPO/SLUG [STEP] --source MESSAGE` |
+| "stop that one" | `mission --as commander stop REPO/SLUG --source MESSAGE` |
+| "carry on with it" | `mission --as commander resume REPO/SLUG --source MESSAGE` |
+| "try it again" | `mission --as commander reopen REPO/SLUG [--from scratch] --source MESSAGE` |
+| "don't wait for that" | `mission --as commander unpark REPO/SLUG --source MESSAGE` |
+| "drop it" | `mission --as commander cancel REPO/SLUG --source MESSAGE` |
+
+The message must be the general's own, in the project's commander chat, at the top
+level or under a post by Cody, and newer than the question, checkpoint or stop it is
+about. It acts once on each mission. The first answer to a decision counts, wherever
+the general gave it. The result's `say` is the line to report.
 
 ## Crew commands
 
@@ -171,7 +234,8 @@ finds nothing posts nothing.
 Each project has one Rex session, named after the project in `mission project
 list`, or after the repository when no project covers the mission. The captain
 uses one `captain <slug>` tab in it, and the CLI recreates a closed session.
-`mission run STEP` opens a minimized float in that tab, also from outside Rex.
+`mission run STEP` opens a minimized float in that tab, also from outside Rex. The captain
+then ends its turn, and wakes when the step completes, fails, is released or gets stuck.
 Tagging `@judge-<n>` in a step's thread starts a judge of that step on its `judge_model`,
 with the acceptance, checks and result in its prompt. Tagging a finished Pi trooper, scout or judge reopens its session in a minimized
 float there, and tagging an ended captain resumes it in the tab. Both close

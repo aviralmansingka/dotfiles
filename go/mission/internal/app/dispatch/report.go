@@ -65,11 +65,15 @@ func (d reporting) run(ctx context.Context, j bus.DispatchJob, ac Actor, started
 		sess = bus.DispatchSession{Actor: j.Actor, Thread: bus.ConversationID(chat), Harness: ac.Harness}
 	}
 	ask := brief.Report(r) + "\nPrint only the report: mission dispatch posts your output as you.\n"
+	known := (handoff{d.Dispatcher, j}).recall(ctx, chat, ac.Cwd)
+	if known.Text != "" {
+		ask = known.Text + "\n\n" + ask
+	}
 	if persona := d.cfg.personas[ac.PromptFile]; sess.Session == "" && persona != "" {
 		ask = persona + "\n\n" + ask
 	}
 	rctx, stop := d.beating(ctx, j, chat)
-	text, session, err := d.exec(rctx, ac, j, "m/"+r.Events[0].Mission, sess, ask)
+	text, session, err := d.exec(rctx, ac, j, "m/"+r.Events[0].Mission, known.Project, sess, ask)
 	stop()
 	if err == nil {
 		err = ctx.Err()
@@ -101,7 +105,7 @@ func (d handoff) brief(ctx context.Context, r bus.Report) error {
 		return err
 	}
 	id := strconv.FormatInt(r.ID, 10)
-	return d.deliver(rctx, tab, Letter{Report: r.ID,
+	return d.deliver(rctx, tab, Letter{Report: r.ID, Memory: d.recall(ctx, chat, "").Text,
 		Message: bus.Message{ID: lead.Message, Channel: chat, Author: lead.Sender, CreatedAt: lead.Post.CreatedAt,
 			Text: "Report " + id + " is due.", Labels: map[string]string{"kind": "event", bus.LabelReport: id}},
 		Context: brief.Report(r) + "\nSend it once, and nowhere else, with: mission --as " + bus.CommanderProfile + " report " + id + " --text TEXT\n"})

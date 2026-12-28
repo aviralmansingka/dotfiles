@@ -87,7 +87,7 @@ func (m *Model) mainRows() int {
 		}
 		return max(1, rows)
 	}
-	if m.view.kind == entryTickets && m.mode == ModeNormal {
+	if (m.view.kind == entryTickets || m.view.kind == entryNotes) && m.mode == ModeNormal {
 		return max(1, m.height-head)
 	}
 	w, _ := m.dockCols()
@@ -775,6 +775,8 @@ func (m *Model) paneHead(w int) (string, string) {
 		title, sub = "↳ Tags", "unread in followed threads, then ★ watched ones"
 	case entryFollowThread:
 		title, sub = "★ Thread #"+m.view.path, "followed thread"
+	case entryNotes:
+		return m.commsName(m.view.path) + m.pal.fg(m.pal.muted).Bold(false).Render(" · memory"), m.notesHint()
 	case entryScheduled:
 		title, sub = "⏲ Scheduled", m.keyHint("enter cancels, edits or repeats one")
 	case entryTickets:
@@ -854,7 +856,7 @@ func (m *Model) mainPane(w, h int) []string {
 	case m.mode == ModeFilter || m.mode == ModeLabel:
 		lines = append(lines, list...)
 		lines = append(lines, indent(m.composerBox(dw, m.filter.View(), true, m.promptMark()), inset, w)...)
-	case m.view.kind != entryTasks && m.view.kind != entryClones && m.view.kind != entryTickets:
+	case m.view.kind != entryTasks && m.view.kind != entryClones && m.view.kind != entryTickets && m.view.kind != entryNotes:
 		over(list, func(l []string) { m.popup(l, dw, false) })
 		lines = append(lines, list...)
 		lines = append(lines, indent(m.dock(dw, false), inset, w)...)
@@ -1192,6 +1194,8 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 		return m.ticketLines(w)
 	case m.opened && m.view.kind == entryClones:
 		return m.clonesLines(w)
+	case m.opened && m.view.kind == entryNotes:
+		return m.noteLines(w)
 	case m.loading || !m.opened:
 		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Loading…"), w)}, nil, 0, 1
 	case len(m.items) == 0 && m.view.kind == entryScheduled:

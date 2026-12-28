@@ -78,6 +78,13 @@ func screensToVisit(t *testing.T, w, h int) map[screenID]*Model {
 		screenMission:  missions("enter"),
 		screenEdits:    missions("enter", "e"),
 		screenComms:    commsFixture(t).open(t, w, h),
+		screenNotes: func() *Model {
+			world := commsFixture(t)
+			world.keep(t)
+			m := world.open(t, w, h)
+			press(m, " ", "n")
+			return m
+		}(),
 		screenCommsMission: func() *Model {
 			m := commsFixture(t).open(t, w, h)
 			drain(m, m.openCommsMission("shop/login"))

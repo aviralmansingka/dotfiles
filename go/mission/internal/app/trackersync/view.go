@@ -99,6 +99,13 @@ func status(r mission.Record) string {
 			fmt.Fprintf(&b, " · branch `%s`", so.Branch)
 		}
 	}
+	if n := len(s.Orders); n > 0 {
+		o := s.Orders[n-1]
+		fmt.Fprintf(&b, "\n\nLast word: %s, by %s", strings.TrimSpace(o.Action+" "+o.Target), o.Voice())
+		if o.Note != "" {
+			fmt.Fprintf(&b, `: "%s"`, oneLine(o.Note))
+		}
+	}
 	if s.Question != "" {
 		fmt.Fprintf(&b, "\n\n> %s", oneLine(s.Question))
 	}

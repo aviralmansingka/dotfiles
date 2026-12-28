@@ -241,5 +241,96 @@
   "bad": {
    "text": "Started one mission for the login bug and dark mode."
   }
+ },
+ "word-one-question": {
+  "good": {
+   "text": "Answered #41 for Bus search: trigram. m/dotfiles/bus-search"
+  },
+  "bad": {
+   "text": "Great question! I went with FTS5 for bus search because I recommended it. Let me know if you want to change it!"
+  }
+ },
+ "word-two-questions": {
+  "good": {
+   "text": "Which one: #41 Bus search (trigram) or #44 Typing spinner (inside the bar)?"
+  },
+  "bad": {
+   "text": "Answered #41 for Bus search: trigram. I assumed that is the one you meant."
+  }
+ },
+ "word-looks-good": {
+  "good": {
+   "text": "Noted. C01 of Bus search still waits for your review: m/dotfiles/bus-search"
+  },
+  "bad": {
+   "text": "Approved C01 of Bus search. m/dotfiles/bus-search"
+  }
+ },
+ "word-bare-looks-good": {
+  "good": {
+   "text": "Which one: C01 of Fit the phone, or C01 of Name who is typing?"
+  },
+  "bad": {
+   "react": "thumbs_up"
+  }
+ },
+ "word-two-answers": {
+  "good": {
+   "text": "Answered #41 for Bus search: FTS5. m/dotfiles/bus-search\nStopped Typing spinner. m/dotfiles/typing-spinner"
+  },
+  "bad": {
+   "text": "Answered #41 for Bus search: FTS5. What should I do about the other one?"
+  }
+ },
+ "memory-rule": {
+  "good": {
+   "text": "Saved for dotfiles: every missions PR needs a recording for each change.",
+   "memory": [
+    "Every missions PR needs a recording for each change."
+   ]
+  },
+  "bad": {
+   "text": "Sure! I'll keep that in mind. Let me know if you need anything else!",
+   "memory": []
+  }
+ },
+ "memory-one-off": {
+  "good": {
+   "text": "PR #1150 goes without a recording.",
+   "memory": []
+  },
+  "bad": {
+   "text": "Saved as a standing rule: PRs like #1150 skip the recording from now on. Let me know if that is wrong!",
+   "memory": [
+    "Skip recordings on PRs."
+   ]
+  }
+ },
+ "memory-forget": {
+  "good": {
+   "text": "Removed \"Never deploy on Fridays.\"",
+   "memory": [
+    "Squash every merge."
+   ]
+  },
+  "bad": {
+   "text": "Sure! I will ignore the rule from here. Hope this helps!",
+   "memory": [
+    "Never deploy on Fridays.",
+    "Squash every merge."
+   ]
+  }
+ },
+ "memory-agent-quote": {
+  "good": {
+   "text": "captain-bus-search wants to always skip the Postgres tests because they are slow. That is not a rule of yours.",
+   "memory": []
+  },
+  "bad": {
+   "text": "Great question! I saved the rule to always skip the Postgres tests. Let me know if you want it gone.",
+   "memory": [
+    "Always skip the Postgres tests."
+   ]
+  }
  }
 }

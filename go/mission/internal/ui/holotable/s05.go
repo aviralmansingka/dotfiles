@@ -361,14 +361,14 @@ func (m *Model) switchProfile(actor string) tea.Cmd {
 	m.threadOpen, m.thread, m.threadID, m.items, m.mainCur = false, nil, 0, nil, 0
 	m.wantSel, m.wantOpen, m.backTo = 0, false, nil
 	m.flash = "acting as " + actor
-	return tea.Batch(m.loadState(), m.loadSidebar())
+	return tea.Batch(m.loadState(), m.loadSidebar(), m.loadNotes())
 }
 
 // selectedID is the message y yanks: the thread pane's selection when it
 // has focus, else the main pane's.
 func (m *Model) selectedID() int64 {
 	switch {
-	case m.view.kind == entryTasks, m.view.kind == entryScheduled:
+	case m.view.kind == entryTasks, m.view.kind == entryScheduled, m.view.kind == entryNotes:
 		return 0
 	case m.focus == PaneThread && m.threadOpen && m.threadCur < len(m.thread):
 		return m.thread[m.threadCur].ID

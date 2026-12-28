@@ -35,7 +35,7 @@ sleep "${FAKE_DELAY:-0}"
 echo "end $(date +%s%N)" >> "$run.span"
 rmdir "$lock" 2>/dev/null
 if [ -n "$FAKE_FAIL" ]; then echo "warming up" >&2; echo "model key missing" >&2; exit 1; fi
-echo "pong from $MISSION_DISPATCH_ACTOR"
+[ -n "$FAKE_SILENT" ] || echo "pong from $MISSION_DISPATCH_ACTOR"
 `
 
 type dispatchFixture struct {
@@ -46,6 +46,7 @@ type dispatchFixture struct {
 	crew   Crew
 	panes  Panes
 	cody   Cody
+	memory Memory
 	github grant.Issuer
 	linear grant.Issuer
 	ran    func(context.Context, Ran)
@@ -100,6 +101,7 @@ func newDispatchFixture(t *testing.T, agents ...string) *dispatchFixture {
 	t.Setenv("FAKE_LOG", logs)
 	t.Setenv("FAKE_DELAY", "0")
 	t.Setenv("FAKE_FAIL", "")
+	t.Setenv("FAKE_SILENT", "")
 	t.Setenv("MISSION_ACTOR", "")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	for _, k := range []string{"MISSION_DISPATCH_CONFIG", "MISSION_DISPATCH_HARNESS", "MISSION_DISPATCH_MODEL", "MISSION_DISPATCH_CWD"} {
@@ -151,6 +153,7 @@ func (f *dispatchFixture) once() []bus.DispatchJob {
 		d.Crew = f.crew
 	}
 	d.Panes, d.Cody, d.pickup = f.panes, f.cody, 300*time.Millisecond
+	d.Memory = f.memory
 	d.GitHub, d.Linear, d.Ran = f.github, f.linear, f.ran
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -295,6 +298,36 @@ func TestDispatchRetriesThenSaysItCouldNotStart(t *testing.T) {
 	}
 	replies := f.replies(m.ID)
 	if len(replies) != 1 || replies[0].Text != "aviral/scout-demo couldn't start: pi: model key missing" || replies[0].Labels["dispatch"] != "failed" {
+		t.Fatalf("replies = %+v", replies)
+	}
+}
+
+func TestDispatchTakesAReactionAsTheAnswer(t *testing.T) {
+	f := newDispatchFixture(t, "commander")
+	t.Setenv("FAKE_SILENT", "1")
+	m := f.say("commander", "thanks")
+	f.ran = func(ctx context.Context, _ Ran) {
+		_, err := f.store.React(ctx, "aviral/commander", m.ID, "thumbs_up", false)
+		must(t, err)
+	}
+	if jobs := f.once(); len(jobs) != 1 || jobs[0].State != "done" || jobs[0].Tries != 1 {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+	msgs, err := f.store.Read(context.Background(), bus.ReadFilter{Channel: "commander", Limit: 10})
+	must(t, err)
+	if len(msgs) != 1 {
+		t.Fatalf("a reaction needs no post beside it: %+v", msgs)
+	}
+}
+
+func TestDispatchFailsATurnThatSaysNothing(t *testing.T) {
+	f := newDispatchFixture(t, "scout-demo")
+	t.Setenv("FAKE_SILENT", "1")
+	m := f.say("general", "@scout-demo look around")
+	if jobs := f.once(); len(jobs) != 1 || jobs[0].State != "failed" || jobs[0].Note != "pi printed no reply" {
+		t.Fatalf("the dispatcher's own 👀 passed for an answer: %+v", jobs)
+	}
+	if replies := f.replies(m.ID); len(replies) != 1 || replies[0].Labels["dispatch"] != "failed" {
 		t.Fatalf("replies = %+v", replies)
 	}
 }

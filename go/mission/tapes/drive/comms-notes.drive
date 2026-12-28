@@ -1,0 +1,31 @@
+# What Cody remembers, from a project's chat: the notes with their scope, the
+# message one came from, and removing one, on a desktop and on a phone.
+#   scripts/holo-drive go/mission/tapes/drive/comms-notes.drive
+size 160x45
+env MISSION_HOLOTABLE_MOTION=off
+
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/comms.sh" >/dev/null
+run mission memory add "Show every change as a recording." --project shop
+run mission memory add "Write short pages." --project docs
+run mission memory add "Squash every merge." --everywhere
+start holotable
+wait /Missions/
+key g C
+wait /shop · Cody/
+wait /· 2 notes/
+key Space n
+wait /shop · memory/
+expect /Show every change as a recording.*Every project.*Squash every merge/
+expect-not /Write short pages/
+capture comms-notes
+size 48x60
+wait /Squash every merge/
+capture comms-notes-phone
+key j Space
+wait /Remove it from every project/
+key x
+wait /note 3 removed/
+expect-not /Squash every merge/
+key Escape
+wait /Message Cody/
+run rm -rf "${TMPDIR:-/tmp}/mission-cli-locks"

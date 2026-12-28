@@ -24,6 +24,12 @@ test("the last step passing does not decide a checkpoint", () => {
   assert.doesNotMatch(view("accept", record).text, /accepted/);
 });
 
+test("the general's word shows what was done, once", () => {
+  const say = "Approved C01 of Branch. m/kit/branch";
+  assert.match(view("accept", { say, duplicate: false }, { source: 57 }).text, /^Approved C01 of Branch/);
+  assert.match(view("stop", { say, duplicate: true, status: "stopped" }, { source: 57 }).text, /^already done · Approved/);
+});
+
 test("active ownership, unmet checks, multiple missions, and filters stay visible", () => {
   const rows = [{ handle, step: "S01", state: "running", holder: "owner", claim: "live" }];
   assert.match(view("steps", rows).text, /0\/1 passed · S01 running · owner/);

@@ -109,8 +109,11 @@ agent sessions do not leave the machine.
 
 The human is the general. Cody is the commander and may define or edit missions
 and retry steps. He may start a ready mission only on the general's own
-message with `mission --as commander start REPO/SLUG --source MESSAGE`; he may
-not stop, resume, reopen, accept, or cancel. An agent profile is never the general. `--as` and `MISSION_ACTOR` select a rank by
+message with `mission --as commander start REPO/SLUG --source MESSAGE`. With
+`--source` he also carries out the general's word: `answer`, `accept`, `retry`,
+`stop`, `resume`, `reopen`, `unpark` and `cancel`. Without it he may do none of them,
+except retry a step that waits at no checkpoint. He never closes, imports or merges.
+An agent profile is never the general. `--as` and `MISSION_ACTOR` select a rank by
 convention; they do not authenticate a human. See the skill for the full rank table.
 
 A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
@@ -129,7 +132,8 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   one, and `--output brief.md` writes the current brief to start from.
 - `mission start REPO/SLUG` creates the captain's briefing and starts sortie 1.
   It seats one captain tab in the mission's project session in Rex, and creates the
-  session if it is closed. Without a Rex server it starts headless. The captain dispatches troopers through the CLI.
+  session if it is closed. Without a Rex server it starts headless. The captain dispatches troopers through the CLI,
+  ends its turn, and wakes when a step completes, fails, is released or gets stuck.
   The commander uses `mission --as commander start REPO/SLUG --source MESSAGE`:
   it verifies the general's request, resolves the mission or linked ticket, asks
   when ambiguous, never substitutes a host, and reports the result in the chat that asked.
@@ -182,6 +186,11 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   command for another machine.
 - `mission project add NAME --repo REPO [--label KEY:VALUE]` groups a repo's missions, or
   only those with the label, under a project in holotable; `project list` and `project rm NAME`.
+- `mission memory [--project NAME]` lists the general's standing rules and decisions for a
+  project, and those for every project. `memory add TEXT [--decision] [--everywhere]
+  [--replaces N]`, `memory rm N` and `memory history` do the rest. Cody adds and removes only
+  with `--source MESSAGE`, the general's own message to him; other agents only list. Cody is
+  handed the notes when they change, and captains and troopers start with the rules.
 - `mission attach REPO/SLUG --harness H --session-id ID` registers a session
   started outside `run`.
 - `mission progress REPO/SLUG --status working --summary TEXT --event-id ID`
@@ -658,7 +667,8 @@ answers headless:
 - A claimed job holds a lease (5 min, renewed while it runs), so another dispatch
   process takes it over only after a crash. A failed try (non-zero exit, timeout or
   empty stdout) is retried after `backoff`, doubled each time; after `tries` the agent
-  replies `<actor> couldn't start: <reason>` with the label `dispatch=failed`.
+  replies `<actor> couldn't start: <reason>` with the label `dispatch=failed`. A turn
+  that prints nothing but reacted to the person's message is done: the reaction is the answer.
 - `mission dispatch --once` exits when no job is queued or running and prints the
   jobs it handled.
 
@@ -751,6 +761,7 @@ phone, a long press opens the same menu.
 | Thread | `i` write, `a` answer, `e` run its commands, `o` open the agent, `m` maximize |
 | Comms | `i` write to Cody, `a` answer what waits on you, `r` reply, `]` next chat with unread |
 | Mission in Comms | `i` write to the captain, `a` answer, `r` reply, `o` open the agent, `m` maximize |
+| Notes in Comms | none; `enter` opens the message a note came from, `space` removes it |
 | Inbox | `d` done, `s` snooze, `r` reply, `a` answer |
 | Tags | `r` reply |
 | Tasks | `h` `l` state |
@@ -770,7 +781,8 @@ phone, a long press opens the same menu.
   full under the newest message and as one line under older ones. A decision or checkpoint
   that waits on you shows its options on the card: tap one, then confirm. `enter` or a tap on a
   card opens the mission beside the chat, or over it on a phone, with its steps, what waits on
-  you and its channel, where you write to the captain.
+  you and its channel, where you write to the captain. `space` `n` lists what Cody remembers
+  for the project (`mission memory`), its own notes first and then those for every project.
 - Text of an agent's message animates in as it arrives, in every chat and thread.
   `MISSION_HOLOTABLE_MOTION=off` shows it at once.
 - Inbox lists unread entries first, with their reason. `enter` opens the entry's channel

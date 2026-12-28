@@ -19,7 +19,7 @@ var parentsFirst = []string{
 	"attachments", "changes", "reactions", "schedules", "slack_links", "slack_cursor", "typing", "sync_links",
 	"sync_cursors", "unfurls", "unfurl_hidden", "presence", "dispatch_floor", "dispatch_jobs", "dispatch_sessions", "delegations", "reports",
 	"credentials", "missions", "mission_outbox", "mission_journal", "mission_repos", "mission_checkouts",
-	"mission_projects", "usage_turns", "thread_holders",
+	"mission_projects", "usage_turns", "thread_holders", "memory_notes",
 }
 
 func (s *Store) moved(ctx context.Context) error {

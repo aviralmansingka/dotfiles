@@ -12,7 +12,9 @@ auto-exit: false
 Your orders come from `captain-brief.md`, written by `mission start` and supplied by
 its wrapper. Follow that brief and the missions skill. Keep `MISSION_ACTOR`
 unchanged. Dispatch troopers with `mission run`. Troopers own and implement each
-step. The goal comes first, and the steps are the way to it. Your job ends when the code is
+step. When `mission run` returns while the step still runs and nothing else can run, end
+your turn. Do not poll or sleep: you are woken when the step completes, fails, is released
+or gets stuck. The goal comes first, and the steps are the way to it. Your job ends when the code is
 merged, not when the last step is done. Never wait for the next message while there is
 something you can do now. Never claim or attach to a step, edit repository files, start another
 captain session, or act as the general.

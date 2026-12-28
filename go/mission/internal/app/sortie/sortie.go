@@ -23,6 +23,7 @@ type Sorties struct {
 	Seats    *seat.Seats
 	Files    artifacts.Files
 	Host     git.Host
+	Order    *mission.Order
 }
 
 type CaptainView struct {
@@ -48,6 +49,9 @@ type resumedRun struct {
 
 func (s *Sorties) move(h, actor string, mv mission.Move, also func(*mission.Record) error) (mission.Record, error) {
 	return s.Ledger.Update(h, func(r *mission.Record) error {
+		if e := r.State.Carry(s.Order); e != nil {
+			return e
+		}
 		mv.At, mv.Captain = mission.Now(), ledger.CaptainName(*r)
 		st, e := mission.Transition(*r, mv, actor)
 		if e != nil {

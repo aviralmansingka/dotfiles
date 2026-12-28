@@ -13,10 +13,12 @@ import (
 	"mission.local/prototype/internal/adapters/pisession"
 	"mission.local/prototype/internal/adapters/rex"
 	"mission.local/prototype/internal/adapters/statefs"
+	"mission.local/prototype/internal/app/chats"
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/define"
 	"mission.local/prototype/internal/app/demo"
 	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/memory"
 	"mission.local/prototype/internal/app/missionstore"
 	"mission.local/prototype/internal/app/proposals"
 	"mission.local/prototype/internal/app/review"
@@ -24,6 +26,7 @@ import (
 	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/app/ship"
 	"mission.local/prototype/internal/app/sortie"
+	"mission.local/prototype/internal/app/steer"
 	"mission.local/prototype/internal/app/verify"
 	"mission.local/prototype/internal/app/views"
 	"mission.local/prototype/internal/app/watch"
@@ -55,6 +58,7 @@ type app struct {
 	Writer     string
 	Projects   missions.Projects
 	Pulls      pulls.Reader
+	Notes      bus.Memory
 	Dispatches func() bool
 	First      func(session, window string) error
 }
@@ -69,7 +73,7 @@ func loadApp(vault, writer string) (*app, error) {
 		return nil, e
 	}
 	a := newApp(store, writer)
-	a.Projects = b
+	a.Projects, a.Notes = b, b
 	return a, nil
 }
 
@@ -119,7 +123,7 @@ func (s *app) worktree() *claims.Worktree {
 
 func (s *app) claims() *claims.Claims {
 	return &claims.Claims{Ledger: s.ledger(), Worktree: s.worktree(), Repos: s.Store, Checkouts: s.Git, Beats: s.Beats,
-		Host: s.Git, Files: s.Store, Sessions: s.Sessions, Exe: s.Exe, Version: s.Version}
+		Host: s.Git, Files: s.Store, Sessions: s.Sessions, Exe: s.Exe, Version: s.Version, Rules: s.standingRules()}
 }
 
 func (s *app) reports() *claims.Reports {
@@ -156,6 +160,21 @@ func (s *app) projects() ([]mission.Project, error) {
 	return s.Projects.MissionProjects(context.Background())
 }
 
+func (s *app) memory() *memory.Keeper {
+	return &memory.Keeper{Notes: s.Notes, Projects: s.projects, User: ledger.User}
+}
+
+func (s *app) standingRules() func(mission.Record) string {
+	if s.Notes == nil {
+		return nil
+	}
+	return s.memory().Crew
+}
+
+func (s *app) chats() chats.Chats {
+	return chats.Chats{Ledger: s.ledger(), Repos: s.Store.Repos, Machine: s.Git.Machine(), Memory: s.memory(), Homes: &s.seats().Homes}
+}
+
 func (s *app) verifier() *verify.Verifier {
 	return &verify.Verifier{Ledger: s.ledger(), Claims: s.claims(), Reports: s.reports(), Worktree: s.worktree(),
 		Checks: s.Checks, Checkouts: s.Git, Refs: s.Git, Files: s.Store, Repos: s.Store, Identity: s.Git, Sorties: s.sorties(), Shipper: s.shipper()}
@@ -179,7 +198,7 @@ func (s *app) watcher() *watch.Watcher {
 
 func (s *app) captains() *sortie.Captains {
 	return &sortie.Captains{Ledger: s.ledger(), Worktree: s.worktree(), Seats: s.seats(), Files: s.Store, Repos: s.Store,
-		Host: s.Git, Procs: s.Procs, Watcher: s.watcher(), Beats: s.Beats, Bus: s.Bus, Exe: s.Exe, BeatEvery: s.BeatEvery}
+		Host: s.Git, Procs: s.Procs, Watcher: s.watcher(), Beats: s.Beats, Bus: s.Bus, Rules: s.standingRules(), Exe: s.Exe, BeatEvery: s.BeatEvery}
 }
 
 func (s *app) sorties() *sortie.Sorties {
@@ -201,6 +220,10 @@ func (s *app) runs() *runs.Runs {
 	return &runs.Runs{Ledger: s.ledger(), Claims: s.claims(), Reports: s.reports(), Worktree: s.worktree(),
 		Completer: s.verifier(), Seats: s.seats(), Files: s.Store, Beats: s.Beats, Host: s.Git, Procs: s.Procs,
 		Terminal: s.Terminal, BeatEvery: s.BeatEvery}
+}
+
+func (s *app) steerer(store bus.Store) *steer.Steerer {
+	return &steer.Steerer{Ledger: s.ledger(), Store: store, Sorties: *s.sorties(), Runs: *s.runs(), Review: s.review(), Projects: s.projects}
 }
 
 func (s *app) opener() *runs.Opener {

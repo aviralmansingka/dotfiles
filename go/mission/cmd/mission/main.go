@@ -68,6 +68,10 @@ Crew:
   mission report ID --text TEXT           As the commander, post a report mission dispatch asked for
   mission delegate --source MESSAGE [--to CLONE]... [--mission REPO/SLUG]... [--pr REF] [--running [--project NAME]] [--text TEXT]
       As the commander, pass the general's message to each clone once
+  mission answer DECISION [TEXT] [--pick N]... --source MESSAGE --as commander
+      Answer a decision with the general's own words; the first answer counts
+  mission --as commander accept|retry|stop|resume|reopen|unpark|cancel REPO/SLUG ... --source MESSAGE
+      Carry out the general's word: MESSAGE is theirs, newer than what it decides, and acts once per mission
 A STEP is S01, REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SLUG).
 
 Setup and demo:
@@ -81,6 +85,11 @@ Setup and demo:
   mission repo machine REPO MACHINE|any  Run its missions and answer its channels on one machine;
       a mission's machine:MACHINE label overrides it
   mission project add NAME --repo REPO [--label KEY:VALUE] | project list | project rm NAME
+  mission memory [--project NAME]        List the general's standing rules and decisions for a project
+  mission memory add TEXT [--decision] [--project NAME | --everywhere] [--replaces N]
+  mission memory rm N | mission memory history
+      The commander adds --source MESSAGE, the general's own message to him; other agents only list.
+      Notes stay on the bus, never in GitHub or Linear. Cody, captains and troopers start with them.
   mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE --workspace ID --pane ID
   mission demo --state-dir ./demo         Seed isolated, simulated records
@@ -165,6 +174,14 @@ func main() {
 	os.Exit(execute(os.Args[1:]))
 }
 
+func printUsage(a Args) int {
+	if a.Has("json") {
+		return emit(map[string]string{"usage": help, "output": "json", "default_command": "help"}, nil)
+	}
+	fmt.Print(help)
+	return 0
+}
+
 func execute(argv []string) int {
 	if len(argv) == 1 && (argv[0] == "--version" || argv[0] == "version") {
 		fmt.Println(versionLine())
@@ -176,6 +193,9 @@ func execute(argv []string) int {
 	a, e := parseArgs(argv)
 	humanOutput = !a.Has("json") && (terminal() || a.At(0) == "list")
 	if err := authorize(a.At(0), a); err != nil {
+		if a.Has("help") {
+			return printUsage(a)
+		}
 		if isBusCommand(a.At(0)) {
 			return emit(busResponse{"next": "mission help"}, err)
 		}
@@ -217,11 +237,7 @@ func execute(argv []string) int {
 		return emit(nil, e)
 	}
 	if cmd == "" || cmd == "help" || a.Has("help") {
-		if a.Has("json") {
-			return emit(map[string]string{"usage": help, "output": "json", "default_command": "help"}, nil)
-		}
-		fmt.Print(help)
-		return 0
+		return printUsage(a)
 	}
 	state := statePath(a)
 	if cmd == "demo" && !a.Has("state-dir") {
@@ -239,7 +255,7 @@ func execute(argv []string) int {
 }
 
 func writeVerb(cmd string, a Args) string {
-	for _, group := range []string{"step", "checkpoint", "review", "repo", "project"} {
+	for _, group := range []string{"step", "checkpoint", "review", "repo", "project", "memory"} {
 		if cmd == group && a.At(1) != "" {
 			return "mission " + cmd + " " + a.At(1)
 		}
@@ -261,7 +277,12 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 	if e := authorize(cmd, a); e != nil {
 		return nil, e
 	}
+	if _, ok := delegatedAction(cmd, a); ok {
+		return cmdSteer(cmd, a, s)
+	}
 	switch cmd {
+	case "answer":
+		return cmdAnswer(a, s)
 	case "list":
 		return s.views().Missions()
 	case "define":
@@ -336,6 +357,8 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdHeartbeat(a, s)
 	case "ask":
 		return cmdAsk(a, s)
+	case "memory":
+		return cmdMemory(a, s)
 	case "delegate":
 		return cmdDelegate(a, s)
 	case "report":

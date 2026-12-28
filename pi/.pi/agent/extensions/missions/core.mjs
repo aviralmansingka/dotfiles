@@ -11,6 +11,8 @@ import { Logins } from "./logins.mjs";
 
 const exec = promisify(execFile);
 const BUS_WAIT = "25s";
+const QUICK_CALL_MS = 180000;
+const WAITS_FOR_WORK = new Set(["run", "verify", "complete", "fail"]);
 const TYPING_EVERY_MS = 3000;
 const SPOOL_EVERY_MS = 300;
 const CHECK_EVERY_MS = 2000;
@@ -119,6 +121,8 @@ export function pendingReviewOf(record) {
   const def = (record.mission?.checkpoints || []).find(c => c.id === id);
   return { id, question: def?.question || "", evidence: cs.evidence || "" };
 }
+
+const STEP_WAKES = ["completed", "failed", "run-released", "stuck"];
 
 export function missionToolBlock({ toolName, action, current = null, tracked = true, expectedAttachment = false }) {
   const record = current?.record;
@@ -240,7 +244,7 @@ function taggedSomeoneElse(entry, actor) {
 }
 
 const letterID = (message, report) => report ? `${message.id}-${report}` : message.id;
-const topLevel = message => message.channel === "commander" && !message.re;
+const topLevel = message => /^(commander|comms\/[^/]+)$/.test(message.channel) && !message.re;
 
 function seatRefusal({ blockID, blockCwd, cwd }) {
   if (blockCwd === undefined) {
@@ -259,7 +263,7 @@ export class MissionBridge {
     this.binary = this.env.MISSION_BIN || "mission";
     this.cacheDir = this.env.MISSION_STATE_DIR || join(this.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "pi-missions");
     this.run = options.run || (async (bin, args, options = {}) => {
-      const r = await exec(bin, args, { encoding: "utf8", timeout: 180000, maxBuffer: 32 << 20, ...options });
+      const r = await exec(bin, args, { encoding: "utf8", timeout: QUICK_CALL_MS, maxBuffer: 32 << 20, ...options });
       return r.stdout;
     });
     this.logins = new Logins({ state: this.state, actor: this.env.MISSION_ACTOR });
@@ -288,7 +292,7 @@ export class MissionBridge {
     for (const key of Object.keys(env)) if (key.startsWith("MISSION_") && !["MISSION_ACTOR", "MISSION_BUS", "MISSION_BUS_TOKEN", "MISSION_USER", "MISSION_SORTIE"].includes(key)) delete env[key];
     if (!env.MISSION_ACTOR && this.hint && !this.hint.wrapped) env.MISSION_ACTOR = this.attachedActor(this.hint.handle);
     let stdout;
-    try { stdout = await this.run(this.binary, ["--json", ...(bus ? [] : ["--state-dir", this.state]), ...args], { env, signal }); }
+    try { stdout = await this.run(this.binary, ["--json", ...(bus ? [] : ["--state-dir", this.state]), ...args], { env, signal, ...(WAITS_FOR_WORK.has(args[0]) && { timeout: 0 }) }); }
     catch (e) { stdout = e.stdout; if (!stdout) throw new Error("Mission CLI unavailable: " + e.message); }
     let r;
     try { r = JSON.parse(stdout); } catch { throw new Error("Mission CLI returned invalid JSON"); }
@@ -407,7 +411,7 @@ export class MissionBridge {
       ...(context ? [context] : []),
       JSON.stringify(message),
       ...(message.labels?.kind === "event" ? [] : [
-        topLevel(message) ? "To answer in Holotable, use the mission tool with action=post, channel=commander, and text."
+        topLevel(message) ? `To answer in Holotable, use the mission tool with action=post, channel=${message.channel}, and text.`
           : `To answer in Holotable, use the mission tool with action=reply, message_id=${message.id}, and text.`,
         "A local Pi response does not reach Holotable. Follow this chat style:",
         this.chatStyle ??= chatStyle(this.env),
@@ -434,13 +438,22 @@ export class MissionBridge {
     if (!dir || !existsSync(dir)) return [];
     return readdirSync(dir).filter(name => /^\d+(-\d+)?\.(json|taken)$/.test(name)).sort((a, b) => parseInt(a) - parseInt(b)).map(name => join(dir, name));
   }
+  recall(pi, memory) {
+    if (!memory || memory === this.busSession.memory) return;
+    pi.sendMessage({ customType: "mission-memory", content: memory, display: true }, { deliverAs: "steer" });
+    this.busSession.memory = memory;
+  }
+  forgetRecalled() { if (this.busSession) this.busSession.memory = undefined; }
   takeSpool(pi, ctx) {
     const session = this.busSession;
     if (!session?.active) return;
     for (const file of this.spooled()) {
-      const { message, context, report } = JSON.parse(readFileSync(file, "utf8"));
+      const { message, context, report, memory } = JSON.parse(readFileSync(file, "utf8"));
       const id = letterID(message, report);
-      if (!session.pending.has(id) && !session.delivered.has(id)) this.deliverBus(pi, ctx, message, { tagged: true, context, report });
+      if (!session.pending.has(id) && !session.delivered.has(id)) {
+        this.recall(pi, memory);
+        this.deliverBus(pi, ctx, message, { tagged: true, context, report });
+      }
       if (file.endsWith(".json")) renameSync(file, file.replace(/json$/, "taken"));
     }
   }
@@ -465,7 +478,8 @@ export class MissionBridge {
       request.warned = true;
       ctx.ui.notify(`Mission bus message ${request.id} remains pending${request.tagged ? " and unread" : ""}; delivery was not observed. Check Pi errors before recovering the session.`, "warning");
     }
-    const completion = message => captain && message.channel === "m/" + handle && ["completed", "unparked"].includes(message.labels?.["mission.event"]);
+    const completion = message => captain && message.channel === "m/" + handle &&
+      (message.labels?.step ? STEP_WAKES : ["unparked"]).includes(message.labels?.["mission.event"]);
     const deliver = (message, tagged = false) => this.deliverBus(pi, ctx, message, { tagged, completion: completion(message) });
     session.polling = (async () => {
       let failure;
@@ -483,12 +497,9 @@ export class MissionBridge {
       } catch (e) { failure = e; }
       if (captain && session.active) {
         try {
-          const after = session.after, events = [];
-          for (const label of ["completed", "unparked"]) {
-            const r = await this.busCall(["read", "m/" + handle, "--label", "mission.event=" + label, "--after", String(after)]);
-            events.push(...r.messages);
-          }
-          events.sort((a, b) => a.id - b.id);
+          const reads = await Promise.all([...STEP_WAKES, "unparked"].map(label =>
+            this.busCall(["read", "m/" + handle, "--label", "mission.event=" + label, "--after", String(session.after)])));
+          const events = reads.flatMap(r => r.messages).sort((a, b) => a.id - b.id);
           for (const message of events) {
             if (!session.active) return;
             if (!completion(message)) continue;
@@ -780,7 +791,7 @@ export class MissionBridge {
       return null;
     } catch { return null; }
   }
-  async action(ctx, p, eventID = randomUUID()) {
+  async action(ctx, p, eventID = randomUUID(), signal) {
     const handle = p.handle || this.hint?.handle || this.env.MISSION_HANDLE;
     if (p.action === "post" || p.action === "reply") {
       if (!p.text?.trim() || p.text.startsWith("--")) throw new Error("Supply message text that does not start with --.");
@@ -815,7 +826,7 @@ export class MissionBridge {
     if (p.action === "run" || p.action === "open") {
       if (!p.step) throw new Error(p.action + " needs a step.");
       if (p.action === "run" && this.hint) throw new Error("This session already owns a run. The captain dispatches the next step.");
-      return this.call([p.action, handle, p.step]);
+      return this.call([p.action, handle, p.step], p.action === "run" ? { signal } : {});
     }
     if (p.action === "park") {
       if (!p.on?.trim()) throw new Error("Park needs what it waits for.");

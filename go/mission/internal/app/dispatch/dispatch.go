@@ -23,6 +23,7 @@ import (
 	"mission.local/prototype/internal/app/dispatch/policy"
 	"mission.local/prototype/internal/app/harness"
 	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/memory"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/grant"
@@ -234,11 +235,16 @@ type Ran struct {
 	Cwd     string
 }
 
+type Memory interface {
+	Recall(ctx context.Context, actor, channel, cwd string) (memory.Recalled, error)
+}
+
 type Dispatcher struct {
 	Ran       func(ctx context.Context, r Ran)
 	Crew      Crew
 	Panes     Panes
 	Cody      Cody
+	Memory    Memory
 	GitHub    grant.Issuer
 	Linear    grant.Issuer
 	store     Bus
@@ -480,15 +486,21 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		defer room.Leave()
 		ac.Cwd, ac.Model, sess.Session, note = room.Cwd, cmp.Or(room.Model, ac.Model), room.Session, room.Note
 	}
+	known := (handoff{d, j}).recall(ctx, m.Channel, ac.Cwd)
+	if known.Text != "" && (sess.Session == "" || known.Changed.After(lastHeard(j, thread, sess.LastMessage))) {
+		note = strings.TrimSpace(note + "\n\n" + known.Text)
+	}
 	rctx, stop := d.beating(ctx, j, m.Channel)
-	reply, session, err := d.exec(rctx, ac, j, m.Channel, sess, brief.Answer(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == "", resumed, note))
+	reply, session, err := d.exec(rctx, ac, j, m.Channel, known.Project, sess, brief.Answer(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == "", resumed, note))
 	stop()
 	if ctx.Err() != nil {
 		again(ctx.Err())
 		return
 	}
 	var posted bus.PostResult
-	if err == nil {
+	if err == nil && reply == "" {
+		posted.Message, err = brief.Wordless(ctx, d.context, j, ac.Harness)
+	} else if err == nil {
 		posted, err = d.post(ctx, j, *m, reply, nil, "dispatch-"+strconv.FormatInt(j.ID, 10))
 	}
 	if err != nil {
@@ -501,6 +513,16 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		})
 	}
 	end("done", fmt.Sprintf("replied #%d with %s in %s", posted.Message.ID, ac.Harness, time.Since(started).Round(time.Millisecond)))
+}
+
+func lastHeard(j bus.DispatchJob, thread []bus.Message, seen int64) time.Time {
+	var at time.Time
+	for _, m := range thread {
+		if m.ID < seen && m.Author != j.Actor && m.CreatedAt.After(at) {
+			at = m.CreatedAt
+		}
+	}
+	return at
 }
 
 func (d *Dispatcher) again(ctx context.Context, j bus.DispatchJob, err error, giveUp func(reason string)) {
@@ -662,7 +684,7 @@ func (d *Dispatcher) post(ctx context.Context, j bus.DispatchJob, m bus.Message,
 	return p, err
 }
 
-func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, channel string, sess bus.DispatchSession, prompt string) (reply, session string, err error) {
+func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, channel, project string, sess bus.DispatchSession, prompt string) (reply, session string, err error) {
 	h, err := d.harnesses(ac.Harness)
 	if err != nil {
 		return "", "", err
@@ -700,7 +722,7 @@ func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, chan
 	tctx, cancel := context.WithTimeout(ctx, d.cfg.Timeout)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
-	spec := proc.Spec{Argv: argv, Dir: cwd, Env: withGrants(env(j), granted), Stdout: &stdout, Stderr: &stderr, WaitDelay: 2 * time.Second}
+	spec := proc.Spec{Argv: argv, Dir: cwd, Env: withGrants(env(j, project), granted), Stdout: &stdout, Stderr: &stderr, WaitDelay: 2 * time.Second}
 	began := time.Now()
 	p, err := d.procs.Start(tctx, spec)
 	if err == nil {
@@ -721,25 +743,24 @@ func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, chan
 		}
 		return "", session, fmt.Errorf("%s: %w", ac.Harness, err)
 	}
-	reply = strings.TrimSpace(stdout.String())
-	if reply == "" {
-		return "", session, fmt.Errorf("%s printed no reply", ac.Harness)
-	}
-	return reply, session, nil
+	return strings.TrimSpace(stdout.String()), session, nil
 }
 
-func env(j bus.DispatchJob) []string {
+func env(j bus.DispatchJob, project string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "MISSION_ACTOR", "MISSION_HANDLE", "MISSION_RUN", "MISSION_SORTIE", "MISSION_DISPATCH_CONFIG":
+		case "MISSION_ACTOR", "MISSION_HANDLE", "MISSION_RUN", "MISSION_SORTIE", "MISSION_PROJECT", "MISSION_DISPATCH_CONFIG":
 			continue
 		}
 		if Withheld(k) || k == "MISSION_BUS" && ledger.KeyedBus() {
 			continue
 		}
 		env = append(env, kv)
+	}
+	if project != "" {
+		env = append(env, "MISSION_PROJECT="+project)
 	}
 	return append(env, "MISSION_DISPATCH_ACTOR="+j.Actor, "MISSION_DISPATCH_THREAD="+strconv.FormatInt(j.Thread, 10))
 }

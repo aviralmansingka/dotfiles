@@ -473,6 +473,9 @@ func (m *Model) commsSummary() string {
 	if elsewhere > 0 {
 		parts = append(parts, m.pal.fg(m.pal.stateBlocked).Render(fmt.Sprintf("◆ %d elsewhere", elsewhere)))
 	}
+	if n := len(m.notesFor(m.view.path)); n > 0 && !m.phone() {
+		parts = append(parts, muted.Render(plural(n, "note", "notes")))
+	}
 	return strings.Join(parts, muted.Render(" · "))
 }
 
@@ -484,7 +487,7 @@ func (m *Model) commsSide() []sideRow {
 	folded := m.folded[commsSection]
 	rows := []sideRow{{kind: entryGroup, label: "Comms", path: commsSection, foldable: true, folded: folded}}
 	for _, p := range ps {
-		open := m.view.kind == entryChannel && m.view.path == p.chat
+		open := (m.view.kind == entryChannel || m.view.kind == entryNotes) && m.view.path == p.chat
 		if folded && !open && p.waiting == 0 && p.unread == 0 {
 			continue
 		}
