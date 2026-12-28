@@ -42,6 +42,7 @@ type Claims struct {
 	Sessions  Sessions
 	Exe       string
 	Version   func() string
+	Rules     func(mission.Record) string
 }
 
 type ClaimView struct {

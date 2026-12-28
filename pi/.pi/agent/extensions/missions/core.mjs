@@ -420,12 +420,21 @@ export class MissionBridge {
     if (!dir || !existsSync(dir)) return [];
     return readdirSync(dir).filter(name => /^\d+\.(json|taken)$/.test(name)).sort((a, b) => parseInt(a) - parseInt(b)).map(name => join(dir, name));
   }
+  recall(pi, memory) {
+    if (!memory || memory === this.busSession.memory) return;
+    pi.sendMessage({ customType: "mission-memory", content: memory, display: true }, { deliverAs: "steer" });
+    this.busSession.memory = memory;
+  }
+  forgetRecalled() { if (this.busSession) this.busSession.memory = undefined; }
   takeSpool(pi, ctx) {
     const session = this.busSession;
     if (!session?.active) return;
     for (const file of this.spooled()) {
-      const { message, context } = JSON.parse(readFileSync(file, "utf8"));
-      if (!session.pending.has(message.id) && !session.delivered.has(message.id)) this.deliverBus(pi, ctx, message, { tagged: true, context });
+      const { message, context, memory } = JSON.parse(readFileSync(file, "utf8"));
+      if (!session.pending.has(message.id) && !session.delivered.has(message.id)) {
+        this.recall(pi, memory);
+        this.deliverBus(pi, ctx, message, { tagged: true, context });
+      }
       if (file.endsWith(".json")) renameSync(file, file.replace(/json$/, "taken"));
     }
   }

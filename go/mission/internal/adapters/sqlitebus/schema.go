@@ -425,6 +425,23 @@ CREATE TABLE delegations (
 );
 CREATE INDEX delegations_delivery ON delegations(delivery);
 `,
+	`
+CREATE TABLE memory_notes (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	owner        TEXT NOT NULL,
+	project      TEXT NOT NULL DEFAULT '',
+	kind         TEXT NOT NULL CHECK (kind IN ('rule', 'decision')),
+	text         TEXT NOT NULL,
+	source       INTEGER NOT NULL DEFAULT 0,
+	author       TEXT NOT NULL,
+	replaces     INTEGER NOT NULL DEFAULT 0,
+	created_at   TEXT NOT NULL,
+	ended_at     TEXT,
+	ended_by     TEXT NOT NULL DEFAULT '',
+	ended_source INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX memory_notes_owner ON memory_notes(owner, id);
+`,
 }
 
 const schemaVersionTable = `

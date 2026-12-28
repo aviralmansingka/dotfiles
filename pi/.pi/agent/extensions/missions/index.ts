@@ -68,6 +68,7 @@ export default function missions(pi: ExtensionAPI, options: any = {}) {
     if (bridge.hint) await bridge.record(ctx, {type:"session-start",summary:"Pi session bound to the mission run"});
     await badge(ctx);
   }));
+  pi.on("session_compact", () => { bridge.forgetRecalled(); });
   pi.on("session_before_switch", guarded(async (_e: any, ctx: any) => { await bridge.record(ctx, { type: "session-end", summary: "Session switch; ownership preserved for resume" }); }));
   pi.on("session_shutdown", guarded(async (_e: any, ctx: any) => { stay(); bridge.logins.end(); await stopBus(); await bridge.record(ctx, { type: "session-end", summary: "Session shutdown; preserve transcript and owner" }); }));
   let told = false;

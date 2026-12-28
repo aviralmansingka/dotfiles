@@ -340,6 +340,23 @@ CREATE TABLE delegations (
 );
 CREATE INDEX delegations_delivery ON delegations(delivery);
 `,
+	`
+CREATE TABLE memory_notes (
+	id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	owner        TEXT COLLATE "C" NOT NULL,
+	project      TEXT COLLATE "C" NOT NULL DEFAULT '',
+	kind         TEXT COLLATE "C" NOT NULL CHECK (kind IN ('rule', 'decision')),
+	text         TEXT COLLATE "C" NOT NULL,
+	source       BIGINT NOT NULL DEFAULT 0,
+	author       TEXT COLLATE "C" NOT NULL,
+	replaces     BIGINT NOT NULL DEFAULT 0,
+	created_at   TIMESTAMPTZ NOT NULL,
+	ended_at     TIMESTAMPTZ,
+	ended_by     TEXT COLLATE "C" NOT NULL DEFAULT '',
+	ended_source BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX memory_notes_owner ON memory_notes(owner, id);
+`,
 }
 
 const schemaVersionTable = `

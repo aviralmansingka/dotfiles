@@ -61,7 +61,7 @@ func (d handoff) hail(ctx context.Context, thread []bus.Message, m bus.Message, 
 		sess.LastMessage = 0
 	}
 	file := filepath.Join(tab.Spool, strconv.FormatInt(m.ID, 10)+".json")
-	if err := post(file, Letter{Message: m, Context: soFar(d.job, thread, m, sess.LastMessage)}); err != nil {
+	if err := post(file, Letter{Message: m, Context: soFar(d.job, thread, m, sess.LastMessage), Memory: d.recall(ctx, d.job, m.Channel, cwd).Text}); err != nil {
 		return err
 	}
 	err = d.pickedUp(rctx, func() (bool, error) {

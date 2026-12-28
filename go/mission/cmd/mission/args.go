@@ -104,6 +104,8 @@ func busOption(verb, key string) (value, isSwitch bool) {
 	switch verb {
 	case "propose":
 		return key == "title" || key == "edit", false
+	case "memory":
+		return key == "source" || key == "project" || key == "replaces", key == "decision" || key == "everywhere"
 	case "migrate":
 		return key == "only", false
 	case "project":

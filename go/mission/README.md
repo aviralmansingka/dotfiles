@@ -167,6 +167,11 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   command for another machine.
 - `mission project add NAME --repo REPO [--label KEY:VALUE]` groups a repo's missions, or
   only those with the label, under a project in holotable; `project list` and `project rm NAME`.
+- `mission memory [--project NAME]` lists the general's standing rules and decisions for a
+  project, and those for every project. `memory add TEXT [--decision] [--everywhere]
+  [--replaces N]`, `memory rm N` and `memory history` do the rest. Cody adds and removes only
+  with `--source MESSAGE`, the general's own message to him; other agents only list. Cody is
+  handed the notes when they change, and captains and troopers start with the rules.
 - `mission attach REPO/SLUG --harness H --session-id ID` registers a session
   started outside `run`.
 - `mission progress REPO/SLUG --status working --summary TEXT --event-id ID`

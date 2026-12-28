@@ -148,7 +148,7 @@ func cmdDispatch(a Args, parseErr error) int {
 	}
 	if s, err := loadApp(statePath(a), "mission dispatch"); err == nil {
 		crew := &dispatchapp.LedgerCrew{Worktree: s.worktree(), Agents: s.agents()}
-		d.Crew = crew
+		d.Crew, d.Memory = crew, s.chats()
 		if _, err := s.Procs.LookPath("rex"); err == nil {
 			d.Panes = crew
 			s.Dispatches = func() bool { return true }
@@ -157,7 +157,7 @@ func cmdDispatch(a Args, parseErr error) int {
 					return emit(nil, err)
 				}
 			}
-			d.Cody = &dispatchapp.Tabs{Ledger: s.ledger(), Repos: s.Store.Repos, Seats: s.seats(), Commander: s.commander(), Machine: s.Git.Machine()}
+			d.Cody = &dispatchapp.Tabs{Chats: s.chats(), Seats: s.seats(), Commander: s.commander()}
 		}
 		if !a.Has("once") {
 			if d.Panes != nil {

@@ -26,6 +26,10 @@ func humanLines(v any, e error) []string {
 		return []string{code + ": " + e.Error()}
 	}
 	switch x := v.(type) {
+	case memoryList:
+		return x.lines()
+	case bus.Note:
+		return []string{noteLine(x)}
 	case usageReport:
 		return x.lines()
 	case []views.StepRow:

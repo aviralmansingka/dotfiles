@@ -91,7 +91,7 @@ func (s *Claims) EmitClaim(r mission.Record, a mission.Attempt) (mission.Claim, 
 	}
 	st := r.AttemptDefinition(a)
 	brief := filepath.Join(d, "artifacts", fmt.Sprintf("%03d", a.Sequence), "brief.md")
-	text := stepBrief(r, st) + s.previousRuns(r, a) + FinishBlock(r.Handle, a.Step, filepath.Join(d, filepath.FromSlash(a.Artifact)))
+	text := stepBrief(r, st) + s.standingRules(r) + s.previousRuns(r, a) + FinishBlock(r.Handle, a.Step, filepath.Join(d, filepath.FromSlash(a.Artifact)))
 	if e = os.MkdirAll(filepath.Dir(brief), 0o700); e != nil {
 		return mission.Claim{}, e
 	}
@@ -111,6 +111,16 @@ func (s *Claims) EmitClaim(r mission.Record, a mission.Attempt) (mission.Claim, 
 		env["MISSION_ACTOR"] = a.Agent
 	}
 	return mission.Claim{Handle: r.Handle, Step: st, Attempt: a, Context: text, Driver: driverLines(r), Environment: env}, nil
+}
+
+func (s *Claims) standingRules(r mission.Record) string {
+	if s.Rules == nil {
+		return ""
+	}
+	if rules := s.Rules(r); rules != "" {
+		return "\n" + rules + "\n"
+	}
+	return ""
 }
 
 func (s *Claims) previousRuns(r mission.Record, current mission.Attempt) string {

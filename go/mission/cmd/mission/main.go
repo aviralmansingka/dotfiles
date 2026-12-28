@@ -74,6 +74,11 @@ Setup and demo:
   mission repo machine REPO MACHINE|any  Run its missions and answer its channels on one machine;
       a mission's machine:MACHINE label overrides it
   mission project add NAME --repo REPO [--label KEY:VALUE] | project list | project rm NAME
+  mission memory [--project NAME]        List the general's standing rules and decisions for a project
+  mission memory add TEXT [--decision] [--project NAME | --everywhere] [--replaces N]
+  mission memory rm N | mission memory history
+      The commander adds --source MESSAGE, the general's own message to him; other agents only list.
+      Notes stay on the bus, never in GitHub or Linear. Cody, captains and troopers start with them.
   mission workspace REPO/SLUG [--base main] [--root PATH | --cwd EXISTING_WORKTREE]
   mission attach REPO/SLUG --session-id ID --session-file PATH --cwd WORKTREE --workspace ID --pane ID
   mission demo --state-dir ./demo         Seed isolated, simulated records
@@ -232,7 +237,7 @@ func execute(argv []string) int {
 }
 
 func writeVerb(cmd string, a Args) string {
-	for _, group := range []string{"step", "checkpoint", "review", "repo", "project"} {
+	for _, group := range []string{"step", "checkpoint", "review", "repo", "project", "memory"} {
 		if cmd == group && a.At(1) != "" {
 			return "mission " + cmd + " " + a.At(1)
 		}
@@ -325,6 +330,8 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdHeartbeat(a, s)
 	case "ask":
 		return cmdAsk(a, s)
+	case "memory":
+		return cmdMemory(a, s)
 	case "delegate":
 		return cmdDelegate(a, s)
 	case "run":
