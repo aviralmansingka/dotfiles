@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"mission.local/prototype/internal/app/dispatch/brief"
 	"mission.local/prototype/internal/ports/bus"
 )
 
@@ -60,7 +61,7 @@ func (d handoff) hail(ctx context.Context, thread []bus.Message, m bus.Message, 
 	if err != nil || sess.Session != tab.Session {
 		sess.LastMessage = 0
 	}
-	if err := d.deliver(rctx, tab, Letter{Message: m, Context: soFar(d.job, thread, m, sess.LastMessage)}); err != nil {
+	if err := d.deliver(rctx, tab, Letter{Message: m, Context: brief.SoFar(d.job, thread, m, sess.LastMessage)}); err != nil {
 		return err
 	}
 	return d.insist(d.job, "session", func(ctx context.Context) error {
@@ -69,7 +70,11 @@ func (d handoff) hail(ctx context.Context, thread []bus.Message, m bus.Message, 
 }
 
 func (d handoff) deliver(ctx context.Context, tab Tab, l Letter) error {
-	file := filepath.Join(tab.Spool, strconv.FormatInt(l.Message.ID, 10)+".json")
+	name := strconv.FormatInt(l.Message.ID, 10)
+	if l.Report != 0 {
+		name += "-" + strconv.FormatInt(l.Report, 10)
+	}
+	file := filepath.Join(tab.Spool, name+".json")
 	if err := post(file, l); err != nil {
 		return err
 	}

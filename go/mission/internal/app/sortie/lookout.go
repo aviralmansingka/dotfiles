@@ -119,6 +119,6 @@ func (s *Lookout) report(r mission.Record, revived, cause string) error {
 	if e != nil {
 		return e
 	}
-	return s.Ledger.Report(ctx, b, r, ledger.ReportedPost{ID: id, Author: author, Event: bus.ReportCaptainLost,
+	return ledger.Report(ctx, s.Ledger, b, r, ledger.ReportedPost{ID: id, Author: author, Event: bus.ReportCaptainLost,
 		Detail: fmt.Sprintf("%s could not be revived: %s. Bring it back with `mission open --actor %s`.", captain, cause, captain)})
 }

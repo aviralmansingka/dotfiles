@@ -114,7 +114,7 @@ func (s *Asks) Ask(h string, in AskInput) (AskReceipt, error) {
 		return zero, ledger.BusError(err)
 	}
 	if forGeneral(in) {
-		if err := s.Ledger.Report(context.Background(), b, r, ledger.ReportedPost{ID: post.Message.ID, Author: in.Author, Event: bus.ReportQuestion, Detail: in.Text}); err != nil {
+		if err := ledger.Report(context.Background(), s.Ledger, b, r, ledger.ReportedPost{ID: post.Message.ID, Author: in.Author, Event: bus.ReportQuestion, Detail: in.Text}); err != nil {
 			s.Ledger.Log(r, in.Attempt, err)
 		}
 	}

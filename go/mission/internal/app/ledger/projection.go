@@ -236,7 +236,7 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 			var id int64
 			if id, e = PostOnce(context.Background(), b, in); e == nil {
 				if event, detail := reported(*r, p, posts); event != "" {
-					e = s.Report(context.Background(), b, *r, ReportedPost{ID: id, Author: in.Author, Event: event, Detail: detail})
+					e = Report(context.Background(), s, b, *r, ReportedPost{ID: id, Author: in.Author, Event: event, Detail: detail})
 				}
 			}
 		}

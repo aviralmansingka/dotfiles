@@ -39,7 +39,7 @@ func reported(r mission.Record, p ledgerPost, posts []ledgerPost) (event, detail
 	return "", ""
 }
 
-func (s *Ledger) Report(ctx context.Context, b bus.Store, r mission.Record, p ReportedPost) error {
+func Report(ctx context.Context, s *Ledger, b bus.Store, r mission.Record, p ReportedPost) error {
 	reports, ok := b.(bus.Reporter)
 	if !ok {
 		return nil
