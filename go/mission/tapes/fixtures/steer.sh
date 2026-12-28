@@ -8,7 +8,7 @@ as() { MISSION_ACTOR=$1 mission --json "${@:2}"; }
 
 seed() {
 	mkdir -p "$root/bin" "$root/repo"
-	printf '#!/bin/sh\ncase "$*" in *--help*|*--version*) exit 0;; esac\nsleep 30\n' >"$root/bin/pi"
+	printf '#!/bin/sh\ncase "$*" in *--help*|*--version*) exit 0;; esac\nwhile [ -e "$0" ]; do sleep 0.2; done\n' >"$root/bin/pi"
 	chmod +x "$root/bin/pi"
 	git -C "$root/repo" init -q -b main
 	git -C "$root/repo" -c user.name=a -c user.email=a@b commit -q --allow-empty -m init
@@ -62,6 +62,12 @@ play() {
 				;;
 			esac
 	done
+}
+
+end() {
+	for slug in bus-search phone-layout typing-spinner nightly-backup; do as "" cancel "dotfiles/$slug" --note "The recording is over"; done
+	rm -f "$root/bin/pi"
+	sleep 3
 }
 
 "$@"

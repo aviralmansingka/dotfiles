@@ -98,3 +98,4 @@ key g m
 wait /Back up the bus/
 expect-not /■ stopped/
 capture steer-running-board
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/fixtures/steer.sh" end >/dev/null
