@@ -371,6 +371,10 @@ ALTER TABLE dispatch_floor ADD COLUMN reports BIGINT NOT NULL DEFAULT 0;
 UPDATE dispatch_floor SET reports = (SELECT COALESCE(MAX(id), 0) FROM messages);
 `,
 	`
+ALTER TABLE delegations DROP CONSTRAINT delegations_source_key;
+ALTER TABLE delegations ADD UNIQUE (source, recipient, channel);
+`,
+	`
 CREATE TABLE memory_notes (
 	id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	owner        TEXT COLLATE "C" NOT NULL,

@@ -74,6 +74,10 @@ func (m MissionStatus) Finished() bool {
 	return m == StatusSucceeded || m == StatusFailed || m == StatusCanceled
 }
 
+func (m MissionStatus) Underway() bool {
+	return m == StatusRunning || m == StatusRetrying || m == StatusWaiting
+}
+
 func (m MissionStatus) Completed() bool {
 	return m == StatusSucceeded || m == StatusCanceled
 }

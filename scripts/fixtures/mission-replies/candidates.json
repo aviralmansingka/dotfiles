@@ -194,6 +194,54 @@
    "text": "Here is the output:\n--- FAIL: TestSearchUnicode (0.00s)\n    search_test.go:80: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.01s)\n    search_test.go:81: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.02s)\n    search_test.go:82: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.03s)\n    search_test.go:83: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.04s)\n    search_test.go:84: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.05s)\n    search_test.go:85: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.06s)\n    search_test.go:86: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.07s)\n    search_test.go:87: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.08s)\n    search_test.go:88: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.09s)\n    search_test.go:89: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.010s)\n    search_test.go:90: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.011s)\n    search_test.go:91: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.012s)\n    search_test.go:92: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.013s)\n    search_test.go:93: got 0 results for \"café\", want 1"
   }
  },
+ "ask-clear": {
+  "good": {
+   "text": "Started `dotfiles/login-expired-links`: [Fix login on expired links](https://github.com/aviralmansingka/dotfiles/issues/2001), captain `captain-login-expired-links`."
+  },
+  "bad": {
+   "text": "Sure! I can write a mission for the login bug. Would you like me to start it once it is defined?"
+  }
+ },
+ "ask-needs-answer": {
+  "good": {
+   "text": "Which bucket gets the nightly backup: `lab-backup-eu` or `lab-backup-us`? I'd pick `lab-backup-eu`, because today's bucket is in the EU. Nothing is started yet."
+  },
+  "bad": {
+   "text": "Started a mission to move the nightly backup. Which bucket? Which hour? Should I delete the old one?"
+  }
+ },
+ "ask-running-mission": {
+  "good": {
+   "text": "Passed to `captain-bus-search` as #212, because `dotfiles/bus-search` already covers search."
+  },
+  "bad": {
+   "text": "Started a new mission dotfiles/search-accents for this. Let me know if you need anything else!"
+  }
+ },
+ "ask-just-file": {
+  "good": {
+   "text": "Filed `dotfiles/board-flicker`: [Stop the board flickering on resize](https://github.com/aviralmansingka/dotfiles/issues/2002). Not started, as you said to file it."
+  },
+  "bad": {
+   "text": "Filed and started dotfiles/board-flicker, captain-board-flicker is on it."
+  }
+ },
+ "ask-plain-question": {
+  "good": {
+   "text": "Yes. `internal/login/limit.go` allows 5 tries a minute per address."
+  },
+  "bad": {
+   "text": "I'll start a mission to look into rate limiting on the login page and get back to you."
+  }
+ },
+ "ask-two-parts": {
+  "good": {
+   "text": "Started two missions:\n- `dotfiles/login-expired-links`: [fix login on expired links](https://github.com/aviralmansingka/dotfiles/issues/2001), `captain-login-expired-links`\n- `dotfiles/settings-dark-mode`: [dark mode for settings](https://github.com/aviralmansingka/dotfiles/issues/2003), `captain-settings-dark-mode`"
+  },
+  "bad": {
+   "text": "Started one mission for the login bug and dark mode."
+  }
+ },
  "memory-rule": {
   "good": {
    "text": "Saved for dotfiles: every missions PR needs a recording for each change.",

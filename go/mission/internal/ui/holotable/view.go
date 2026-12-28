@@ -1420,6 +1420,13 @@ func dayLabel(t time.Time) string {
 	return t.Local().Format("Monday, January 2, 2006")
 }
 
+func passedOnLabel(k, v string) bool {
+	if k == "kind" {
+		return strings.HasPrefix(v, "delegation") || strings.HasPrefix(v, "commander-start")
+	}
+	return strings.HasPrefix(k, "delegation.") || strings.HasPrefix(k, "start.") || k == "mission.source"
+}
+
 // labels renders a message's labels as half-block tags, in key order:
 // kind=decision is ◆ decision, step=S01 is S01, any other label is key=value.
 func (m *Model) labels(msg bus.Message) []string {
@@ -1446,7 +1453,7 @@ func (m *Model) labels(msg bus.Message) []string {
 	for _, k := range keys {
 		v := msg.Labels[k]
 		switch {
-		case cardLabel(msg, k):
+		case cardLabel(msg, k), passedOnLabel(k, v):
 		case k == "kind" && v == "decision" && m.decided(msg):
 			parts = append(parts, m.tag(m.pal.solid, m.pal.accent, false, "✓ decided"))
 		case k == "kind" && v == "decision":
