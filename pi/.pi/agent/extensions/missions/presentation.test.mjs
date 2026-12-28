@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { missionResult } from "./presentation.mjs";
+import { doing, missionResult } from "./presentation.mjs";
 
 const handle = "kit/branch";
 const steps = ["S01", "S02", "S03", "S04"].map(id => ({ id, title: `Task ${id}` }));
@@ -192,4 +192,19 @@ test("missing or malformed data cannot report success or erase extra notices", (
   assert.equal(v.mark, "○");
   assert.deepEqual(v.notices, ["1 hook could not be recorded"]);
   assert.equal(missionResult({ action: "finish" }, {}).mark, "○");
+});
+
+test("what an agent is doing names the file or program and never its arguments", () => {
+  for (const [tool, args, want] of [
+    ["edit", { path: "/home/user/kit/redefine.go" }, "Editing redefine.go"],
+    ["read", { path: "notes.md" }, "Reading notes.md"],
+    ["read", {}, "Using read"],
+    ["bash", { command: "cd go/mission && go test ./... -run Secret" }, "Running go test"],
+    ["bash", { command: "curl -H 'Authorization: hunter2' https://example.com" }, "Running curl"],
+    ["bash", { command: "echo hunter2" }, "Running echo"],
+    ["bash", { command: "TOKEN=hunter2 deploy" }, "Running a command"],
+    ["bash", { command: "git -c http.extraheader=hunter2 push" }, "Running git"],
+    ["bash", undefined, "Using bash"],
+    ["mission", { action: "progress" }, "Using mission"],
+  ]) assert.equal(doing(tool, args), want);
 });

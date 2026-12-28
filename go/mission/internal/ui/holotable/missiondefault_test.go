@@ -27,7 +27,7 @@ func TestRunningStepWithoutModelReadsDefault(t *testing.T) {
 		m := missionsModel(t, size[0], size[1], withoutRunningModels(NewDemoMissions(time.Now())))
 		assertFrame(t, m, size[0], size[1])
 		board := screenText(m)
-		if !strings.Contains(board, "S03") || !strings.Contains(strings.Join(strings.Fields(board), " "), "S03 default") {
+		if !strings.Contains(board, "S03 Apply the edit") || !strings.Contains(board, "  default · try 2/3") {
 			t.Fatalf("%v board lacks S03 default:\n%s", size, board)
 		}
 		if strings.Contains(board, "model not recorded") {
@@ -78,8 +78,7 @@ func TestPickingModelOnRunningStepWithoutModelShowsDefaultNow(t *testing.T) {
 		t.Fatalf("the inspector lacks default now with the picked model:\n%s", screenText(m))
 	}
 	press(m, "esc")
-	flat = strings.Join(strings.Fields(screenText(m)), " ")
-	if !strings.Contains(flat, "S03 default ↻") {
+	if !strings.Contains(screenText(m), "  default ↻ · try 2/3") {
 		t.Fatalf("the board lacks default with the picked model:\n%s", screenText(m))
 	}
 }

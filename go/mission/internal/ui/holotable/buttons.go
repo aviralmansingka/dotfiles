@@ -93,6 +93,8 @@ func (m *Model) barButtons() []barButton {
 	case screenTicket:
 		t, _ := m.openTicket()
 		return []barButton{{"Copy link", true, func() tea.Cmd { return m.clip(t.URL) }}, m.button("Back", false, actEscape)}
+	case screenBoard, screenMission, screenEdits:
+		return m.missionButtons(more)
 	case screenProjects:
 		r, ok := m.projRow()
 		var out []barButton

@@ -66,6 +66,13 @@ func (m *Model) mayDecide(id string, accept bool) bool {
 	return true
 }
 
+func (m *Model) approve(handle, id string) tea.Cmd {
+	if !m.mayDecide(id, true) {
+		return nil
+	}
+	return m.decide(deciding{handle: handle, checkpoint: id, accept: true}, "Approved")
+}
+
 func (m *Model) startDecide(handle, id string, accept bool) tea.Cmd {
 	if !m.mayDecide(id, accept) {
 		return nil
