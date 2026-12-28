@@ -195,3 +195,24 @@ func TestATicketScrollsToItsEndAboveTheButtons(t *testing.T) {
 		t.Fatalf("the ticket stops short:\n%s", frameText(m))
 	}
 }
+
+func TestButtonsHaveRoundCorners(t *testing.T) {
+	for _, c := range []struct {
+		term        string
+		h           int
+		top, bottom string
+	}{
+		{"xterm-256color", 38, "▟█", "█▛"},
+		{"xterm-rex", 38, "\U0001fb41█", "█\U0001fb5d"},
+		{"xterm-256color", 24, "▐", "▌"},
+		{"xterm-rex", 24, pillCapLeft, pillCapRight},
+	} {
+		m := everyScreen(t, 50, c.h, WithGraphics(env("TERM", c.term), nil))
+		goTo(t, m, "Tickets")
+		rows := assertFrame(t, m, 50, c.h)
+		top, bottom := rows[len(rows)-m.buttonRows()], strings.TrimSpace(rows[len(rows)-1])
+		if !strings.HasPrefix(top, " "+c.top) || !strings.HasSuffix(bottom, c.bottom) {
+			t.Fatalf("%s at %d rows: corners are %q and %q", c.term, c.h, top, bottom)
+		}
+	}
+}

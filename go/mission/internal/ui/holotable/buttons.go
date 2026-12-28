@@ -228,6 +228,10 @@ func (m *Model) buttonLines(bar []barButton, w int) []string {
 		return nil
 	}
 	widths := barWidths(bar, w)
+	corners := [4]string{"▟", "▙", "▜", "▛"}
+	if m.gfx.powerline {
+		corners = [4]string{"\U0001fb41", "\U0001fb4c", "\U0001fb52", "\U0001fb5d"}
+	}
 	rows := make([]string, m.buttonRows())
 	for r := range rows {
 		line := " "
@@ -236,16 +240,26 @@ func (m *Model) buttonLines(bar []barButton, w int) []string {
 			if b.main {
 				bg, fg = m.pal.stateBlocked, m.pal.pillText
 			}
-			text := ""
-			if r == len(rows)/2 {
-				text = ansi.Truncate(b.label, widths[i], "…")
+			fill := lg.NewStyle().Background(bg).Foreground(fg).Bold(true)
+			inner := max(0, widths[i]-2)
+			switch {
+			case len(rows) > 1 && r == 0:
+				line += m.pal.fg(bg).Render(corners[0]+strings.Repeat("█", inner)+corners[1]) + " "
+			case len(rows) > 1 && r == len(rows)-1:
+				line += m.pal.fg(bg).Render(corners[2]+strings.Repeat("█", inner)+corners[3]) + " "
+			case len(rows) > 1:
+				line += fill.Render(center(ansi.Truncate(b.label, widths[i], "…"), widths[i])) + " "
+			default:
+				line += m.pill(bg, fg, true, center(ansi.Truncate(b.label, inner, "…"), inner)) + " "
 			}
-			left := (widths[i] - lg.Width(text)) / 2
-			line += lg.NewStyle().Background(bg).Foreground(fg).Bold(true).Render(fit(strings.Repeat(" ", max(0, left))+text, widths[i])) + " "
 		}
 		rows[r] = fit(line, w)
 	}
 	return rows
+}
+
+func center(s string, w int) string {
+	return fit(strings.Repeat(" ", max(0, (w-lg.Width(s))/2))+s, w)
 }
 
 func (m *Model) tapButton(i int) tea.Cmd {
