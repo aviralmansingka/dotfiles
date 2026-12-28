@@ -67,6 +67,7 @@ type motion struct {
 	folds          map[foldKey]*spring
 	cards          map[string]*cardMove
 	fling          fling
+	reveals        map[int64]*reveal
 	ticking        bool
 	blinkOn        bool
 	blinkTicking   bool
@@ -108,7 +109,7 @@ func (mo *motion) springs(each func(*spring)) {
 }
 
 func (mo *motion) moving() bool {
-	moving := mo.fling.vel != 0
+	moving := mo.fling.vel != 0 || len(mo.reveals) > 0
 	mo.springs(func(s *spring) { moving = moving || s.moving() })
 	return moving
 }
@@ -116,12 +117,14 @@ func (mo *motion) moving() bool {
 func (mo *motion) step() {
 	mo.ticking = false
 	mo.springs((*spring).step)
+	mo.stepReveals()
 }
 
 // still lands every spring on its target.
 func (mo *motion) still() {
 	mo.off = true
 	mo.blinkOn = true
+	mo.reveals = nil
 	mo.springs(func(s *spring) { s.pos, s.vel = s.to, 0 })
 }
 

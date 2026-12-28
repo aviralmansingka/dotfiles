@@ -139,14 +139,6 @@ func (m *Model) stepSegment(s MissionStep) string {
 	return m.pal.fg(m.pal.faint).Render("▱")
 }
 
-func pendingGate(c MissionCard) (MissionGate, bool) {
-	i := slices.IndexFunc(c.Gates, func(g MissionGate) bool { return g.Status == "pending" })
-	if i < 0 {
-		return MissionGate{}, false
-	}
-	return c.Gates[i], true
-}
-
 func (m *Model) stepTitle(s MissionStep, end string, w int) string {
 	lead := m.stepIcon(s) + " " + m.pal.fg(m.pal.muted).Render(s.ID+" ")
 	title := ansi.Truncate(s.Title, max(1, w-lg.Width(lead)-lg.Width(end)-1), "…")

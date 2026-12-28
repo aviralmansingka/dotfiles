@@ -316,6 +316,10 @@ func (f *Fake) Post(_ context.Context, in bus.PostInput) (bus.PostResult, error)
 	return bus.PostResult{Message: clone(m)}, nil
 }
 
+func (f *Fake) Hold(context.Context, string, int64, string) error { return nil }
+
+func (f *Fake) Addressee(context.Context, string, string, int64) (string, error) { return "", nil }
+
 func (f *Fake) Read(_ context.Context, r bus.ReadFilter) ([]bus.Message, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

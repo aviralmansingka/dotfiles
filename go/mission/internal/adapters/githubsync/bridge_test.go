@@ -385,3 +385,20 @@ func TestConfigRejectsBadRepos(t *testing.T) {
 		}
 	}
 }
+
+func TestAMappedPersonsCommentWakesNoCaptain(t *testing.T) {
+	h := newHarness(t, false)
+	h.bridge.Config.Repos[0].Channel = "m/app/login"
+	if _, err := h.store.Post(h.ctx, bus.PostInput{Channel: "m/app/login", Author: "aviral/captain-login", Text: "started"}); err != nil {
+		t.Fatal(err)
+	}
+	h.pr(12, "abc1234def")
+	h.api.comments[12] = []Comment{{ID: 1, Body: "please rebase", User: User{"aviral-gh"}}}
+	h.once()
+	if ms := h.read(bus.ReadFilter{Author: "aviral"}); len(ms) != 1 || ms[0].Text != "please rebase" {
+		t.Fatalf("mirrored %+v", ms)
+	}
+	if got, err := h.store.Inbox(h.ctx, bus.InboxQuery{Actor: "aviral/captain-login"}); err != nil || len(got) != 0 {
+		t.Fatalf("the captain hears %+v, %v", got, err)
+	}
+}

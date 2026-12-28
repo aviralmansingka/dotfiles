@@ -105,6 +105,9 @@ func (m *Model) mainDraftKey() string {
 
 // threadDraftKey names the Reply composer's draft: the open thread's.
 func (m *Model) threadDraftKey() string {
+	if h := m.commsMission(); h != "" {
+		return "#m/" + h
+	}
 	if root := m.threadRoot(); root != 0 && m.threadOpen && m.view.kind != entryTasks {
 		return "^" + strconv.FormatInt(root, 10)
 	}
@@ -114,7 +117,7 @@ func (m *Model) threadDraftKey() string {
 // threadRoot is the root of the wanted thread: the loaded thread's first
 // message, or the main-pane row it was opened from.
 func (m *Model) threadRoot() int64 {
-	if m.threadID == 0 {
+	if m.threadID <= 0 {
 		return 0
 	}
 	if len(m.thread) > 0 && m.thread[0].Re == 0 {
@@ -247,7 +250,7 @@ func (m *Model) startReply(quote bool) tea.Cmd {
 	var quoted int64
 	if m.focus == PaneThread && m.threadOpen {
 		if m.threadCur < len(m.thread) {
-			quoted = m.thread[m.threadCur].ID
+			quoted, quote = m.thread[m.threadCur].ID, quote || m.commsMission() != ""
 		}
 	} else {
 		if len(m.items) == 0 || m.mainCur >= len(m.items) {
@@ -255,6 +258,7 @@ func (m *Model) startReply(quote bool) tea.Cmd {
 			return nil
 		}
 		sel := m.items[m.mainCur].msg.ID
+		m.comms.mission = ""
 		if !m.threadOpen || m.threadID != sel {
 			m.threadOpen = true
 			cmd = m.loadThread()
@@ -339,6 +343,11 @@ func (m *Model) send() tea.Cmd {
 	if m.replying {
 		in.Re, in.ReplyTo = m.threadRoot(), d.replyTo
 		in.Channel = m.threadChannel(in.Re)
+		for _, msg := range m.thread {
+			if m.commsMission() != "" && msg.ID == in.ReplyTo {
+				in.Re = threadRoot(msg)
+			}
+		}
 	} else {
 		in.Channel = m.view.path
 	}
@@ -777,6 +786,9 @@ func (m *Model) dock(w int, thread bool) []string {
 	if thread {
 		ta, name, focused = &m.reply, m.threadKey, m.mode == ModeInsert && m.replying
 	}
+	if thread && m.mode == ModeLabel && m.covered() {
+		return m.composerBox(w, m.filter.View(), true, "")
+	}
 	d := m.drafts[name]
 	var lines []string
 	typing := m.typingRow(thread, w)
@@ -809,7 +821,11 @@ func (m *Model) dock(w int, thread bool) []string {
 	if d != nil && len(d.files) > 0 {
 		lines = append(lines, m.draftFileRow(d.files, w))
 	}
-	lines = append(lines, m.composerBox(w, ta.View(), focused, m.sendMark(name, ta.Value()))...)
+	box := m.composerBox(w, ta.View(), focused, m.sendMark(name, ta.Value()))
+	if note := m.draftNote(thread, ta.Value()); note != "" {
+		box[0] = fit(" "+m.notedTopEdge(max(4, w-2), note, focused), w)
+	}
+	lines = append(lines, box...)
 	if d != nil && d.err != nil {
 		lines = append(lines, m.errorRows(d.err, w)...)
 	}

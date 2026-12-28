@@ -171,7 +171,7 @@ func (m *Model) pickFile(act action, files []bus.Attachment) tea.Cmd {
 func (m *Model) enterPreview() (tea.Cmd, bool) {
 	switch {
 	case m.focus == PaneThread && m.threadOpen && m.view.kind != entryTasks:
-	case m.focus == PaneMain && m.view.kind == entryChannel && m.mainCur < len(m.items) && m.items[m.mainCur].replies == 0:
+	case m.focus == PaneMain && m.view.kind == entryChannel && m.mainCur < len(m.items) && m.items[m.mainCur].replies == 0 && m.items[m.mainCur].card == "":
 	default:
 		return nil, false
 	}

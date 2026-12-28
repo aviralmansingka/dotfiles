@@ -109,9 +109,9 @@ func (m *Model) loadDecisions() tea.Cmd {
 	}
 }
 
-func readAll(ctx context.Context, s bus.Store, labels map[string]string) ([]bus.Message, error) {
+func readAll(ctx context.Context, s bus.Store, labels map[string]string, after int64) ([]bus.Message, error) {
 	var all []bus.Message
-	for after := int64(0); ; {
+	for {
 		batch, err := s.Read(ctx, bus.ReadFilter{Labels: labels, After: after, Limit: 1000})
 		if err != nil {
 			return nil, err
@@ -125,14 +125,18 @@ func readAll(ctx context.Context, s bus.Store, labels map[string]string) ([]bus.
 }
 
 func fetchDecisions(ctx context.Context, s bus.Store) ([]decisionItem, error) {
-	qs, err := readAll(ctx, s, map[string]string{"kind": "decision"})
+	qs, err := readAll(ctx, s, map[string]string{"kind": "decision"}, 0)
 	if err != nil {
 		return nil, err
 	}
-	as, err := readAll(ctx, s, map[string]string{"kind": "answer"})
+	as, err := readAll(ctx, s, map[string]string{"kind": "answer"}, 0)
 	if err != nil {
 		return nil, err
 	}
+	return pairDecisions(qs, as), nil
+}
+
+func pairDecisions(qs, as []bus.Message) []decisionItem {
 	var items []decisionItem
 	for _, q := range qs {
 		if q.DeletedAt != nil {
@@ -165,7 +169,7 @@ func fetchDecisions(ctx context.Context, s bus.Store) ([]decisionItem, error) {
 	slices.SortStableFunc(items, func(a, b decisionItem) int {
 		return cmp.Or(cmp.Compare(first[a.handle], first[b.handle]), strings.Compare(a.handle, b.handle), cmp.Compare(a.q.ID, b.q.ID))
 	})
-	return items, nil
+	return items
 }
 
 func (m *Model) applyDecisions(v decisionsMsg) tea.Cmd {
@@ -380,12 +384,20 @@ func (m *Model) sendDecision() tea.Cmd {
 		f.note = err.Error()
 		return nil
 	}
+	f.sending, f.note = true, ""
+	return m.postAnswer(d, a, f.idem)
+}
+
+func (m *Model) postAnswer(d decisionItem, a decisionAnswer, idem string) tea.Cmd {
 	labels := map[string]string{"kind": "answer"}
 	if len(a.picks) > 0 {
 		labels[bus.LabelPick] = bus.FormatPicks(a.picks)
 	}
-	in := bus.PostInput{Author: m.actor, Channel: d.q.Channel, Re: d.root(), ReplyTo: d.q.ID, Text: a.text(d), Labels: labels, IdempotencyKey: f.idem, Reserved: true}
-	f.sending, f.note = true, ""
+	in := bus.PostInput{Author: m.actor, Channel: d.q.Channel, Re: d.root(), ReplyTo: d.q.ID, Text: a.text(d), Labels: labels, IdempotencyKey: idem, Reserved: true}
+	if m.comms.sending == nil {
+		m.comms.sending = map[int64]bool{}
+	}
+	m.comms.sending[d.q.ID] = true
 	ctx, s, id := m.ctx, m.store, d.q.ID
 	return func() tea.Msg {
 		_, err := postResolved(ctx, s, in)
@@ -394,16 +406,23 @@ func (m *Model) sendDecision() tea.Cmd {
 }
 
 func (m *Model) applyDecisionSent(v decisionSentMsg) tea.Cmd {
+	if v.err != nil {
+		delete(m.comms.sending, v.id)
+	}
 	f := m.decisions
 	if f == nil {
-		return nil
+		if m.flash = "answered"; v.err != nil {
+			m.flash = v.err.Error()
+			return nil
+		}
+		return tea.Batch(m.loadAsks(), m.loadItems(true), m.readThread(true))
 	}
 	f.sending = false
 	if v.err != nil {
 		f.note = v.err.Error()
 		return nil
 	}
-	reload := tea.Batch(m.loadItems(true), m.readThread(true))
+	reload := tea.Batch(m.loadAsks(), m.loadItems(true), m.readThread(true))
 	f.idem, f.typing, f.promptFor = newIdem(), false, 0
 	f.prompt.SetValue("")
 	for i := range f.items {

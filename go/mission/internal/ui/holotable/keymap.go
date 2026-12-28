@@ -75,26 +75,30 @@ const (
 	screenTickets
 	screenTicket
 	screenProjects
+	screenComms
+	screenCommsMission
 )
 
 var screenNames = map[screenID]string{
-	screenSidebar:   "Channel list",
-	screenDrawer:    "Channel list",
-	screenChannel:   "Channel",
-	screenThread:    "Thread",
-	screenInbox:     "Inbox",
-	screenTags:      "Tags",
-	screenScheduled: "Scheduled",
-	screenTasks:     "Tasks",
-	screenTaskCard:  "Task",
-	screenBoard:     "Missions",
-	screenMission:   "Mission",
-	screenEdits:     "Spec edits",
-	screenClones:    "Clones",
-	screenClonesDay: "Clones, one day",
-	screenTickets:   "Tickets",
-	screenTicket:    "Ticket",
-	screenProjects:  "Projects",
+	screenSidebar:      "Channel list",
+	screenDrawer:       "Channel list",
+	screenChannel:      "Channel",
+	screenThread:       "Thread",
+	screenInbox:        "Inbox",
+	screenTags:         "Tags",
+	screenScheduled:    "Scheduled",
+	screenTasks:        "Tasks",
+	screenTaskCard:     "Task",
+	screenBoard:        "Missions",
+	screenMission:      "Mission",
+	screenEdits:        "Spec edits",
+	screenClones:       "Clones",
+	screenClonesDay:    "Clones, one day",
+	screenTickets:      "Tickets",
+	screenTicket:       "Ticket",
+	screenProjects:     "Projects",
+	screenComms:        "Comms",
+	screenCommsMission: "Mission in Comms",
 }
 
 type Binding struct {
@@ -161,6 +165,25 @@ var screenKeys = map[screenID][]Binding{
 		bind(actOpen, "enter", "open the image", "enter"),
 		bind(actEscape, "esc", "close the thread", "esc"),
 		bind(actMenu, "space", "react, edit, delete, copy, …", "space"),
+	},
+	screenComms: {
+		bind(actInsert, "i", "write to Cody", "i"),
+		bind(actAnswer, "a", "answer what waits on you", "a"),
+		bind(actReply, "r", "reply to the message", "r"),
+		bind(actNextUnread, "]", "next chat with unread", "]"),
+		bind(actOpen, "enter", "open the mission, thread or image", "enter"),
+		bind(actFind, "/", findOrFilter, "/"),
+		bind(actMenu, "space", "run the mission, react, copy, …", "space"),
+	},
+	screenCommsMission: {
+		bind(actInsert, "i", "write to the captain", "i"),
+		bind(actAnswer, "a", "answer what waits on you", "a"),
+		bind(actReply, "r", "reply to the message", "r"),
+		bind(actMaximize, "m", "maximize or restore", "m"),
+		bind(actOpenAgent, "o", "open the agent", "o"),
+		bind(actOpen, "enter", "open the image", "enter"),
+		bind(actEscape, "esc", "close the mission", "esc"),
+		bind(actMenu, "space", "run or stop it, its channel, react, …", "space"),
 	},
 	screenInbox: {
 		bind(actDone, "d", "done: drop it from the inbox", "d"),
@@ -293,7 +316,7 @@ func helpGroups(s screenID) []helpGroup {
 		groups = append(groups, own)
 	}
 	groups = append(groups, everywhere)
-	if s == screenChannel || s == screenThread {
+	if s == screenChannel || s == screenThread || s == screenComms || s == screenCommsMission {
 		groups = append(groups, helpGroup{"While writing", writingKeys})
 	}
 	return groups
@@ -309,6 +332,9 @@ func (m *Model) screen() screenID {
 	case PaneThread:
 		if m.view.kind == entryTasks {
 			return screenTaskCard
+		}
+		if m.commsMission() != "" {
+			return screenCommsMission
 		}
 		return screenThread
 	}
@@ -341,6 +367,9 @@ func (m *Model) screen() screenID {
 			return screenClonesDay
 		}
 		return screenClones
+	}
+	if m.onComms() {
+		return screenComms
 	}
 	return screenChannel
 }

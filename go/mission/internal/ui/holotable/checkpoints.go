@@ -73,19 +73,6 @@ func (m *Model) approve(handle, id string) tea.Cmd {
 	return m.decide(deciding{handle: handle, checkpoint: id, accept: true}, "Approved")
 }
 
-func (m *Model) decide(d deciding, note string) tea.Cmd {
-	m.flash = "deciding " + d.checkpoint + "…"
-	c, actor := m.checkpoints, m.actor
-	return func() tea.Msg {
-		decide := c.SendBack
-		if d.accept {
-			decide = c.Accept
-		}
-		result, err := decide(d.handle, d.checkpoint, note, actor)
-		return checkpointDecidedMsg{result, err}
-	}
-}
-
 func (m *Model) startDecide(handle, id string, accept bool) tea.Cmd {
 	if !m.mayDecide(id, accept) {
 		return nil
@@ -122,6 +109,19 @@ func (m *Model) decideKey(msg tea.KeyPressMsg) tea.Cmd {
 	var cmd tea.Cmd
 	m.filter, cmd = m.filter.Update(msg)
 	return cmd
+}
+
+func (m *Model) decide(d deciding, note string) tea.Cmd {
+	m.flash = "deciding " + d.checkpoint + "…"
+	c, actor := m.checkpoints, m.actor
+	return func() tea.Msg {
+		decide := c.SendBack
+		if d.accept {
+			decide = c.Accept
+		}
+		result, err := decide(d.handle, d.checkpoint, note, actor)
+		return checkpointDecidedMsg{result, err}
+	}
 }
 
 func (m *Model) applyDecided(v checkpointDecidedMsg) tea.Cmd {

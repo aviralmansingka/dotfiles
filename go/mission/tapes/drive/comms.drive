@@ -1,0 +1,45 @@
+# Comms: one chat per project with Cody, live mission cards, answers on the
+# card, and a mission open beside the chat. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/comms.drive
+size 160x45
+env MISSION_HOLOTABLE_MOTION=off
+
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/comms.sh" >/dev/null
+start holotable
+wait /Missions/
+key g C
+wait /shop · Cody/
+wait /2 waiting on you · 1 finished/
+expect /▾ Comms.*shop.*Sign in with a code.*Faster search.*✓ 1 finished.*docs/
+expect /Is the new search fast enough\?.*Approve/
+expect /How long should a code last\?.*1 Ten minutes ★/
+expect-not /# comms\/shop/
+capture comms-chat
+
+key G a
+wait /Decisions · 1 waiting/
+key 2 Enter
+wait /✓ 2\. One hour/
+wait /1 waiting on you/
+capture comms-answered
+
+run mission post comms/shop "shop/login keeps a code for an hour now." --as commander >/dev/null
+wait /keeps a code for an hour now/
+expect /└/
+
+key G Enter
+wait /Message the captain/
+expect /✓ S01 Send the code/
+expect /Codes go out by email now/
+capture comms-mission
+key i
+type use six digits
+key Enter
+wait /use six digits/
+run mission read m/shop/login --as ""
+expect-run /use six digits/
+key Escape
+sleep 0.5
+wait /Message Cody/
+expect-not /Message the captain/
+run rm -rf "${TMPDIR:-/tmp}/mission-cli-locks"
