@@ -567,7 +567,7 @@ func (m *Model) missionTalk(w int) ([]string, []int, int, int) {
 		} else {
 			lines = append(lines, "")
 		}
-		l := look{grouped: grouped, selected: i == m.threadCur && m.focus == PaneThread, focused: m.mode == ModeNormal, inThread: true}
+		l := look{grouped: grouped, selected: i == m.threadCur && m.focus == PaneThread, focused: m.mode == ModeNormal, inThread: true, bare: true}
 		if ref := cmp.Or(msg.ReplyTo, msg.Re); ref != 0 && (msg.ReplyTo != 0 || i == 0 || talk[i-1].ID != ref && talk[i-1].Re != ref) {
 			l.quote = m.quote(ref, byID, max(1, w-gutter(w)-1))
 		}

@@ -933,6 +933,7 @@ type look struct {
 	summary  string   // the thread summary line, under the body
 	mark     string
 	chat     bool
+	bare     bool
 }
 
 // gutter is the avatar column's width: a cell of margin, the role badge
@@ -968,6 +969,9 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 	// The labels follow the text two cells on, and wrap tag by tag, one
 	// cell apart, so none is cut where the pane is narrow.
 	tags := m.labels(msg)
+	if l.bare {
+		tags = nil
+	}
 	if l.mark != "" {
 		tags = append(tags, l.mark)
 	}
