@@ -147,7 +147,11 @@ func (m *Model) taskNow(t Task, at time.Time, w int) string {
 		return ""
 	case TaskWaiting:
 		if t.Reason != "" {
-			return ansi.Truncate(mu.Render(firstLine(t.Reason)), w, "…")
+			why := withNextCheck(firstLine(t.Reason), t.NextCheck)
+			if strings.HasPrefix(why, "merging") {
+				why = mergingIcon + " " + why
+			}
+			return ansi.Truncate(mu.Render(why), w, "…")
 		}
 		return ansi.Truncate(mu.Render("needs ")+m.needs(t, at), w, "…")
 	case TaskBlocked:
@@ -612,7 +616,7 @@ func (m *Model) detailLines(w int) []string {
 		fact("result", t.Result)
 	}
 	if t.Reason != "" {
-		fact("reason", t.Reason)
+		fact("reason", withNextCheck(t.Reason, t.NextCheck))
 	}
 
 	offers := m.offered(t)

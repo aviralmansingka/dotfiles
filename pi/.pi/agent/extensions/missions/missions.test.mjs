@@ -860,9 +860,45 @@ test("the Pi mission tool parks with a target and unparks", async () => {
   const unpark = await tool.execute("unpark-call", { action: "unpark", handle: "dotfiles/x", note: "go on" }, null, null, ctx);
   assert.equal(unpark.isError, undefined, unpark.content[0].text);
   assert.deepEqual(calls.at(-1).args.slice(3), ["unpark", "dotfiles/x", "--note", "go on"]);
+  await tool.execute("park-every", { action: "park", handle: "dotfiles/x", on: "#7", note: "soon", check_every: "10m" }, null, null, ctx);
+  assert.deepEqual(calls.at(-1).args.slice(3), ["park", "dotfiles/x", "--on", "#7", "--note", "soon", "--check-every", "10m"]);
+  const fix = await tool.execute("fix-call", { action: "fix", text: "Take main in" }, null, null, ctx);
+  assert.equal(fix.isError, undefined, fix.content[0].text);
+  assert.deepEqual(calls.at(-1).args.slice(3), ["fix", "dotfiles/x", "--text", "Take main in"]);
   const missing = await tool.execute("park-missing", { action: "park", handle: "dotfiles/x", note: "no target" }, null, null, ctx);
   assert.equal(missing.isError, true);
   assert.match(missing.content[0].text, /Park needs what it waits for/);
+});
+
+test("a timed check wakes an idle captain once and its last line goes to the ledger", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "mission-check-")), calls = [], sent = [];
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const env = { MISSION_ACTOR: "captain-x", MISSION_HANDLE: "dotfiles/x", MISSION_STATE: "/fixture-state", MISSION_CHECKUPS: join(dir, "checkups") };
+  const bridge = new MissionBridge({ env, run: async (_, args) => { calls.push(args); return JSON.stringify({ ok: true, data: {} }); } });
+  let idle = true;
+  const pi = { sendMessage: (message, options) => sent.push({ message, options }) }, ctx = { isIdle: () => idle };
+  const turn = () => readFileSync(join(env.MISSION_CHECKUPS, "turn"), "utf8");
+  bridge.busSession = { active: true };
+  bridge.markTurn("idle");
+  bridge.takeCheck(pi, ctx);
+  assert.equal(sent.length, 0);
+  const check = join(env.MISSION_CHECKUPS, "check.json");
+  writeFileSync(check, JSON.stringify({ handle: "dotfiles/x", text: "Timed check of dotfiles/x." }));
+  idle = false;
+  bridge.takeCheck(pi, ctx);
+  assert.equal(sent.length, 0, "a captain in a turn is left alone");
+  idle = true;
+  bridge.takeCheck(pi, ctx);
+  bridge.takeCheck(pi, ctx);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].message.content, "Timed check of dotfiles/x.");
+  assert.equal(sent[0].options.triggerTurn, true);
+  assert.equal(existsSync(check), false);
+  assert.equal(turn(), "busy");
+  await bridge.checked({ messages: [{ role: "assistant", content: [{ type: "text", text: "I looked.\nChecks are still running." }] }] });
+  assert.deepEqual(calls.map(args => args.slice(3)), [["checked", "dotfiles/x", "--note", "Checks are still running."]]);
+  await bridge.checked({ messages: [{ role: "assistant", content: [{ type: "text", text: "An ordinary turn." }] }] });
+  assert.equal(calls.length, 1, "only a check's turn is recorded");
 });
 
 async function loadFactory() {

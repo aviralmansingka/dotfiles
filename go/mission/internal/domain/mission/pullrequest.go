@@ -33,12 +33,10 @@ func (s State) PullRequestURL() string {
 	return s.PullRequest.URL
 }
 
-func (s State) PullRequestFailed() bool {
-	return s.PullRequest != nil && s.PullRequest.URL == "" && s.PullRequest.Error != ""
-}
+func (s State) PullRequestFailed() bool { return s.PullRequest != nil && s.PullRequest.Error != "" }
 
 func (r Record) Shippable() bool {
-	return r.State.Status == StatusSucceeded && r.Mission.Kind == "implementation" && r.State.Runtime != nil
+	return (r.State.Status == StatusMerging || r.State.Status == StatusSucceeded) && r.Mission.Kind == "implementation" && r.State.Runtime != nil
 }
 
 func (s *State) OpenedPullRequest(pr PullRequest) {
@@ -48,6 +46,16 @@ func (s *State) OpenedPullRequest(pr PullRequest) {
 
 func (s *State) MissedPullRequest(branch, base, reason string) {
 	s.PullRequest = &PullRequest{Branch: branch, Base: base, At: Now(), Error: reason}
+}
+
+func (s *State) Pushed(reason string) bool {
+	if s.PullRequest.Error == reason {
+		return false
+	}
+	pr := *s.PullRequest
+	pr.Error = reason
+	s.PullRequest = &pr
+	return true
 }
 
 func (b RuntimeBinding) PullRequestBase() string { return cmp.Or(b.Base, "main") }

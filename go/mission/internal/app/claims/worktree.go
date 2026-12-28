@@ -24,7 +24,7 @@ type Branches interface {
 	Cut(cwd, branch, base string) error
 	ResetStep(cwd, branch, base string) error
 	MergeInto(cwd, from string) (bool, error)
-	SquashStep(cwd, branch, into, base, tip, title, body string) error
+	SquashStep(cwd, branch, into, base, tip, title, body string, tracked ...string) error
 	RetireStep(cwd, branch, into string) error
 }
 

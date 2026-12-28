@@ -65,6 +65,33 @@ func (m Mission) UpdateEvery() time.Duration {
 	return 5 * time.Minute
 }
 
+const (
+	DefaultCheckEvery = 30 * time.Minute
+	minCheckEvery     = 5 * time.Minute
+)
+
+func ParseCheckEvery(v string) (time.Duration, error) {
+	if v == "off" {
+		return 0, nil
+	}
+	d, e := time.ParseDuration(v)
+	if e != nil || d < minCheckEvery {
+		return 0, Problem("invalid_label", "check_every %q must be off or a duration of at least 5m, such as 15m", v)
+	}
+	return d, nil
+}
+
+func (r Record) CheckEvery(standard time.Duration) time.Duration {
+	set := r.Mission.Labels["check_every"]
+	if r.State.Status == StatusParked && r.State.Parked != nil && r.State.Parked.CheckEvery != "" {
+		set = r.State.Parked.CheckEvery
+	}
+	if d, e := ParseCheckEvery(set); e == nil {
+		return d
+	}
+	return standard
+}
+
 func CheckHarness(role Role, harness string) error {
 	switch {
 	case harness == "pi", (harness == "claude" || harness == "codex" || harness == "agy") && role == RoleTrooper:
@@ -91,6 +118,11 @@ func validLabels(l Labels, role Role, harnessKey string) error {
 	if v, ok := l["update_every"]; ok {
 		if d, e := time.ParseDuration(v); e != nil || d <= 0 {
 			return Problem("invalid_label", "label update_every=%s must be a duration such as 5m", v)
+		}
+	}
+	if v, ok := l["check_every"]; ok {
+		if _, e := ParseCheckEvery(v); e != nil {
+			return e
 		}
 	}
 	return nil

@@ -35,6 +35,7 @@ export default function missions(pi: ExtensionAPI, options: any = {}) {
     pauseBus();
     bridge.stopTyping();
     clearInterval(bridge.spool);
+    clearInterval(bridge.checks);
     const presence = bridge.stopPresence();
     if (bridge.busSession) bridge.busSession.active = false;
     return presence;
@@ -63,6 +64,7 @@ export default function missions(pi: ExtensionAPI, options: any = {}) {
     await bridge.startPresence();
     watchBus(ctx);
     bridge.watchSpool(pi, ctx);
+    bridge.watchChecks(pi, ctx);
     closeWhenQuiet(ctx);
     await bridge.restore(ctx);
     if (bridge.hint) await bridge.record(ctx, {type:"session-start",summary:"Pi session bound to the mission run"});
@@ -113,10 +115,12 @@ export default function missions(pi: ExtensionAPI, options: any = {}) {
     if (event.structuredContent !== undefined) patch.structuredContent = event.structuredContent;
     return patch;
   });
-  pi.on("agent_end", guarded(async (event: any, ctx: any) => { await bridge.end(ctx, event); await badge(ctx); }));
-  pi.on("agent_start", () => { stay(); pauseBus(); });
+  pi.on("agent_end", guarded(async (event: any, ctx: any) => { await bridge.end(ctx, event); await bridge.checked(event); await badge(ctx); }));
+  pi.on("agent_start", () => { bridge.markTurn("busy"); stay(); pauseBus(); });
   pi.on("agent_before_settle", (event) => { bridge.lastOutcome = event.outcome; });
   pi.on("agent_settled", guarded(async (event: any, ctx: any) => {
+    bridge.markTurn("idle");
+    bridge.checking = false;
     bridge.logins.end();
     bridge.stopTyping();
     watchBus(ctx);
@@ -129,7 +133,7 @@ export default function missions(pi: ExtensionAPI, options: any = {}) {
   pi.on("message_end", guarded(async (event: any, ctx: any) => { await bridge.observeBusMessage(event?.message); await bridge.report(ctx, event?.message); }));
 
   const chatOnly = ["scout", "worker"].includes(bridge.env.PI_SUBAGENT_AGENT);
-  const actions = chatOnly ? [] : ["list", "define", "steps", "edit", "status", "start", "attach", "run", "park", "unpark", "open", "ask", "progress", "judge", "verify", "finish", "fail", "retry"];
+  const actions = chatOnly ? [] : ["list", "define", "steps", "edit", "status", "start", "attach", "run", "park", "unpark", "fix", "open", "ask", "progress", "judge", "verify", "finish", "fail", "retry"];
   pi.registerTool({
     name: "mission", label: "Mission", exposure: "deferred",
     description: (chatOnly ? "" : "Define and inspect vault missions, start a captain, or report and verify an owned step. ") +
@@ -148,6 +152,7 @@ export default function missions(pi: ExtensionAPI, options: any = {}) {
       checks: Type.Optional(Type.Array(Type.String())), agent: Type.Optional(Type.String()),
       brief: Type.Optional(Type.String()), note: Type.Optional(Type.String()), revision: Type.Optional(Type.Integer()),
       on: Type.Optional(Type.String({ description: "For park: what the mission waits for: a mission handle, #N, or a GitHub issue or pull request URL." })),
+      check_every: Type.Optional(Type.String({ description: "For park: how often a timed check wakes you during this wait, such as 10m, or off." })),
       record: Type.Optional(Type.Boolean()), text: Type.Optional(Type.String()),
       options: Type.Optional(Type.Array(Type.String(), { description: "For ask: one choice each, as \"LABEL; DETAIL\". Prefer choices to an open question." })),
       multi: Type.Optional(Type.Boolean({ description: "For ask: the human may pick several options." })),

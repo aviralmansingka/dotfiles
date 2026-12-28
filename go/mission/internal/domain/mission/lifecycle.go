@@ -16,6 +16,7 @@ const (
 	StatusRunning   MissionStatus = "running"
 	StatusWaiting   MissionStatus = "waiting"
 	StatusParked    MissionStatus = "parked"
+	StatusMerging   MissionStatus = "merging"
 	StatusStopped   MissionStatus = "stopped"
 	StatusRetrying  MissionStatus = "retrying"
 	StatusSucceeded MissionStatus = "succeeded"
@@ -23,7 +24,7 @@ const (
 	StatusCanceled  MissionStatus = "canceled"
 )
 
-var Statuses = []MissionStatus{StatusReady, StatusRunning, StatusWaiting, StatusParked, StatusStopped, StatusRetrying, StatusSucceeded, StatusFailed, StatusCanceled}
+var Statuses = []MissionStatus{StatusReady, StatusRunning, StatusWaiting, StatusParked, StatusMerging, StatusStopped, StatusRetrying, StatusSucceeded, StatusFailed, StatusCanceled}
 
 const (
 	legacyReview MissionStatus = "review"
@@ -64,6 +65,8 @@ type Move struct {
 	On      string
 	At      string
 	Request int64
+	Every   string
+	Lands   bool
 }
 
 type Row struct {
@@ -80,46 +83,61 @@ var Transitions = []Row{
 	{StatusWaiting, "claim", StatusRunning, "a ready step does not need the pending checkpoint"},
 	{StatusRunning, "complete", StatusWaiting, "a checkpoint after the step is now pending"},
 	{StatusRunning, "complete", StatusRunning, "the step merged and steps remain"},
-	{StatusRunning, "complete", StatusSucceeded, "the last step merged with no checkpoint after it"},
+	{StatusRunning, "complete", StatusSucceeded, "the last step merged with no checkpoint after it, and there is no pull request to merge"},
+	{StatusRunning, "complete", StatusMerging, "the last step merged with no checkpoint after it, and the mission has a pull request"},
 	{StatusRunning, "fail", StatusRunning, "the step has attempts left"},
 	{StatusRunning, "fail", StatusRetrying, "the step failed its last attempt and sorties remain"},
 	{StatusRunning, "fail", StatusFailed, "the step failed its last attempt and no sorties remain"},
 	{StatusRunning, "fail", StatusWaiting, "attempts remain and a checkpoint is still pending"},
 	{StatusRunning, "question", StatusWaiting, "the crew asks the general"},
+	{StatusMerging, "question", StatusWaiting, "the captain asks the general about the pull request"},
 	{StatusWaiting, "answer", StatusRunning, "the general answers the question"},
+	{StatusWaiting, "answer", StatusMerging, "the general answers a question about the pull request"},
 	{StatusWaiting, "accept", StatusRunning, "the general accepts the checkpoint and steps remain"},
 	{StatusRunning, "accept", StatusRunning, "another step is running beside the pending checkpoint"},
 	{StatusWaiting, "accept", StatusWaiting, "another checkpoint is still pending"},
-	{StatusWaiting, "accept", StatusSucceeded, "the general accepts the checkpoint after the last step"},
+	{StatusWaiting, "accept", StatusSucceeded, "the general accepts the checkpoint after the last step, and there is no pull request to merge"},
+	{StatusWaiting, "accept", StatusMerging, "the general accepts the checkpoint after the last step, and the mission has a pull request"},
+	{StatusMerging, "fix", StatusRunning, "the captain adds a step that fixes what blocks the pull request"},
+	{StatusMerging, "merge", StatusSucceeded, "the pull request is merged, or the branch had nothing to merge"},
+	{StatusWaiting, "merge", StatusSucceeded, "the pull request is merged while a question about it waits"},
+	{StatusParked, "merge", StatusSucceeded, "the pull request is merged while the mission is parked"},
 	{StatusWaiting, "retry", StatusRunning, "the pending checkpoint's step has attempts left"},
 	{StatusRunning, "retry", StatusRunning, "the unmerged step has attempts left"},
 	{StatusRunning, "park", StatusParked, "no checkpoint or question is pending and no run is still working"},
 	{StatusWaiting, "park", StatusParked, "no checkpoint or question is pending and no run is still working"},
+	{StatusMerging, "park", StatusParked, "the pull request waits for something else"},
 	{StatusParked, "unpark", StatusRunning, "what it waits for is settled, or someone sends it on"},
+	{StatusParked, "unpark", StatusMerging, "it is sent on, and only the merge is left"},
 	{StatusRunning, "stop", StatusStopped, "the general stops a running mission"},
 	{StatusWaiting, "stop", StatusStopped, "the general stops a waiting mission"},
 	{StatusParked, "stop", StatusStopped, "the general stops a parked mission"},
+	{StatusMerging, "stop", StatusStopped, "the general stops a mission whose pull request is open"},
 	{StatusStopped, "resume", StatusRunning, "the mission was running before stop"},
 	{StatusStopped, "resume", StatusWaiting, "the mission was waiting before stop"},
 	{StatusStopped, "resume", StatusParked, "the mission was parked before stop"},
+	{StatusStopped, "resume", StatusMerging, "the mission was merging before stop"},
 	{StatusRetrying, "seat", StatusRunning, "a captain is seated for the next sortie"},
 	{StatusFailed, "reopen", StatusRunning, "the general reopens, from the current branch or from scratch"},
 	{StatusCanceled, "reopen", StatusRunning, "the general reopens, from the current branch or from scratch"},
+	{StatusCanceled, "reopen", StatusMerging, "the general reopens from the current branch, and only the merge is left"},
 	{StatusReady, "cancel", StatusCanceled, "the general cancels"},
 	{StatusRunning, "cancel", StatusCanceled, "the general cancels"},
 	{StatusWaiting, "cancel", StatusCanceled, "the general cancels"},
 	{StatusParked, "cancel", StatusCanceled, "the general cancels"},
+	{StatusMerging, "cancel", StatusCanceled, "the general cancels"},
 	{StatusStopped, "cancel", StatusCanceled, "the general cancels"},
 	{StatusRetrying, "cancel", StatusCanceled, "the general cancels"},
 	{StatusReady, "close", StatusSucceeded, "the general closes the issue as completed"},
 	{StatusRunning, "close", StatusSucceeded, "the general closes the issue as completed"},
 	{StatusWaiting, "close", StatusSucceeded, "the general closes the issue as completed"},
 	{StatusParked, "close", StatusSucceeded, "the general closes the issue as completed"},
+	{StatusMerging, "close", StatusSucceeded, "the general closes the issue as completed"},
 	{StatusStopped, "close", StatusSucceeded, "the general closes the issue as completed"},
 	{StatusRetrying, "close", StatusSucceeded, "the general closes the issue as completed"},
 }
 
-var Events = []string{"start", "start_delegated", "claim", "complete", "fail", "question", "answer", "accept", "retry", "park", "unpark", "stop", "resume", "seat", "reopen", "cancel", "close"}
+var Events = []string{"start", "start_delegated", "claim", "complete", "fail", "question", "answer", "accept", "retry", "fix", "merge", "park", "unpark", "stop", "resume", "seat", "reopen", "cancel", "close"}
 
 type Role string
 
@@ -141,6 +159,7 @@ var Permissions = map[Action][]Role{
 	"start_delegated": {RoleCommander},
 	"park":            {RoleGeneral, RoleCaptain},
 	"unpark":          {RoleGeneral, RoleCaptain},
+	"fix":             {RoleCaptain},
 	"stop":            {RoleGeneral},
 	"resume":          {RoleGeneral},
 	"reopen":          {RoleGeneral},
@@ -158,7 +177,7 @@ var Permissions = map[Action][]Role{
 	"post":            {RoleCaptain, RoleTrooper, RoleScout, RoleJudge},
 }
 
-var eventActions = map[string]Action{"question": "post", "seat": "claim"}
+var eventActions = map[string]Action{"question": "post", "seat": "claim", "merge": "close"}
 
 func ActionFor(event string) Action {
 	if a, ok := eventActions[event]; ok {
@@ -332,7 +351,16 @@ func move(m Mission, s *State, mv Move, actor string) (MissionStatus, error) {
 			return "", Problem("invalid_move", "no question is waiting for an answer")
 		}
 		s.Question = ""
+		return s.underway(m), nil
+	case "fix":
 		return StatusRunning, nil
+	case "merge":
+		if s.underway(m) != StatusMerging {
+			return "", Problem("invalid_move", "the mission has work left before its pull request can end it")
+		}
+		closeSortie(s, StatusSucceeded, mv.At)
+		s.Question, s.Current, s.Parked = "", "", nil
+		return StatusSucceeded, nil
 	case "accept":
 		if s.Pending == "" {
 			return "", Problem("invalid_move", "no checkpoint is pending")
@@ -380,12 +408,12 @@ func move(m Mission, s *State, mv Move, actor string) (MissionStatus, error) {
 				return "", Problem("invalid_move", "cannot park: run %s on %s is still working", a.ID, a.Step)
 			}
 		}
-		s.Parked = &Park{Target: target, Note: strings.TrimSpace(mv.Note), Actor: actor, At: cmp.Or(mv.At, Now())}
+		s.Parked = &Park{Target: target, Note: strings.TrimSpace(mv.Note), Actor: actor, At: cmp.Or(mv.At, Now()), CheckEvery: mv.Every}
 		return StatusParked, nil
 	case "unpark":
 		s.Parked = nil
 		s.UnparkNote, s.UnparkActor = strings.TrimSpace(mv.Note), actor
-		return StatusRunning, nil
+		return s.underway(m), nil
 	case "stop":
 		s.Stopped = s.Status
 		return StatusStopped, nil
@@ -407,8 +435,11 @@ func move(m Mission, s *State, mv Move, actor string) (MissionStatus, error) {
 		}
 		freshSortie(m, s, mv.Scratch)
 		s.Question, s.Stopped = "", ""
+		if mv.Scratch {
+			s.Merge, s.PullRequest = nil, nil
+		}
 		openSortie(m, s, how, b, mv)
-		return StatusRunning, nil
+		return s.underway(m), nil
 	case "cancel":
 		closeSortie(s, StatusCanceled, mv.At)
 		s.Stopped, s.Parked = "", nil
@@ -461,6 +492,10 @@ func settle(m Mission, s *State, mv Move) MissionStatus {
 	}
 	if _, e := nextUnmerged(m, *s); e == nil {
 		return StatusRunning
+	}
+	if mv.Lands || s.Merge != nil {
+		s.awaitMerge(mv.At)
+		return StatusMerging
 	}
 	closeSortie(s, StatusSucceeded, mv.At)
 	s.Current = ""

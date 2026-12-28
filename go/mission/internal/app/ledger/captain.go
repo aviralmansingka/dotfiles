@@ -14,6 +14,13 @@ var LiveWindow = 2 * time.Minute
 
 func CaptainName(r mission.Record) string { return captainPrefix + r.Mission.Slug }
 
+func OwnCaptain(r mission.Record, actor, verb string) error {
+	if own := CaptainName(r); actor != own {
+		return mission.Problem("forbidden", "only %s may %s %s; you act as %s", own, verb, r.Handle, actor)
+	}
+	return nil
+}
+
 func CaptainBeat(r mission.Record) string {
 	return fmt.Sprintf("captain/%s/%d", r.Handle, r.State.Sortie)
 }
