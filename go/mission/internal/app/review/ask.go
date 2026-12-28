@@ -42,6 +42,19 @@ type Asks struct {
 	Ledger *ledger.Ledger
 	Files  artifacts.Files
 	Bus    func() (bus.Store, error)
+
+	Projects func() ([]mission.Project, error)
+}
+
+func (s *Asks) chat(r mission.Record) (string, error) {
+	var projects []mission.Project
+	if s.Projects != nil {
+		var err error
+		if projects, err = s.Projects(); err != nil {
+			return "", err
+		}
+	}
+	return bus.CommanderChat(mission.ProjectName(projects, r.Mission.Repo, r.Facets())), nil
 }
 
 type AskInput struct {
@@ -211,14 +224,21 @@ func (s *Asks) postAsk(ctx context.Context, b bus.Store, r *mission.Record, in A
 		target, err = ledger.Actor("commander")
 	case "general":
 		target, err = ledger.Actor("")
-		channel, re = "commander", 0
+		if err == nil {
+			channel, err = s.chat(*r)
+		}
+		re = 0
 		labels["mission.reason"] = "decision"
 	}
 	if err != nil {
 		return zero, err
 	}
 	if in.To == "commander" || in.To == "general" {
-		if err := b.CreateChannel(ctx, "commander", false, target); err != nil {
+		chat := bus.CommanderChannel
+		if in.To == "general" {
+			chat = channel
+		}
+		if err := b.CreateChannel(ctx, chat, false, target); err != nil {
 			return zero, err
 		}
 	}

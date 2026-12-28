@@ -63,7 +63,11 @@ func (c *LedgerCrew) Machine() string { return c.Worktree.Host.Machine() }
 func (c *LedgerCrew) Home(channel string) (string, error) {
 	handle, ok := strings.CutPrefix(channel, "m/")
 	if !ok {
-		return "", nil
+		r, chat, err := c.Agents.Seats.Chatting(channel)
+		if !chat || err != nil {
+			return "", err
+		}
+		return c.Worktree.Home(r)
 	}
 	r, err := c.Worktree.Ledger.Load(handle)
 	var problem *mission.DomainError

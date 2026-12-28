@@ -148,6 +148,21 @@ func TestCommanderDelegatedStartStartsOnceAndReports(t *testing.T) {
 	}
 }
 
+func TestCommanderDelegatedStartReportsInTheChatThatAsked(t *testing.T) {
+	f := newStartFixture(t)
+	chat := bus.CommanderChat("dotfiles")
+	source := f.post("ana", chat, "Start dotfiles/lifecycle-crew.")
+	out, err := f.start(source.ID, f.h)
+	must(t, err)
+	again, err := f.start(source.ID, f.h)
+	must(t, err)
+	ms, err := f.store().Read(context.Background(), bus.ReadFilter{Channel: chat, Labels: map[string]string{"kind": "commander-start"}})
+	must(t, err)
+	if len(ms) != 1 || ms[0].ID != out.Report || !again.Duplicate || len(f.reports(source.ID)) != 0 {
+		t.Fatalf("reports in %s = %+v", chat, ms)
+	}
+}
+
 func TestCommanderDelegatedStartByLinkedTicket(t *testing.T) {
 	for _, tc := range []struct {
 		name, text string

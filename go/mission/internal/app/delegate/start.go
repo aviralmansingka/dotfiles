@@ -165,7 +165,11 @@ func (s *CommanderStarter) withLock(handle string, fn func() (StartOutcome, erro
 }
 
 func (s *CommanderStarter) message(ctx context.Context, id int64) (bus.Message, error) {
-	got, err := s.Store.Read(ctx, bus.ReadFilter{After: id - 1, Before: id + 1, Limit: 1})
+	return requested(ctx, s.Store, id)
+}
+
+func requested(ctx context.Context, store bus.Store, id int64) (bus.Message, error) {
+	got, err := store.Read(ctx, bus.ReadFilter{After: id - 1, Before: id + 1, Limit: 1})
 	if err != nil {
 		return bus.Message{}, err
 	}
@@ -183,7 +187,7 @@ func checkStartSource(m bus.Message, sender string) error {
 	}
 	commander, ok := bus.ConversationWith(m.Channel, m.Re, m.Author)
 	if !ok {
-		return mission.Problem("forbidden", "message #%d is not a person's top-level request in the %s channel", m.ID, bus.CommanderChannel)
+		return mission.Problem("forbidden", "message #%d is not a person's top-level request in a commander's chat", m.ID)
 	}
 	if sender != commander {
 		return mission.Problem("forbidden", "only %s may start message #%d for the general", commander, m.ID)
@@ -193,8 +197,13 @@ func checkStartSource(m bus.Message, sender string) error {
 
 func (s *CommanderStarter) clarify(ctx context.Context, source int64, sender string, ambiguous *ambiguousError) (StartOutcome, error) {
 	text := fmt.Sprintf("Which mission should I start for request #%d: %s? Nothing was started.", source, strings.Join(ambiguous.candidates, ", "))
+	request, err := s.message(ctx, source)
+	if err != nil {
+		return StartOutcome{}, err
+	}
+	chat := request.Channel
 	p, err := s.Store.Post(ctx, bus.PostInput{
-		Channel:        bus.CommanderChannel,
+		Channel:        chat,
 		Author:         sender,
 		Text:           text,
 		Labels:         map[string]string{"kind": "commander-start-clarify", "start.source": strconv.FormatInt(source, 10)},
@@ -205,11 +214,15 @@ func (s *CommanderStarter) clarify(ctx context.Context, source int64, sender str
 		return StartOutcome{}, ledger.BusError(err)
 	}
 	out := StartOutcome{Source: source, Outcome: "clarify", Candidates: ambiguous.candidates, Question: p.Message.ID}
-	return out, mission.Problem("ambiguous_target", "%v for request #%d; asked in the %s channel and started nothing", ambiguous, source, bus.CommanderChannel)
+	return out, mission.Problem("ambiguous_target", "%v for request #%d; asked in %s and started nothing", ambiguous, source, chat)
 }
 
 func (s *CommanderStarter) reported(ctx context.Context, source int64) (bus.Message, bool, error) {
-	msgs, err := s.Store.Read(ctx, bus.ReadFilter{Channel: bus.CommanderChannel, Labels: map[string]string{"kind": "commander-start", "start.source": strconv.FormatInt(source, 10)}, Limit: 10})
+	request, err := s.message(ctx, source)
+	if err != nil {
+		return bus.Message{}, false, err
+	}
+	msgs, err := s.Store.Read(ctx, bus.ReadFilter{Channel: request.Channel, Labels: map[string]string{"kind": "commander-start", "start.source": strconv.FormatInt(source, 10)}, Limit: 10})
 	if err != nil {
 		return bus.Message{}, false, err
 	}
@@ -255,9 +268,13 @@ func (s *CommanderStarter) waitStarted(ctx context.Context, handle string, sourc
 }
 
 func (s *CommanderStarter) report(ctx context.Context, sender string, out StartOutcome) (StartOutcome, error) {
+	request, err := s.message(ctx, out.Source)
+	if err != nil {
+		return out, err
+	}
 	labels := startLabels(out)
 	p, err := s.Store.Post(ctx, bus.PostInput{
-		Channel:        bus.CommanderChannel,
+		Channel:        request.Channel,
 		Author:         sender,
 		Text:           startReportText(out),
 		Labels:         labels,
