@@ -140,6 +140,9 @@ func TestAMergedPullRequestEndsTheMissionAndClosesItsIssue(t *testing.T) {
 	if r.State.Status != mission.StatusSucceeded || !strings.Contains(r.State.CloseNote, "#1303 merged") {
 		t.Fatalf("after the merge: %s %q", r.State.Status, r.State.CloseNote)
 	}
+	if got := missionEvents(t, s, h, "succeeded"); len(got) != 1 || !strings.Contains(got[0].Text, "#1303 merged") {
+		t.Fatalf("success posts: %+v", got)
+	}
 	syncOnce(t, s)
 	if it = issueFor(t, gh, ticket, ""); it.State != "closed" || it.StateReason != "completed" {
 		t.Fatalf("after the merge the issue is %s %s", it.State, it.StateReason)

@@ -127,6 +127,9 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 	}
 	if name != "" {
 		text := r.Handle + " " + name
+		if name == "succeeded" && r.State.Merge != nil && r.State.CloseNote != "" {
+			text += ": " + r.State.CloseNote
+		}
 		if name == "parked" && r.State.Parked != nil {
 			text = r.Handle + " parked · waits for " + r.State.Parked.Target
 			if r.State.Parked.Note != "" {
