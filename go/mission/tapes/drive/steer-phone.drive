@@ -1,0 +1,95 @@
+# The general tells Cody in their project's chat what to decide, and Decisions and the
+# Missions page show it as soon as Cody has done it. steer.sh plays Cody.
+#   scripts/holo-drive go/mission/tapes/drive/steer-phone.drive
+size 50x44
+env MISSION_HOLOTABLE_MOTION=off
+
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/fixtures/steer.sh" seed >/dev/null
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/fixtures/steer.sh" play >/dev/null 2>&1 &
+start holotable
+wait /≡/
+sleep 0.5
+key g C
+wait /dotfiles · Cody/
+key i
+type use trigram for the search
+key Enter
+wait /Answered #[0-9]+ for Search/ 15
+capture steer-phone-answered
+key Escape
+sleep 0.3
+key g d
+wait /Decisions · 1 waiting/
+key Space A
+sleep 0.3
+key l
+wait /answered at/
+expect /Trigram/
+capture steer-phone-decisions
+key Escape
+sleep 0.3
+key Escape
+sleep 0.3
+key g C
+wait /dotfiles · Cody/
+key i
+type looks good
+key Enter
+wait /Which one: C01 of Fit the/ 15
+capture steer-phone-asks
+key Escape
+sleep 0.3
+key g m
+wait /YOUR CALL/
+expect /Fit the phone/
+expect /Name who is typing/
+capture steer-phone-still-waits
+key g C
+wait /dotfiles · Cody/
+key i
+type the phone layout, approve it
+key Enter
+wait /Approved C01 of Fit the.*running ─╮/ 15
+capture steer-phone-approved
+key Escape
+sleep 0.3
+key Escape
+sleep 0.3
+key g C
+wait /dotfiles · Cody/
+key i
+type not yet on the spinner, the names are cut off
+key Enter
+wait /Sent S01 of Name who/ 15
+capture steer-phone-sent-back
+key Escape
+sleep 0.3
+key g m
+wait /your call 0/
+capture steer-phone-nothing-waits
+key g C
+wait /dotfiles · Cody/
+key i
+type stop the nightly backup
+key Enter
+wait /Stopped Back up the bus.*stopped ─╮/ 15
+capture steer-phone-stopped
+key Escape
+sleep 0.3
+key g m
+wait /■ stopped|STOPPED/
+capture steer-phone-stopped-board
+key g C
+wait /dotfiles · Cody/
+key i
+type carry on with the backup
+key Enter
+wait /Resumed Back up the bus/ 15
+capture steer-phone-resumed
+key Escape
+sleep 0.3
+key g m
+wait /Back up the bus/
+expect-not /■ stopped/
+capture steer-phone-running-board
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/fixtures/steer.sh" end >/dev/null

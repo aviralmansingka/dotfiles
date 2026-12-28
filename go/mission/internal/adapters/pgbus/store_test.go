@@ -41,6 +41,11 @@ func TestThreadReplies(t *testing.T) {
 	bustest.RunThreadReplies(t, s, s)
 }
 
+func TestCommanderReport(t *testing.T) {
+	s := open(t, ScratchURL(t))
+	bustest.RunCommanderReport(t, s, s)
+}
+
 func TestMissionAddressee(t *testing.T) {
 	s := open(t, ScratchURL(t))
 	bustest.RunMissionAddressee(t, s, s)

@@ -20,7 +20,7 @@ func (s Waker) Commander(cwd, project string) (Revived, error) {
 		return Revived{}, e
 	}
 	pi, _ := harness.Named("pi")
-	out := Revived{Harness: "pi", Session: seat.CommanderSession(cwd, project), Env: append(noRun(seat.CommanderTab, ""), "MISSION_SPOOL="+spool)}
+	out := Revived{Harness: "pi", Session: seat.CommanderSession(cwd, project), Env: append(noRun(seat.CommanderTab, ""), "MISSION_SPOOL="+spool, "MISSION_PROJECT="+project)}
 	out.Argv = []string{pi.Binary, "--session", out.Session}
 	home, _ := os.UserHomeDir()
 	if text, e := os.ReadFile(filepath.Join(home, personaFile)); e == nil {
