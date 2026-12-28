@@ -182,6 +182,8 @@ func authorize(cmd string, a Args) error {
 		action = "complete"
 	case "propose":
 		action = "define"
+	case "checked":
+		action = "park"
 	case "progress", "hook", "reply":
 		action = "post"
 	case "ask":
