@@ -547,7 +547,7 @@ func viewKey(v view) string {
 func (m *Model) focusChannels() tea.Cmd {
 	row := -1
 	for i, r := range m.side {
-		if r.kind != entryChannel {
+		if r.kind != entryChannel || isComms(r.view()) && r.view() != m.view {
 			continue
 		}
 		if row < 0 || r.path == m.last && m.view.kind != entryChannel || m.view.kind == entryChannel && r.path == m.view.path {

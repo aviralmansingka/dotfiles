@@ -726,6 +726,8 @@ phone, a long press opens the same menu.
 | Channel list | `]` next channel with unread |
 | Channel | `i` write, `r` reply, `e` run its commands, `o` open the agent, `]` next channel with unread |
 | Thread | `i` write, `a` answer, `e` run its commands, `o` open the agent, `m` maximize |
+| Comms | `i` write to Cody, `a` answer what waits on you, `r` reply, `]` next chat with unread |
+| Mission in Comms | `i` write to the captain, `a` answer, `r` reply, `o` open the agent, `m` maximize |
 | Inbox | `d` done, `s` snooze, `r` reply, `a` answer |
 | Tags | `r` reply |
 | Tasks | `h` `l` state |
@@ -740,6 +742,14 @@ phone, a long press opens the same menu.
 
 `s` starts, resumes, retries or reopens a mission, whichever fits its state.
 
+- Comms (`g` `C`, and first in the sidebar) is one chat with Cody per project, on the
+  channel `comms/PROJECT`. A mission that a message names shows under it as a live card, in
+  full under the newest message and as one line under older ones. A decision or checkpoint
+  that waits on you shows its options on the card: tap one, then confirm. `enter` or a tap on a
+  card opens the mission beside the chat, or over it on a phone, with its steps, what waits on
+  you and its channel, where you write to the captain.
+- Text of an agent's message animates in as it arrives, in every chat and thread.
+  `MISSION_HOLOTABLE_MOTION=off` shows it at once.
 - Inbox lists unread entries first, with their reason. `enter` opens the entry's channel
   and thread, with its reply selected. Its menu marks one entry read (`m`) or unread (`u`),
   marks all entries through its message id across reasons and filters (`M`), and filters by
@@ -752,7 +762,7 @@ phone, a long press opens the same menu.
 
 Getting around (S05):
 
-- `g` goes to `i` Inbox, `c` Channels, `@` Tags, `t` Tasks, `m` Missions, `k` Tickets, `l`
+- `g` goes to `i` Inbox, `C` Comms, `c` Channels, `@` Tags, `t` Tasks, `m` Missions, `k` Tickets, `l`
   Clones, `p` Projects, `s` Scheduled, `d` Decisions, `g` the top of the list and `o` back to where you
   were. `g c` focuses the sidebar's channels, with the cursor on the last one, so `j`/`k`
   and `enter` pick a channel.
@@ -908,14 +918,14 @@ write. Hold shift to select text with the terminal.
 
 Touch arrives as mouse press, motion and release; the thresholds are constants at the
 top of `internal/ui/holotable/gesture.go`. On a phone one tap on a message opens its
-thread. Holding a message, a mission or a task opens its `space` menu; a tap outside or `esc`
+thread; in Comms it only selects a message that has no replies, and a tap on a card opens the mission. Holding a message, a mission or a task opens its `space` menu; a tap outside or `esc`
 closes it. React picks one of six
 emoji and toggles your reaction. Double-tap a long message to pin it open
 or shut. A swipe right from the left edge opens the drawer and a swipe left closes it;
 a swipe right closes an open thread. Dragging scrolls the list under the finger, and a
 flick keeps it gliding. On the Missions page a tap opens a card or
 selects a step, and a tap on `‹` or a swipe right goes back to the board. Above the composer, `Reply · React · Thread · More` act on the
-selected message. Tap `➤` to send, or hold it for Send later: in 30 min, in 1 h or
+selected message; Comms leaves them to a long press. Tap `➤` to send, or hold it for Send later: in 30 min, in 1 h or
 tomorrow at 9:00. The draft grows to four rows, and the newest message
 stays above the composer while writing or when the keyboard shrinks the terminal.
 

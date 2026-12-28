@@ -631,7 +631,7 @@ func (p *para) br() {
 // Between the two the rows unfold over a few frames, labelled for where they
 // are going.
 func (m *Model) collapse(msg bus.Message, w int, l look) []string {
-	open := m.expanded(msg.ID, l.selected)
+	open := m.expanded(msg.ID, l.selected || l.chat)
 	body, card := m.body(msg, w, open)
 	limit := collapseRows
 	if card {

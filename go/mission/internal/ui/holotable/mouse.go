@@ -78,6 +78,7 @@ const (
 	zoneMissionFind
 	zoneMissionRepos
 	zoneMissionDone
+	zonePin
 )
 
 // hit is a mouse cell's zone and the row under it: an index into side,
@@ -142,15 +143,18 @@ func (m *Model) hitAt(x, y int) hit {
 			line := m.mainVP.YOffset() + y - top
 			return hit{zone: zoneMain, row: rowAt(m.mainStarts, line, len(m.mainContent)), line: line, col: x - sideW}
 		case m.view.kind != entryTasks && (m.mode == ModeNormal || m.mode == ModeInsert):
-			return m.dockHit(y-top-rows, x-sideW, m.mainLaid(), false)
+			w, pad := m.dockCols()
+			return m.dockHit(y-top-rows, x-sideW-pad, w, false)
 		}
 		return none
 	case threadW > 0 && x >= sideW+m.mainDrawn()+m.threadEdge():
 		if m.view.kind == entryTasks {
 			return hit{zone: zoneThread, row: -1} // the card scrolls; it has no rows
 		}
-		top, rows := headH+1, m.listRows()
+		top, rows := headH+1+len(m.threadPin), m.listRows()
 		switch {
+		case y > headH && y < top:
+			return hit{zone: zonePin, row: -1, line: y - headH - 1}
 		case y < top:
 			return hit{zone: zoneThread, row: -1}
 		case y < top+rows:
@@ -173,6 +177,8 @@ func (m *Model) sheetHit(x, y int) hit {
 	}
 	top := 1 + len(m.threadPin)
 	switch {
+	case y < top && m.commsMission() != "":
+		return hit{zone: zonePin, row: -1, line: y - 1}
 	case y < top && len(m.thread) > 0:
 		return hit{zone: zoneThread, row: 0, line: y - 1, col: x - m.threadEdge(), pinned: true}
 	case y < top:
@@ -289,7 +295,7 @@ func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 			m.focus = PaneSidebar
 		case zoneMain, zoneMainDock:
 			m.focus = PaneMain
-		case zoneThread, zoneThreadDock, zoneBack:
+		case zoneThread, zoneThreadDock, zoneBack, zonePin:
 			m.focus = PaneThread
 		default:
 			return nil
@@ -354,18 +360,31 @@ func (m *Model) click(h hit) tea.Cmd {
 		m.navFrom, m.navigating = m.here(), true
 		m.focus = PaneSidebar
 		return tea.Batch(m.moveSide(h.row), m.open())
+	case zonePin:
+		m.focus = PaneThread
+		if s, ok := m.comms.pinSpots[h.line]; ok {
+			return m.tapSpot(s)
+		}
 	case zoneMain:
 		if h.row >= 0 && h.row < len(m.items) {
+			if m.items[h.row].card != "" {
+				return m.tapCard(h)
+			}
+			w := m.mainLaid()
+			g, textW := gutter(w), max(1, w-gutter(w)-1)
+			if m.onComms() {
+				textW, g = commsCols(w)
+			}
 			if cmd := m.clickReaction(m.mainContent, m.items[h.row].msg, h.line, h.col); cmd != nil {
 				m.focus = PaneMain
 				return tea.Batch(m.moveBy(h.row-m.mainCur), cmd)
 			}
-			if cmd := m.fileHit(m.mainContent, m.mainStarts[h.row], h.line, h.col, m.items[h.row].msg, mainPaneW(m)); cmd != nil {
+			if cmd := m.fileHit(m.mainContent, m.mainStarts[h.row], h.line, h.col, m.items[h.row].msg, g, textW); cmd != nil {
 				m.focus = PaneMain
 				return tea.Batch(m.moveBy(h.row-m.mainCur), cmd)
 			}
 		}
-		if h.row >= 0 && (h.row == m.mainCur || m.phone() && m.view.kind != entryTasks) {
+		if h.row >= 0 && (h.row == m.mainCur || m.phone() && m.view.kind != entryTasks && (!m.onComms() || h.row < len(m.items) && m.items[h.row].replies > 0)) {
 			m.navFrom, m.navigating = m.here(), true
 			m.focus = PaneMain
 			return tea.Batch(m.moveBy(h.row-m.mainCur), m.open())
@@ -377,6 +396,8 @@ func (m *Model) click(h hit) tea.Cmd {
 	case zoneThread:
 		m.focus = PaneThread
 		if h.row >= 0 && h.row < len(m.thread) {
+			_, _, w := m.columns()
+			w = max(0, w-m.threadEdge())
 			lines, start := m.threadText, m.threadStarts[h.row]
 			if h.pinned {
 				lines, start = m.threadPin, 0
@@ -384,7 +405,7 @@ func (m *Model) click(h hit) tea.Cmd {
 			if cmd := m.clickReaction(lines, m.thread[h.row], h.line, h.col); cmd != nil {
 				return tea.Batch(m.moveBy(h.row-m.threadCur), cmd)
 			}
-			if cmd := m.fileHit(lines, start, h.line, h.col, m.thread[h.row], threadPaneW(m)); cmd != nil {
+			if cmd := m.fileHit(lines, start, h.line, h.col, m.thread[h.row], gutter(w), max(1, w-gutter(w)-1)); cmd != nil {
 				return tea.Batch(m.moveBy(h.row-m.threadCur), cmd)
 			}
 		}
