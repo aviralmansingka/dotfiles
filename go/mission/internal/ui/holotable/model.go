@@ -440,6 +440,7 @@ type Model struct {
 	decisions   *decisionFloat
 	commands    CommandRunner
 	typers      []bus.Typer
+	addressees  map[spot]string
 	spin        int
 	spinTicking bool
 	typedAt     time.Time
@@ -502,7 +503,7 @@ func New(ctx context.Context, s bus.Store, actor string, opts ...Option) *Model 
 	m := &Model{ctx: ctx, store: s, actor: actor, live: true, width: 80, height: 24, dark: true,
 		focus: PaneSidebar, folded: map[string]bool{}, mainRowLines: 3, seenSet: map[int64]bool{}, tick: tea.Tick,
 		threadInbox: map[int64]bool{}, arrivedMain: map[int64]bool{}, arrivedThread: map[int64]bool{},
-		drafts: map[string]*draft{}, motion: newMotion(), gest: newRecognizer(), longIDs: map[int64]bool{}, raw: map[int64]bool{}}
+		drafts: map[string]*draft{}, addressees: map[spot]string{}, motion: newMotion(), gest: newRecognizer(), longIDs: map[int64]bool{}, raw: map[int64]bool{}}
 	m.filter = textinput.New()
 	m.filter.Prompt = "/ "
 	m.gfx = graphics{truecolor: true}
@@ -983,7 +984,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	m.settleFound()
 	switch msg.(type) {
 	case itemsMsg, threadMsg:
-		cmd = tea.Batch(cmd, m.richLoads())
+		cmd = tea.Batch(cmd, m.richLoads(), m.loadAddressee(false), m.loadAddressee(true))
 	}
 	m.syncDrafts()
 	m.settleOutgoing()
@@ -1254,6 +1255,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.applyEditSaved(v)
 	case typersMsg:
 		return m.applyTypers(v)
+	case addresseeMsg:
+		m.applyAddressee(v)
+		return nil
 	case typingSpinMsg:
 		m.spinTicking = false
 		if !m.motion.off {
