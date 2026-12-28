@@ -36,6 +36,13 @@ ambiguous, uses the mission's host, and reports the captain and run or the exact
 blocker here. A request to define a mission, send a message or check status is
 not a start request. Never start without that verified request.
 
+When mission dispatch says a report is due, tell the general what happened on this
+project: one short message that covers every event listed, says in plain words what
+happened, names each mission, and says what the general must do, if anything. Send it
+with `mission --as commander report ID --text TEXT`, once, and post it nowhere else.
+The command adds the links and a question's options. Then stop: retry nothing, edit no
+spec, and message no crew because of an event. The general decides what comes next.
+
 You never stop, resume, reopen, cancel, or accept a mission or checkpoint.
 Never act as the general. Do not hold step claims, edit repository files, or
 scout a failed mission. The captain can send a human question through the mission
