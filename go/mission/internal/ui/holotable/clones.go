@@ -552,7 +552,12 @@ func (m *Model) clonesLines(w int) ([]string, []int, int, int) {
 	}
 	day, on := m.clonesDay()
 	if !on {
-		return m.gridLines(w), nil, 0, 1
+		lines := m.gridLines(w)
+		starts := make([]int, len(m.gridAgents()))
+		for i := range starts {
+			starts[i] = len(lines) - len(starts) + i
+		}
+		return lines, starts, 0, 1
 	}
 	return m.laneLines(w, day)
 }
@@ -629,7 +634,11 @@ func (m *Model) laneLines(w, dayAgo int) ([]string, []int, int, int) {
 	lines = append(lines, fit(" "+padRight(muted.Render("spend rate"), nameW)+m.spendRate(all, axisW, x, day, nowX), w))
 	lines = append(lines, m.pal.fg(m.pal.line).Render(strings.Repeat("─", w)))
 	start, end := len(lines), len(lines)+1
+	var starts []int
 	for i, r := range rows {
+		if r.kind != rowGroup {
+			starts = append(starts, len(lines))
+		}
 		switch r.kind {
 		case rowGroup:
 			var cost float64
@@ -697,13 +706,17 @@ func (m *Model) laneLines(w, dayAgo int) ([]string, []int, int, int) {
 			}
 			lines = append(lines, fit(mark+padRight(muted.Render(fmt.Sprintf("  ✓ %d done", len(r.done)))+faint.Render(" ⏎"), nameW)+m.pal.fg(m.pal.grey2).Render(string(cells))+right, w))
 			if isSel {
-				lines = append(lines, fit("   "+muted.Render(fmt.Sprintf("%d finished sessions folded · enter unfolds and folds them", len(r.done))), w))
+				how := " · enter unfolds and folds them"
+				if phone {
+					how = ""
+				}
+				lines = append(lines, fit("   "+muted.Render(fmt.Sprintf("%d finished sessions folded%s", len(r.done), how)), w))
 				end = len(lines)
 			}
 		}
 	}
 	_ = sel
-	return lines, nil, start, end
+	return lines, starts, start, end
 }
 
 func (m *Model) axisTicks(t0, t1, axisW int, x func(int) int, nowX int) string {
@@ -920,6 +933,9 @@ func (m *Model) laneDetail(l *lane, w int, phone bool) []string {
 		open = " open its thread"
 	}
 	keys := "   " + m.pal.fg(m.pal.insert).Render("h l") + muted.Render(" turns   ") + m.pal.fg(m.pal.insert).Render("o") + muted.Render(open)
+	if m.phone() {
+		return []string{fit(out1, w), fit(out2, w), fit(out3, w), fit(out4, w)}
+	}
 	return []string{fit(out1, w), fit(out2, w), fit(out3, w), fit(out4, w), fit(keys, w)}
 }
 
@@ -960,17 +976,22 @@ func (m *Model) gridLines(w int) []string {
 		c.n++
 		hi = max(hi, c.usd)
 	}
-	lines := []string{m.clonesSummary(all, w), "", fit(" "+m.pal.fg(m.pal.bright).Bold(true).Render("Spend by agent and day")+muted.Render("  darker is more · h l day · j k agent · enter opens the day"), w), ""}
+	lines := []string{m.clonesSummary(all, w), "", fit(" "+m.pal.fg(m.pal.bright).Bold(true).Render("Spend by agent and day")+muted.Render("  darker is more"+m.keyHint(" · h l day · j k agent · enter opens the day")), w), ""}
 	if len(agents) == 0 {
 		return append(lines, fit(" "+muted.Render("No agent turns recorded in this window."), w))
 	}
-	nameW := 18
-	cw := max(6, min(14, (w-nameW-10)/clonesDays))
+	nameW, cw := m.gridCols(w)
 	hdr := " " + padRight("", nameW)
 	for d := range clonesDays {
 		lbl := today.AddDate(0, 0, d-(clonesDays-1)).Format("Mon 02")
 		if d == clonesDays-1 {
 			lbl = "today"
+		}
+		if m.phone() {
+			lbl = lbl[:3]
+			if d == clonesDays-1 {
+				lbl = "now"
+			}
 		}
 		st := muted
 		if d == m.clones.gx {
@@ -978,7 +999,7 @@ func (m *Model) gridLines(w int) []string {
 		}
 		hdr += padRight(st.Render(" "+lbl), cw)
 	}
-	lines = append(lines, fit(hdr+padLeft(muted.Render("TOTAL"), 9), w))
+	lines = append(lines, fit(hdr+m.keyHint(padLeft(muted.Render("TOTAL"), 9)), w))
 	m.clones.gy = min(m.clones.gy, len(agents)-1)
 	for y, a := range agents {
 		l := " " + padRight(m.badge(a), nameW)
@@ -988,6 +1009,9 @@ func (m *Model) gridLines(w int) []string {
 			txt := " ·"
 			if c.n > 0 {
 				txt = fmt.Sprintf(" %s ×%d", usd(c.usd), c.n)
+			}
+			if m.phone() && c.n > 0 {
+				txt = fmt.Sprintf(" $%.0f", c.usd)
 			}
 			body := padRight(txt, cw-1)
 			switch {
@@ -1003,7 +1027,7 @@ func (m *Model) gridLines(w int) []string {
 				l += lg.NewStyle().Background(shade).Foreground(m.pal.bright).Render(body) + " "
 			}
 		}
-		lines = append(lines, fit(l+padLeft(m.pal.fg(m.pal.bright).Bold(true).Render(usd(tot)), 9), w))
+		lines = append(lines, fit(l+m.keyHint(padLeft(m.pal.fg(m.pal.bright).Bold(true).Render(usd(tot)), 9)), w))
 	}
 	return lines
 }

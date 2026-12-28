@@ -231,6 +231,7 @@ type Model struct {
 	rev  int64
 
 	width, height int
+	rows          int
 	dark          bool
 	pal           palette
 
@@ -1084,8 +1085,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
 		wasDrawer := m.drawer()
-		m.keepBottom = m.opened && v.Height < m.height && v.Width == m.width
-		m.width, m.height = v.Width, v.Height
+		m.keepBottom = m.opened && v.Height < m.rows && v.Width == m.width
+		m.width, m.height, m.rows = v.Width, v.Height, v.Height
 		if m.drawer() && !wasDrawer && m.focus == PaneSidebar {
 			m.focus = PaneMain // as on a phone's start: the drawer shut
 		}
