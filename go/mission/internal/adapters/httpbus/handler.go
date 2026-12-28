@@ -70,6 +70,7 @@ var calls = func() map[string]method {
 	maps.Copy(all, missionMethods())
 	maps.Copy(all, usageMethods())
 	maps.Copy(all, dispatchMethods())
+	maps.Copy(all, delegationMethods())
 	return all
 }()
 

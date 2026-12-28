@@ -382,6 +382,9 @@ ON CONFLICT DO NOTHING`, id, commander); err != nil {
 	if err := recordChange(ctx, tx, id, "post", in.Author, at); err != nil {
 		return bus.PostResult{}, err
 	}
+	if err := s.acknowledgeDelegation(ctx, tx, id, thread, in); err != nil {
+		return bus.PostResult{}, err
+	}
 	m, err := loadMessage(ctx, tx, id)
 	return bus.PostResult{Message: m}, err
 }

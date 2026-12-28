@@ -356,6 +356,9 @@ ON CONFLICT DO NOTHING`, id, commander); err != nil {
 		if err := recordChange(ctx, tx, id, "post", in.Author, at); err != nil {
 			return err
 		}
+		if err := s.acknowledgeDelegation(ctx, tx, id, thread, in); err != nil {
+			return err
+		}
 		m, err := loadMessages(ctx, tx, `WHERE m.id = ?`, []any{id}, "m.id")
 		if err != nil {
 			return err

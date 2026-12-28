@@ -6,7 +6,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"mission.local/prototype/internal/ports/bus/bustest"
 )
+
+func TestDispatchRecordsVerifiedDelegations(t *testing.T) {
+	s := open(t, ScratchURL(t))
+	bustest.RunDelegation(t, s, s, s)
+}
 
 func TestOldDispatchJobsKeepTheirOutcomeAsANote(t *testing.T) {
 	dsn := ScratchURL(t)

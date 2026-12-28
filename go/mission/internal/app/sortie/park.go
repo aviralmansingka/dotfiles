@@ -9,7 +9,9 @@ import (
 	"mission.local/prototype/internal/domain/mission"
 )
 
-func (s *Sorties) Park(h, target, note, actor string) (ledger.RecordView, error) {
+type Parking struct{ *Sorties }
+
+func (s Parking) Park(h, target, note, actor string) (ledger.RecordView, error) {
 	r, e := s.Ledger.Load(h)
 	if e != nil {
 		return ledger.RecordView{}, e
@@ -18,7 +20,7 @@ func (s *Sorties) Park(h, target, note, actor string) (ledger.RecordView, error)
 	if target == "" {
 		return ledger.RecordView{}, mission.Problem("usage", "park needs something to wait for: mission park %s --on TARGET --note TEXT", r.Handle)
 	}
-	target, e = parkTarget(s, r, target)
+	target, e = parkTarget(s.Sorties, r, target)
 	if e != nil {
 		return ledger.RecordView{}, e
 	}
@@ -26,7 +28,7 @@ func (s *Sorties) Park(h, target, note, actor string) (ledger.RecordView, error)
 	return ledger.View(rec), e
 }
 
-func (s *Sorties) Unpark(h, note, actor string) (ledger.RecordView, error) {
+func (s Parking) Unpark(h, note, actor string) (ledger.RecordView, error) {
 	rec, e := s.move(h, actor, mission.Move{Event: "unpark", Note: ledger.TrimNote(note)}, nil)
 	return ledger.View(rec), e
 }

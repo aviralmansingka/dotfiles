@@ -97,8 +97,6 @@ func cmdRetry(a Args, s *app) (any, error) {
 
 func cmdCancel(a Args, s *app) (any, error) { return s.sorties().Cancel(a.At(1), a.Get("note")) }
 
-func cmdStart(a Args, s *app) (any, error) { return s.sorties().Start(a.At(1), busProfile(a)) }
-
 func cmdStop(a Args, s *app) (any, error) {
 	return s.sorties().Stop(a.At(1), a.Get("note"), busProfile(a))
 }
@@ -108,7 +106,7 @@ func cmdPark(a Args, s *app) (any, error) {
 	if h == "" || target == "" || len(a.Pos) > 2 {
 		return nil, mission.Problem("usage", "park needs a mission and a target: mission park REPO/SLUG --on TARGET --note TEXT")
 	}
-	return s.sorties().Park(h, target, a.Get("note"), busProfile(a))
+	return s.parking().Park(h, target, a.Get("note"), busProfile(a))
 }
 
 func cmdUnpark(a Args, s *app) (any, error) {
@@ -116,7 +114,7 @@ func cmdUnpark(a Args, s *app) (any, error) {
 	if h == "" || len(a.Pos) > 2 {
 		return nil, mission.Problem("usage", "unpark needs a mission: mission unpark REPO/SLUG --note TEXT")
 	}
-	return s.sorties().Unpark(h, a.Get("note"), busProfile(a))
+	return s.parking().Unpark(h, a.Get("note"), busProfile(a))
 }
 
 func cmdResume(a Args, s *app) (any, error) { return s.sorties().Resume(a.At(1), busProfile(a)) }

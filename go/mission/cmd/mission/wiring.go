@@ -187,6 +187,8 @@ func (s *app) sorties() *sortie.Sorties {
 		Seats: s.seats(), Files: s.Store, Host: s.Git}
 }
 
+func (s *app) parking() sortie.Parking { return sortie.Parking{Sorties: s.sorties()} }
+
 func (s *app) lookout() *sortie.Lookout {
 	return &sortie.Lookout{Recovery: sortie.Recovery{Sorties: s.sorties()}, Beats: s.Beats, Bus: s.Bus}
 }

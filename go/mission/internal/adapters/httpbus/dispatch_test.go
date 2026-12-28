@@ -26,6 +26,36 @@ func TestThreadRepliesOverHTTP(t *testing.T) {
 	bustest.RunThreadReplies(t, c, c)
 }
 
+func TestDelegationOverHTTP(t *testing.T) {
+	lab := sqlite(t, filepath.Join(t.TempDir(), "bus.db"))
+	remote := client(t, serve(t, lab, nil), "admin-token")
+	bustest.RunDelegation(t, remote, lab, remote)
+}
+
+func TestATokenOnlyBlocksItsOwnDelegations(t *testing.T) {
+	base := serve(t, sqlite(t, filepath.Join(t.TempDir(), "bus.db")), &Handler{Tokens: map[string]string{"ana": "ana-token", "bo": "bo-token"}})
+	ana, bo := client(t, base, "ana-token"), client(t, base, "bo-token")
+	ctx := context.Background()
+	for _, a := range []string{"ana/commander", "ana/captain-spinner"} {
+		if err := ana.RegisterActor(ctx, a, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source, err := ana.Post(ctx, bus.PostInput{Channel: bus.CommanderChannel, Author: "ana", Text: "Fix the spinner."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ana.Delegate(ctx, bus.DelegateInput{Sender: "ana/commander", Recipient: "ana/captain-spinner", Source: source.Message.ID, Channel: "m/dotfiles/spinner", Mission: "dotfiles/spinner"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := bo.BlockDelegation(ctx, source.Message.ID, "host", "gone"); !errors.Is(err, bus.ErrForbidden) {
+		t.Fatalf("bo blocking ana's delegation: %v, want ErrForbidden", err)
+	}
+	if _, dup, err := ana.BlockDelegation(ctx, source.Message.ID, "host", "gone"); err != nil || dup {
+		t.Fatalf("ana blocking their own delegation: duplicate=%v, %v", dup, err)
+	}
+}
+
 func TestTheLabAndARemoteDispatcherNeverTakeOneJob(t *testing.T) {
 	lab := sqlite(t, filepath.Join(t.TempDir(), "bus.db"))
 	remote := client(t, serve(t, lab, nil), "admin-token")

@@ -944,7 +944,7 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 func TestCommanderCannotStart(t *testing.T) {
 	c := stubCrew(t)
 	s, h := crewMission(t)
-	for _, cmd := range []string{"start", "stop", "resume", "reopen"} {
+	for _, cmd := range []string{"start", "stop", "resume", "reopen", "cancel", "accept"} {
 		for _, actor := range []string{"commander", crewCaptain, "trooper-" + crewSlug + "-1"} {
 			_, e := generalCLI(t, s, cmd, h, "--as", actor)
 			wantCode(t, e, "forbidden")

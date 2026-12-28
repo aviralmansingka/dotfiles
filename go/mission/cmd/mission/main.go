@@ -22,6 +22,8 @@ General:
   mission accept REPO/SLUG [C02] --note TEXT
       Accept checked evidence without rerunning checks; omit the id only when one waits
   mission start REPO/SLUG                 Seat the captain for sortie 1 of a ready mission
+  mission --as commander start REPO/SLUG --source MESSAGE
+      Start one ready mission on the general's verified request in commander
   mission park REPO/SLUG --on TARGET --note TEXT
       Park until TARGET is done; TARGET is a mission handle, #N or a GitHub issue or pull request URL
   mission unpark REPO/SLUG --note TEXT      Send a parked mission on by hand
@@ -57,6 +59,8 @@ Crew:
   mission ask REPO/SLUG STEP --text TEXT [--option "LABEL; DETAIL"]... [--multi] [--recommend LABEL|N]
       [--to captain|commander|general] [--idempotency-key KEY]
   mission ask --list REPO/SLUG
+  mission delegate --source MESSAGE [--to CLONE | --mission REPO/SLUG | --pr REF] [--text TEXT]
+      As the commander, send the general's request to one clone and link both messages
 A STEP is S01, REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SLUG).
 
 Setup and demo:
@@ -321,6 +325,8 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdHeartbeat(a, s)
 	case "ask":
 		return cmdAsk(a, s)
+	case "delegate":
+		return cmdDelegate(a, s)
 	case "run":
 		return cmdRun(a, s)
 	case "demo":

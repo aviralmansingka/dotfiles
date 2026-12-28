@@ -67,11 +67,19 @@ func (s *Sorties) move(h, actor string, mv mission.Move, also func(*mission.Reco
 }
 
 func (s *Sorties) Start(h, actor string) (CaptainView, error) {
+	return s.start(h, actor, mission.Move{Event: "start"})
+}
+
+func (s *Sorties) StartOnRequest(h, actor string, source int64) (CaptainView, error) {
+	return s.start(h, actor, mission.Move{Event: "start_delegated", Request: source})
+}
+
+func (s *Sorties) start(h, actor string, mv mission.Move) (CaptainView, error) {
 	r, e := s.Ledger.Load(h)
 	if e != nil {
 		return CaptainView{}, e
 	}
-	if _, e = mission.Transition(r, mission.Move{Event: "start"}, actor); e != nil {
+	if _, e = mission.Transition(r, mv, actor); e != nil {
 		return CaptainView{}, e
 	}
 	home, e := s.Worktree.Home(r)
@@ -86,7 +94,7 @@ func (s *Sorties) Start(h, actor string) (CaptainView, error) {
 			return CaptainView{}, e
 		}
 	}
-	if _, e = s.move(h, actor, mission.Move{Event: "start"}, nil); e != nil {
+	if _, e = s.move(h, actor, mv, nil); e != nil {
 		return CaptainView{}, e
 	}
 	return s.Captains.Seat(h, false)

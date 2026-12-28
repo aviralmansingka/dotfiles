@@ -73,6 +73,8 @@ INSERT INTO dispatch_floor VALUES (1, 0);
 INSERT INTO dispatch_jobs(id, actor, thread, message, state, not_before, lease_until, note, created_at)
 	VALUES (9, 'ana/captain', 0, 1, 'done', '2026-12-01T00:00:00.000000000Z', NULL, 'replied', '2026-12-01T00:00:00.000000000Z');
 INSERT INTO dispatch_sessions VALUES ('ana/captain', 0, 'pi', 's-1', 1, '2026-12-01T00:00:00.000000000Z', '');
+INSERT INTO delegations(id, sender, recipient, source, delivery, receipt, mission, channel, state, created_at)
+	VALUES (5, 'ana/commander', 'ana/captain', 1, 2, 3, 'dotfiles/demo', 'm/dotfiles/demo', 'acknowledged', '2026-12-01T00:00:00.000000000Z');
 INSERT INTO credentials VALUES ('linear', 'sealed', 3, '2026-12-01T00:00:00.000000000Z');
 INSERT INTO mission_repos VALUES ('dotfiles', 'repo-dotfiles', '{}', '');
 INSERT INTO mission_checkouts VALUES ('dotfiles', 'homelab', '/srv/dotfiles');
