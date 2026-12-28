@@ -41,6 +41,7 @@ type Captains struct {
 	Watcher   Watcher
 	Beats     bus.Heartbeats
 	Bus       func() (bus.Store, error)
+	Rules     func(mission.Record) string
 	Exe       string
 	BeatEvery time.Duration
 }
@@ -144,6 +145,16 @@ After the last step the CLI pushes the branch and opens the pull request. The mi
 	return b.String()
 }
 
+func (s *Captains) Orders(r mission.Record) string {
+	text := CaptainOrders(r)
+	if s.Rules != nil {
+		if rules := s.Rules(r); rules != "" {
+			text += "\n" + rules + "\n"
+		}
+	}
+	return text
+}
+
 func (s *Captains) Seat(h string, resume bool) (CaptainView, error) {
 	r, e := s.Ledger.Load(h)
 	if e != nil {
@@ -157,7 +168,7 @@ func (s *Captains) Seat(h string, resume bool) (CaptainView, error) {
 	if e != nil {
 		return CaptainView{}, e
 	}
-	if e = s.Files.Write(brief, []byte(CaptainOrders(r))); e != nil {
+	if e = s.Files.Write(brief, []byte(s.Orders(r))); e != nil {
 		return CaptainView{}, e
 	}
 	so := r.State.Sorties[n-1]

@@ -50,6 +50,14 @@ func (m *Model) barButtons() []barButton {
 		if _, ok := m.selectedSchedule(); ok {
 			return []barButton{{"Edit", true, func() tea.Cmd { return m.startSchedEdit(false) }}, {"Time", false, func() tea.Cmd { return m.startSchedEdit(true) }}, more}
 		}
+	case screenNotes:
+		back := barButton{"Chat", false, m.back}
+		if n, ok := m.selectedNote(); ok && n.Source != 0 {
+			return []barButton{{"Open message", true, m.openNote}, back, more}
+		} else if ok {
+			return []barButton{back, more}
+		}
+		return []barButton{back}
 	case screenTasks:
 		filter := m.button("Filter", false, actFind)
 		t, ok := m.linkTask()

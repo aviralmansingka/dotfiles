@@ -191,11 +191,11 @@ func TestDispatchConfigKeepsTurnsInsideATokenLifetime(t *testing.T) {
 
 func TestDispatchSendsTurnsToTheServerWhenOnlyItHoldsTheR2Key(t *testing.T) {
 	t.Setenv("MISSION_BUS", "/lab/bus.db")
-	if !slices.Contains(env(bus.DispatchJob{}), "MISSION_BUS=/lab/bus.db") {
+	if !slices.Contains(env(bus.DispatchJob{}, ""), "MISSION_BUS=/lab/bus.db") {
 		t.Fatal("a turn lost the file bus it can open")
 	}
 	t.Setenv("MISSION_R2_BUCKET", "files")
-	for _, kv := range env(bus.DispatchJob{}) {
+	for _, kv := range env(bus.DispatchJob{}, "") {
 		if strings.HasPrefix(kv, "MISSION_BUS=") || strings.HasPrefix(kv, "MISSION_R2_") {
 			t.Errorf("the turn saw %s", kv)
 		}

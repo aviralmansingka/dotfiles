@@ -325,6 +325,32 @@ test("a commander tab answers only what is handed to it, and holds no presence",
   assert.equal(actors.live_until, undefined);
 });
 
+test("a commander tab hears its memory once, then again after a change, a compaction or a restart", needsCLI, async t => {
+  const root = busRoot(t, "pi-mission-memory-"), spool = join(root, "spool");
+  mkdirSync(spool);
+  await exec(bin, ["--json", "actors", "register", "--as", "commander"], { env: busEnv(root) });
+  const cody = await clone(root, "commander", { hello: false, turns: false, env: { MISSION_SPOOL: spool } });
+  const hears = async memory => {
+    const message = (await human(root, "post", "commander", "what is running?")).data.message, seen = cody.delivered.length;
+    writeFileSync(join(spool, message.id + ".json"), JSON.stringify({ message, memory }));
+    assert.ok(await until(() => cody.delivered.slice(seen).some(m => m.customType === "mission-bus"), 3000));
+    const got = cody.delivered.slice(seen);
+    await cody.events.message_end({ message: { role: "custom", ...got.at(-1) } }, cody.ctx);
+    assert.equal(got.at(-1).customType, "mission-bus", "the memory comes before the message");
+    assert.doesNotMatch(got.at(-1).content, /Record every PR|Never deploy/, "a note is not part of the untrusted message");
+    return got.slice(0, -1).map(m => [m.customType, m.content, m.options]);
+  };
+  const first = "Your memory: Record every PR.", second = "Your memory: Never deploy on Fridays.", once = text => [["mission-memory", text, { deliverAs: "steer" }]];
+  assert.deepEqual(await hears(first), once(first));
+  assert.deepEqual(await hears(first), []);
+  assert.deepEqual(await hears(second), once(second));
+  await cody.events.session_compact({}, cody.ctx);
+  assert.deepEqual(await hears(second), once(second));
+  await cody.events.session_start({}, cody.ctx);
+  assert.deepEqual(await hears(second), once(second));
+  assert.deepEqual(await hears(undefined), [], "an older dispatcher sends no memory");
+});
+
 test("a commander tab gets a report apart from the message it is about", needsCLI, async t => {
   const root = busRoot(t, "pi-mission-report-"), spool = join(root, "spool");
   mkdirSync(spool);

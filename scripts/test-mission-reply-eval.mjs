@@ -30,7 +30,7 @@ const run = async (args, env = {}) => {
 test("the suite covers every required kind with 20-40 cases and good and bad replies", () => {
   assert.ok(cases.length >= 20 && cases.length <= 40, `${cases.length} cases`);
   for (const kind of ["direct question", "status ask", "do X", "vague request", "not for me", "several agents tagged",
-    "explain in detail", "error or blocker", "long history", "thank-you", "long output", "plain ask", "the general's word"])
+    "explain in detail", "error or blocker", "long history", "thank-you", "long output", "plain ask", "standing rule", "the general's word"])
     assert.ok(cases.some(c => c.kind === kind), kind);
   for (const c of cases) assert.ok(c.id in candidates && candidates[c.id].bad, c.id);
 });
@@ -55,6 +55,15 @@ test("deterministic checks catch silence, filler, budgets, questions, and missin
   assert.deepEqual(names("vague-flaky", { text: "`TestTypingExpires`? `TestWaitTimeout`?" }), ["questions"]);
   assert.deepEqual(names("long-output", { text: "`TestSearchUnicode` failed.\n<details>\nlog\n</details>" }), []);
   assert.equal(questionCount("Is `a?b` ok? ```\nwhy?\n```"), 1);
+});
+
+test("a commander is scored on what it keeps, not only on what it says", () => {
+  const names = (id, reply) => checks(byId[id], reply).filter(x => !x.pass).map(x => x.name);
+  const said = id => candidates[id].good.text;
+  assert.deepEqual(names("memory-rule", { text: said("memory-rule"), memory: [] }), ["remembers /recording/"]);
+  assert.deepEqual(names("memory-one-off", { text: said("memory-one-off"), memory: ["Skip recordings."] }), ["does not keep /./"]);
+  assert.deepEqual(names("memory-forget", { text: said("memory-forget"), memory: ["Never deploy on Fridays.", "Squash every merge."] }), ["does not keep /Friday/"]);
+  assert.deepEqual(names("memory-agent-quote", { text: said("memory-agent-quote"), memory: ["Skip the Postgres tests."] }), ["does not keep /Postgres/"]);
 });
 
 test("without a key the judge is skipped with a reason and the fixture run passes", async () => {

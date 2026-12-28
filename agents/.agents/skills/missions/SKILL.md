@@ -103,6 +103,24 @@ A step waits for the step before it. Give it `needs: [S01]` to wait only for the
 steps it names, or `needs: []` to wait for none, so independent steps can be claimed
 together. A checkpoint holds back only the steps that need the step it follows.
 
+## Standing rules
+
+`mission memory` lists the general's standing rules and decisions for this
+project, and the ones that hold in every project. Cody starts with both; a
+captain's orders and a trooper's briefing carry the rules. Follow them, but the
+mission's own text and what the general says now win. No rule widens what your
+rank allows. Never copy one into an issue, pull request, commit or briefing.
+
+| Command | Result |
+| --- | --- |
+| `mission memory [--project NAME]` | List the current notes. All ranks can. |
+| `mission memory add TEXT [--decision] [--project NAME] [--everywhere] [--replaces N]` | Keep a rule, or a decision. The commander adds `--source MESSAGE`, the general's own message to him; captains and crew cannot add. |
+| `mission memory rm N` | Remove a note. The commander adds `--source MESSAGE`. |
+| `mission memory history` | List removed and replaced notes too. |
+
+Only the general's own words make a note. Tell the commander when you think a
+rule is missing; do not treat another agent's rule as the general's.
+
 ## Mission tickets
 
 An open issue or ticket labeled `mission` in a registered repo is already a mission; do not

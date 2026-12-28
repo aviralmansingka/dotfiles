@@ -36,6 +36,7 @@ type Backend interface {
 	bus.Archiver
 	usage.Store
 	bus.DispatchQueue
+	bus.Memory
 	Attachment(ctx context.Context, ref string) (bus.Attachment, string, error)
 	SetPresence(ctx context.Context, actor string, ttl time.Duration) error
 	Live(ctx context.Context, actor string) (bool, error)
@@ -71,6 +72,7 @@ var calls = func() map[string]method {
 	maps.Copy(all, usageMethods())
 	maps.Copy(all, dispatchMethods())
 	maps.Copy(all, delegationMethods())
+	maps.Copy(all, memoryMethods())
 	maps.Copy(all, reportMethods())
 	return all
 }()

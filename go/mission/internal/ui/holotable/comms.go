@@ -468,6 +468,9 @@ func (m *Model) commsMenu(s screenID) (string, []sheetItem) {
 	c, ok := m.missionCardOf(h)
 	if h == "" || !ok {
 		title, items := m.messageMenu()
+		if s == screenComms {
+			items = append([]sheetItem{m.notesItem()}, items...)
+		}
 		return cmp.Or(title, screenNames[s]), items
 	}
 	var items []sheetItem
@@ -486,6 +489,9 @@ func (m *Model) commsMenu(s screenID) (string, []sheetItem) {
 	}
 	if title, own := m.messageMenu(); s == screenCommsMission && len(own) > 0 {
 		items = append(items, sheetItem{"l", "The selected message…", func() tea.Cmd { return m.choose(title, own...) }})
+	}
+	if s == screenComms {
+		items = append(items, m.notesItem())
 	}
 	return c.Title, items
 }

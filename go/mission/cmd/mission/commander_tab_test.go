@@ -21,7 +21,7 @@ func newCommanderDesk(t *testing.T) (*openDesk, *dispatchapp.Tabs, *[]string) {
 	d.s.Projects = d.s.Store.Registry.(missions.Projects)
 	must(t, d.s.Projects.PutMissionProject(t.Context(), mission.Project{Name: "Mission Control", Repo: "dotfiles", Label: "area:missions"}))
 	d.rex.active = d.captainW
-	return d, &dispatchapp.Tabs{Ledger: d.s.ledger(), Repos: d.s.Store.Repos, Seats: d.s.seats(), Commander: d.s.commander(), Machine: d.s.Git.Machine()}, first
+	return d, &dispatchapp.Tabs{Chats: d.s.chats(), Seats: d.s.seats(), Commander: d.s.commander()}, first
 }
 
 func TestTheCommandersTabComesFirstInItsProjectsSession(t *testing.T) {
@@ -84,13 +84,13 @@ func TestTheCommanderRunsOneConversationPerProject(t *testing.T) {
 	persona := filepath.Join(home, ".pi/agent/extensions/interactive-subagents/agents/mission-commander.md")
 	must(t, os.MkdirAll(filepath.Dir(persona), 0o700))
 	must(t, os.WriteFile(persona, []byte("---\nname: x\n---\nYou are Cody."), 0o600))
-	must(t, os.WriteFile(filepath.Join(bin, "pi"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" \"$MISSION_ACTOR\" \"$MISSION_SPOOL\" > \"$HOME/pi.out\"\n"), 0o755))
+	must(t, os.WriteFile(filepath.Join(bin, "pi"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" \"$MISSION_ACTOR\" \"$MISSION_SPOOL\" \"$MISSION_PROJECT\" > \"$HOME/pi.out\"\n"), 0o755))
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	_, e := cmdRevive(Args{Pos: []string{"revive", "commander"}, Flags: map[string][]string{"cwd": {d.worktree}, "project": {"Mission Control"}}}, d.s)
 	must(t, e)
 	b, _ := os.ReadFile(filepath.Join(home, "pi.out"))
 	got := strings.Split(string(b), "\n")
-	if !strings.HasSuffix(got[1], "/commander-mission%20control.jsonl") || got[3] != "You are Cody." || got[4] != "commander" || !strings.HasSuffix(got[5], "/commander/mission%20control") {
+	if !strings.HasSuffix(got[1], "/commander-mission%20control.jsonl") || got[3] != "You are Cody." || got[4] != "commander" || !strings.HasSuffix(got[5], "/commander/mission%20control") || got[6] != "Mission Control" {
 		t.Fatalf("pi ran with %q", got)
 	}
 	if info, e := os.Stat(got[5]); e != nil || !info.IsDir() {
