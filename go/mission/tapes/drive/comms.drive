@@ -30,7 +30,7 @@ expect /└/
 key G Enter
 wait /Message the captain/
 expect /✓ S01 Send the code/
-expect /Codes go out by email now/
+wait /Codes go out by email now/
 capture comms-mission
 key i
 type use six digits
