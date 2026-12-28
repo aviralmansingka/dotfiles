@@ -25,6 +25,7 @@ type Cody interface {
 type Letter struct {
 	Message bus.Message `json:"message"`
 	Context string      `json:"context,omitempty"`
+	Report  int64       `json:"report,omitempty"`
 }
 
 func post(file string, l Letter) error {

@@ -80,6 +80,10 @@ func TestCardsHideLabelsTheirHeadShows(t *testing.T) {
 		t.Fatalf("verdict card tags = %q", tags)
 	}
 	ask := map[string]string{"kind": "ask"}
+	report := map[string]string{"kind": bus.KindReport, bus.LabelReport: "3", bus.LabelReport + ".1": "succeeded widgets/login 14"}
+	if tags := ansi.Strip(strings.Join(m.labels(bus.Message{Labels: report}), " ")); tags != "▐kind=report▌" {
+		t.Fatalf("report tags = %q", tags)
+	}
 	if tags := ansi.Strip(strings.Join(m.labels(bus.Message{Labels: ask}), " ")); tags != "▐kind=ask▌" {
 		t.Fatalf("plain message tags = %q", tags)
 	}

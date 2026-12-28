@@ -32,6 +32,7 @@ type Ledger struct {
 	Push      func(handle string) error
 	tracked   bool
 	Bus       func() (bus.Store, error)
+	Projects  func() ([]mission.Project, error)
 	Writer    string
 	preparing bool
 }
