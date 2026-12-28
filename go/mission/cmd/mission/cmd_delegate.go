@@ -15,7 +15,7 @@ func cmdDelegate(a Args, s *app) (any, error) {
 		return nil, err
 	}
 	if len(source) != 1 {
-		return nil, mission.Problem("usage", "delegate needs the general's request: mission delegate --source MESSAGE [--to CLONE]... [--mission REPO/SLUG]... [--pr REF] [--running --project NAME]")
+		return nil, mission.Problem("usage", "delegate needs the general's request: mission delegate --source MESSAGE [--to CLONE]... [--mission REPO/SLUG]... [--pr REF] [--running [--project NAME]]")
 	}
 	sender, err := ledger.Actor(busProfile(a))
 	if err != nil {

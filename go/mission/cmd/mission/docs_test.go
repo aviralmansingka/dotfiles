@@ -247,7 +247,7 @@ func TestHelpListsTheBoardCommands(t *testing.T) {
 func TestCodysAskCommandsAreNamedTheSameEverywhere(t *testing.T) {
 	for _, file := range []string{skillPath, "pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md", "go/mission/README.md"} {
 		doc := strings.Join(strings.Fields(readRepoFile(t, file)), " ")
-		for _, command := range []string{"mission --as commander start REPO/SLUG --source MESSAGE", "mission --as commander delegate --source MESSAGE", "--running --project NAME"} {
+		for _, command := range []string{"mission --as commander start REPO/SLUG --source MESSAGE", "mission --as commander delegate --source MESSAGE", "--running"} {
 			if !strings.Contains(doc, command) {
 				t.Errorf("%s does not name %q", file, command)
 			}

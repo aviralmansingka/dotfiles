@@ -61,7 +61,7 @@ Crew:
   mission ask REPO/SLUG STEP --text TEXT [--option "LABEL; DETAIL"]... [--multi] [--recommend LABEL|N]
       [--to captain|commander|general] [--idempotency-key KEY]
   mission ask --list REPO/SLUG
-  mission delegate --source MESSAGE [--to CLONE]... [--mission REPO/SLUG]... [--pr REF] [--running --project NAME] [--text TEXT]
+  mission delegate --source MESSAGE [--to CLONE]... [--mission REPO/SLUG]... [--pr REF] [--running [--project NAME]] [--text TEXT]
       As the commander, pass the general's message to each clone once
 A STEP is S01, REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SLUG).
 

@@ -67,7 +67,7 @@ parks, or accepts, and never scouts a failure.
 | `mission list --json` | List unfinished missions, then those finished in the last day. All ranks can inspect. |
 | `mission define REPO/SLUG --file brief.md` | Create or edit a definition. Merged and running steps are frozen. |
 | `mission --as commander define REPO/SLUG --file brief.md --source MESSAGE` | Define it from the general's message, so that Cody may start it on that message. Several missions can share one. Repeat `--source` for the general's answer to Cody's question. |
-| `mission --as commander delegate --source MESSAGE --mission REPO/SLUG` | Pass the general's message to a captain. Repeat `--mission` or `--to`, or use `--running --project NAME` for every running mission of a project. |
+| `mission --as commander delegate --source MESSAGE --mission REPO/SLUG` | Pass the general's message to a captain. Repeat `--mission` or `--to`, or use `--running` for every running mission of the chat's project (`--project NAME` for another). |
 | `mission propose REPO/SLUG --file brief.md --title TITLE --note WHY` | Propose a spec change in the mission's edit thread. The general accepts it or sends it back on the Missions page. `--edit N` revises one that was sent back; `--output brief.md` writes the current brief. |
 | `mission start REPO/SLUG` | Start the first sortie and pass the generated captain briefing to Pi. |
 | `mission park REPO/SLUG --on TARGET --note TEXT` | Park until a mission, `#N` issue or pull request, or GitHub URL is settled. |

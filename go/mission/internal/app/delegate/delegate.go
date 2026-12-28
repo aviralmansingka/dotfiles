@@ -80,7 +80,7 @@ func (d *Delegator) Delegate(ctx context.Context, in DelegateInput) (DelegateOut
 		return DelegateOutcome{}, err
 	}
 	user, _, _ := strings.Cut(in.Sender, "/")
-	targets, unclear, err := d.targets(records, in, user)
+	targets, unclear, err := d.targets(records, in, user, source.Channel)
 	if err != nil {
 		return DelegateOutcome{}, err
 	}
@@ -95,7 +95,7 @@ func (d *Delegator) Delegate(ctx context.Context, in DelegateInput) (DelegateOut
 			out.Candidates = append(out.Candidates, u.candidates...)
 			what = append(what, u.Error())
 		}
-		return out, mission.Problem("ambiguous_target", "%s for request #%d; asked in the %s channel and sent nothing", strings.Join(what, "; "), in.Source, source.Channel)
+		return out, mission.Problem("ambiguous_target", "%s for request #%d; asked in %s and sent nothing", strings.Join(what, "; "), in.Source, source.Channel)
 	}
 	var send []bus.DelegateInput
 	for _, t := range targets {
@@ -123,12 +123,12 @@ type target struct {
 	record  mission.Record
 }
 
-func (d *Delegator) targets(records []mission.Record, in DelegateInput, user string) ([]target, []*ambiguousError, error) {
+func (d *Delegator) targets(records []mission.Record, in DelegateInput, user, chat string) ([]target, []*ambiguousError, error) {
 	if in.Running {
 		if len(in.To) > 0 || len(in.Mission) > 0 || in.PR != "" {
 			return nil, nil, mission.Problem("usage", "--running already names the captains; drop --to, --mission and --pr")
 		}
-		out, err := d.running(records, in.Project)
+		out, err := d.running(records, in.Project, chat)
 		return out, nil, err
 	}
 	if len(in.To) > 0 && len(in.Mission) > 1 {
@@ -167,13 +167,17 @@ func (d *Delegator) targets(records []mission.Record, in DelegateInput, user str
 	return out, unclear, nil
 }
 
-func (d *Delegator) running(records []mission.Record, project string) ([]target, error) {
-	if project == "" {
-		return nil, mission.Problem("usage", "--running needs the project of this chat: --project NAME, from mission project list")
-	}
+func (d *Delegator) running(records []mission.Record, project, chat string) ([]target, error) {
 	projects, err := d.Projects()
 	if err != nil {
 		return nil, err
+	}
+	if project == "" {
+		p, ok := bus.ChatProject(projects, chat)
+		if !ok {
+			return nil, mission.Problem("usage", "the %s channel has no project of its own; add --project NAME, from mission project list", chat)
+		}
+		project = p.Name
 	}
 	var out []target
 	for _, r := range records {

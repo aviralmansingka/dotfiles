@@ -132,12 +132,12 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   session if it is closed. Without a Rex server it starts headless. The captain dispatches troopers through the CLI.
   The commander uses `mission --as commander start REPO/SLUG --source MESSAGE`:
   it verifies the general's request, resolves the mission or linked ticket, asks
-  when ambiguous, never substitutes a host, and reports the result in `commander`.
+  when ambiguous, never substitutes a host, and reports the result in the chat that asked.
   A mission defined from that message starts without its name or a start verb, once,
   unless the message says not to start; Cody reports those himself in one message.
 - `mission --as commander delegate --source MESSAGE` passes one message to one or more
-  clones: repeat `--to` or `--mission`, or use `--running --project NAME` for the captains of a
-  project's running missions. Each gets it once, and one receipt names them all.
+  clones: repeat `--to` or `--mission`, or use `--running` for the captains of the
+  running missions in the chat's project, or `--project NAME` for another. Each gets it once, and one receipt names them all.
 - `mission dispatch` also watches the captains its machine seated in Rex. A captain
   sends a heartbeat every 30 seconds while its Pi answers. After 2 minutes without one it is
   seated again, once, in the same sortie with the same Pi session; live troopers are
@@ -592,8 +592,10 @@ takes its seat again instead. When the pane does not pick up the tag within a mi
 job fails and is retried like any other.
 
 The commander, on Pi, has one conversation per project, in a `commander` tab that comes
-first in the project's session. A tag in `m/REPO/SLUG` goes to that mission's project, and
-any other to the project of the commander's `cwd`. The dispatcher hands each message to the
+first in the project's session. Each project has its own chat with him on the bus,
+`comms/PROJECT` (lowercase, dashes for spaces), where he hears top-level posts without a tag;
+`commander` still works too. A tag in `m/REPO/SLUG` goes to that mission's project, and any
+other to the project of the commander's `cwd`. The dispatcher hands each message to the
 tab through a folder in the state directory, so the tab holds no presence lease and hears
 only its own project. It stays open; if it is closed, the next message opens it again. Only
 a machine that runs the dispatcher opens one.
@@ -603,7 +605,7 @@ queue through `mission serve`, and a user's token dispatches only that user's ag
 says which of them takes a tag:
 
 1. A captain, trooper, scout or judge that has run answers on the machine it ran on.
-2. In `m/REPO/SLUG`, and for a captain or judge that has not started, a `machine:NAME` label on the
+2. In `m/REPO/SLUG` or `comms/PROJECT`, and for a captain or judge that has not started, a `machine:NAME` label on the
    mission decides, and else the repo's machine: `mission repo machine REPO NAME` (`any` unsets it).
 3. Everything else goes to the dispatcher whose config has no `homed_only: true`. Leave that line
    out on exactly one machine.

@@ -107,13 +107,13 @@ func TestTwoProcessesStartARequestedMissionOnce(t *testing.T) {
 
 func TestAnAnswerToCodysQuestionJoinsTheRequest(t *testing.T) {
 	f := newStartFixture(t)
-	ask := f.post("ana", bus.CommanderChannel, "Fix the login bug.")
-	early := f.post("ana", bus.CommanderChannel, "It's urgent.")
+	ask := f.post("ana", bus.CommanderChat("dotfiles"), "Fix the login bug.")
+	early := f.post("ana", bus.CommanderChat("dotfiles"), "It's urgent.")
 	wantCode(t, f.define("commander", "dotfiles/login-bug", "Fix it", ask, early), "not_an_answer")
-	f.post("ana/commander", bus.CommanderChannel, "On #"+id(ask)+": the web login or the app login? I'd pick the web login.")
-	f.post("bo", bus.CommanderChannel, "Good morning.")
-	answer := f.post("ana", bus.CommanderChannel, "The web login.")
-	later := f.post("ana", bus.CommanderChannel, "How is the lab?")
+	f.post("ana/commander", bus.CommanderChat("dotfiles"), "On #"+id(ask)+": the web login or the app login? I'd pick the web login.")
+	f.post("bo", bus.CommanderChat("dotfiles"), "Good morning.")
+	answer := f.post("ana", bus.CommanderChat("dotfiles"), "The web login.")
+	later := f.post("ana", bus.CommanderChat("dotfiles"), "How is the lab?")
 	wantCode(t, f.define("commander", "dotfiles/login-bug", "Fix it", ask, later), "not_an_answer")
 
 	must(t, f.define("commander", "dotfiles/login-bug", "Fix it", ask))

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/bus"
 )
 
 func (d *delegateDesk) delivered(want ...string) {
@@ -64,6 +65,19 @@ func TestOneMessageReachesTheProjectsRunningMissions(t *testing.T) {
 		t.Fatalf("running = %+v (exit %d)", res, code)
 	}
 	d.delivered("dotfiles/spinner", "dotfiles/reboot")
+}
+
+func TestRunningMeansTheProjectOfTheChat(t *testing.T) {
+	d := manyMissions(t)
+	chat := bus.CommanderChat("dotfiles")
+	source := d.post("ana", chat, "Tell every running mission that main is frozen.", nil)
+	if res, code := d.delegate(source.ID, "--running"); code != 0 || len(res.Data.Sent) != 2 {
+		t.Fatalf("running = %+v (exit %d)", res, code)
+	}
+	d.delivered("dotfiles/spinner", "dotfiles/reboot")
+	if got := d.read(chat); got[len(got)-1].Labels["kind"] != "delegation" {
+		t.Fatalf("receipt is not in %s: %+v", chat, got)
+	}
 }
 
 func TestOneUnclearNameSendsNothing(t *testing.T) {

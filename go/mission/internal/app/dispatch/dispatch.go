@@ -465,9 +465,9 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		giveUp(crew.Unavailable)
 		return
 	}
-	sess, err := d.store.DispatchSession(ctx, j.Actor, j.Thread)
+	sess, err := d.store.DispatchSession(ctx, j.Actor, conversation(j))
 	if err != nil || sess.Harness != ac.Harness {
-		sess = bus.DispatchSession{Actor: j.Actor, Thread: j.Thread}
+		sess = bus.DispatchSession{Actor: j.Actor, Thread: conversation(j)}
 	}
 	resumed := sess.Session == "" && crew.Session != ""
 	if resumed {
@@ -500,7 +500,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 	}
 	if session != "" {
 		d.insist(j, "session", func(ctx context.Context) error {
-			return d.store.SetDispatchSession(ctx, bus.DispatchSession{Actor: j.Actor, Thread: j.Thread, Harness: ac.Harness, Session: session, LastMessage: posted.Message.ID})
+			return d.store.SetDispatchSession(ctx, bus.DispatchSession{Actor: j.Actor, Thread: conversation(j), Harness: ac.Harness, Session: session, LastMessage: posted.Message.ID})
 		})
 	}
 	end("done", fmt.Sprintf("replied #%d with %s in %s", posted.Message.ID, ac.Harness, time.Since(started).Round(time.Millisecond)))
@@ -526,8 +526,12 @@ func (d *Dispatcher) block(ctx context.Context, j bus.DispatchJob, del bus.Deleg
 			_, _, err := b.BlockDelegation(ctx, del.Delivery, host, reason)
 			return err
 		}
-		_, err := d.store.Post(ctx, bus.PostInput{
-			Channel: bus.CommanderChannel,
+		source, err := d.store.Read(ctx, bus.ReadFilter{After: del.Source - 1, Before: del.Source + 1, Limit: 1})
+		if err != nil || len(source) == 0 {
+			return cmp.Or(err, bus.ErrNotFound)
+		}
+		_, err = d.store.Post(ctx, bus.PostInput{
+			Channel: source[0].Channel,
 			Author:  del.Sender,
 			Text:    bus.DelegationBlockedText(del.Source, del.Recipient, host, reason),
 			Labels: map[string]string{
@@ -590,11 +594,18 @@ func sleep(ctx context.Context, d time.Duration) {
 	}
 }
 
+func conversation(j bus.DispatchJob) int64 {
+	if j.Thread != 0 {
+		return j.Thread
+	}
+	return bus.ConversationID(j.Channel)
+}
+
 func (d *Dispatcher) context(ctx context.Context, j bus.DispatchJob) ([]bus.Message, error) {
 	if j.Thread != 0 {
 		return d.store.Read(ctx, bus.ReadFilter{Thread: j.Thread})
 	}
-	top, err := d.store.Read(ctx, bus.ReadFilter{Channel: bus.CommanderChannel, Before: j.Message + 1, Limit: 200})
+	top, err := d.store.Read(ctx, bus.ReadFilter{Channel: j.Channel, Before: j.Message + 1, Limit: 200})
 	return slices.DeleteFunc(top, func(m bus.Message) bool { return m.Re != 0 }), err
 }
 
