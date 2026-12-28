@@ -514,7 +514,11 @@ export class MissionBridge {
     if (!this.env.MISSION_CHECKUPS) return;
     this.markTurn("idle");
     this.checks = setInterval(() => {
-      try { this.takeCheck(pi, ctx); this.checkError = undefined; }
+      try {
+        if (this.checking && ctx.isIdle()) { this.checking = false; this.markTurn("idle"); }
+        this.takeCheck(pi, ctx);
+        this.checkError = undefined;
+      }
       catch (e) { if (this.checkError !== e.message) ctx.ui.notify("Mission tracking: " + (this.checkError = e.message), "warning"); }
     }, CHECK_EVERY_MS);
     this.checks.unref?.();

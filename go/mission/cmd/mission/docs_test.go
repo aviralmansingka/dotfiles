@@ -162,7 +162,7 @@ func TestLifecycleDocsMatchCLI(t *testing.T) {
 		labels = append(labels, row[1])
 	}
 	slices.Sort(labels)
-	wantLabels := []string{"agent", "attempts", "captain_harness", "captain_model", "harness", "judge_model", "model", "output", "sorties", "update_every"}
+	wantLabels := []string{"agent", "attempts", "captain_harness", "captain_model", "check_every", "harness", "judge_model", "model", "output", "sorties", "update_every"}
 	if !slices.Equal(labels, wantLabels) {
 		t.Errorf("skill labels %v, want %v", labels, wantLabels)
 	}
@@ -188,7 +188,7 @@ func TestLifecycleDocsMatchCLI(t *testing.T) {
 	}
 }
 
-func TestSkillExplainsParkedWaitingStopped(t *testing.T) {
+func TestSkillExplainsTheStatesThatWait(t *testing.T) {
 	lines := strings.Split(readRepoFile(t, skillPath), "\n")
 	start := slices.Index(lines, "| Status | Meaning |")
 	if start < 0 {
@@ -201,7 +201,7 @@ func TestSkillExplainsParkedWaitingStopped(t *testing.T) {
 		}
 		rows = append(rows, line)
 	}
-	if len(rows) != 3 || !strings.Contains(rows[0], "`parked`") || !strings.Contains(rows[1], "`waiting`") || !strings.Contains(rows[2], "`stopped`") {
+	if len(rows) != 4 || !strings.Contains(rows[0], "`parked`") || !strings.Contains(rows[1], "`waiting`") || !strings.Contains(rows[2], "`stopped`") || !strings.Contains(rows[3], "`merging`") {
 		t.Fatalf("skill status table = %q", rows)
 	}
 }

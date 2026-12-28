@@ -239,7 +239,14 @@ func (s *app) pullsReader() pulls.Reader {
 				return g.Env["GITHUB_TOKEN"], err
 			}
 		}
-		r.Token, r.Checks = reading("issues", "metadata", "pull_requests"), reading("metadata", "checks", "statuses")
+		checks := reading("metadata", "checks", "statuses")
+		r.Token = reading("issues", "metadata", "pull_requests")
+		r.Checks = func(ctx context.Context, repo string) (string, error) {
+			if key, err := checks(ctx, repo); err == nil {
+				return key, nil
+			}
+			return r.Token(ctx, repo)
+		}
 	}
 	return r
 }

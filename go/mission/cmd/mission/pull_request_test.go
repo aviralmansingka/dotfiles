@@ -5,10 +5,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"mission.local/prototype/internal/adapters/ghpulls"
+	"mission.local/prototype/internal/app/ledger"
+	"mission.local/prototype/internal/app/review"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -353,5 +356,43 @@ func TestPullRequestUsesTheTemplateHeadings(t *testing.T) {
 		if strings.Contains(body, gone) {
 			t.Errorf("body keeps %q", gone)
 		}
+	}
+}
+
+func TestAMergingCaptainAsksAndGoesOnWithTheAnswer(t *testing.T) {
+	s, h, _ := pullFixture(t, 1, false)
+	finishStep(t, s, h, "S01")
+	receipt := stepCLI(t, s, "captain-"+crewSlug, "ask", h, "--text", "Who merges this?", "--to", "general").(review.AskReceipt)
+	if r := load(t, s, h); r.State.Status != mission.StatusWaiting || !r.AwaitsMerge() {
+		t.Fatalf("after the question: %s", r.State.Status)
+	}
+	dir, e := s.Store.Dir(h)
+	must(t, e)
+	args, e := parseArgs([]string{"holotable", "--state-dir", filepath.Dir(filepath.Dir(filepath.Dir(dir)))})
+	must(t, e)
+	b, e := s.Bus()
+	must(t, e)
+	_, e = decisionBus{Store: b, Args: args}.Post(t.Context(), bus.PostInput{Author: ledger.User(), Re: receipt.Message.ID, Text: "I do, merge it."})
+	must(t, e)
+	r := load(t, s, h)
+	if r.State.Status != mission.StatusMerging {
+		t.Fatalf("after the answer: %s", r.State.Status)
+	}
+	captain, e := ledger.Actor(ledger.CaptainName(r))
+	must(t, e)
+	answers, e := b.Read(t.Context(), bus.ReadFilter{Channel: "m/" + h, Labels: map[string]string{"kind": "answer"}, Limit: 10})
+	must(t, e)
+	if len(answers) != 1 || !slices.Contains(answers[0].Mentions, captain) {
+		t.Fatalf("the captain is not told: %+v", answers)
+	}
+}
+
+func TestAMissionThatSucceededBeforeStaysSucceeded(t *testing.T) {
+	s, gh, h := trackedFixture(t)
+	gh.OpenPull(1401, "Old")
+	succeedWithPull(t, s, gh, h, 1401)
+	syncOnce(t, s)
+	if r := load(t, s, h); r.State.Status != mission.StatusSucceeded || r.State.Merge != nil {
+		t.Fatalf("%s %+v", r.State.Status, r.State.Merge)
 	}
 }
