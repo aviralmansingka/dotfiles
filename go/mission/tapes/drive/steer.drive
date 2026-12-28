@@ -9,9 +9,8 @@ run "$(git rev-parse --show-toplevel)/go/mission/tapes/fixtures/steer.sh" play >
 start holotable
 wait /holotable/
 sleep 0.5
-key g c
-key Enter
-wait /Message #comms.dotfiles/
+key g C
+wait /dotfiles · Cody/
 key i
 type use trigram for the search
 key Enter
@@ -31,9 +30,8 @@ key Escape
 sleep 0.3
 key Escape
 sleep 0.3
-key g c
-key Enter
-wait /Message #comms.dotfiles/
+key g C
+wait /dotfiles · Cody/
 key i
 type looks good
 key Enter
@@ -46,21 +44,19 @@ wait /YOUR CALL/
 expect /Fit the phone/
 expect /Name who is typing/
 capture steer-still-waits
-key g c
-key Enter
-wait /Message #comms.dotfiles/
+key g C
+wait /dotfiles · Cody/
 key i
 type the phone layout, approve it
 key Enter
-wait /Approved C01 of Fit the/ 15
+wait /Approved C01 of Fit the.*running ─╮/ 15
 capture steer-approved
 key Escape
 sleep 0.3
 key Escape
 sleep 0.3
-key g c
-key Enter
-wait /Message #comms.dotfiles/
+key g C
+wait /dotfiles · Cody/
 key i
 type not yet on the spinner, the names are cut off
 key Enter
@@ -71,22 +67,20 @@ sleep 0.3
 key g m
 wait /your call 0/
 capture steer-nothing-waits
-key g c
-key Enter
-wait /Message #comms.dotfiles/
+key g C
+wait /dotfiles · Cody/
 key i
 type stop the nightly backup
 key Enter
-wait /Stopped Back up the bus/ 15
+wait /Stopped Back up the bus.*stopped ─╮/ 15
 capture steer-stopped
 key Escape
 sleep 0.3
 key g m
 wait /■ stopped|STOPPED/
 capture steer-stopped-board
-key g c
-key Enter
-wait /Message #comms.dotfiles/
+key g C
+wait /dotfiles · Cody/
 key i
 type carry on with the backup
 key Enter

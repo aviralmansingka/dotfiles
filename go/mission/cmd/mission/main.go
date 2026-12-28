@@ -59,6 +59,7 @@ Crew:
   mission ask REPO/SLUG STEP --text TEXT [--option "LABEL; DETAIL"]... [--multi] [--recommend LABEL|N]
       [--to captain|commander|general] [--idempotency-key KEY]
   mission ask --list REPO/SLUG
+  mission report ID --text TEXT           As the commander, post a report mission dispatch asked for
   mission delegate --source MESSAGE [--to CLONE | --mission REPO/SLUG | --pr REF] [--text TEXT]
       As the commander, send the general's request to one clone and link both messages
   mission answer DECISION [TEXT] [--pick N]... --source MESSAGE --as commander
@@ -336,6 +337,8 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdAsk(a, s)
 	case "delegate":
 		return cmdDelegate(a, s)
+	case "report":
+		return cmdReport(a, s)
 	case "run":
 		return cmdRun(a, s)
 	case "demo":

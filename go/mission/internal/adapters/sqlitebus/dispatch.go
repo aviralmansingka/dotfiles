@@ -54,12 +54,13 @@ ON CONFLICT(actor, message) DO NOTHING`, now, now, now, floor, now))
 }
 
 const dispatchReady = `((j.state = 'queued' AND j.not_before <= ?) OR (j.state = 'running' AND j.lease_until <= ?))
-	AND NOT EXISTS (SELECT 1 FROM dispatch_jobs o WHERE o.actor = j.actor AND o.thread = j.thread AND o.id < j.id AND o.state IN ('queued', 'running'))`
+	AND NOT EXISTS (SELECT 1 FROM dispatch_jobs o WHERE o.actor = j.actor AND o.thread = j.thread AND o.id <> j.id
+		AND (o.state = 'running' OR o.state = 'queued' AND o.id < j.id AND o.report = 0))`
 
 func (s *Store) OpenDispatch(ctx context.Context) ([]bus.DispatchJob, error) {
 	now := s.stamp()
-	rows, err := s.db.QueryContext(ctx, `SELECT j.id, j.actor, j.thread, j.message, m.channel, j.state, j.tries, j.note, `+dispatchReady+`
-FROM dispatch_jobs j JOIN messages m ON m.id = j.message WHERE j.state IN ('queued', 'running') ORDER BY j.id`, now, now)
+	rows, err := s.db.QueryContext(ctx, `SELECT j.id, j.actor, j.thread, j.message, CASE WHEN r.id IS NULL THEN m.channel ELSE 'm/' || r.mission END, j.state, j.tries, j.note, j.report, `+dispatchReady+`
+FROM dispatch_jobs j JOIN messages m ON m.id = j.message LEFT JOIN reports r ON r.id = j.report WHERE j.state IN ('queued', 'running') ORDER BY j.id`, now, now)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +68,7 @@ FROM dispatch_jobs j JOIN messages m ON m.id = j.message WHERE j.state IN ('queu
 	var out []bus.DispatchJob
 	for rows.Next() {
 		var j bus.DispatchJob
-		if err := rows.Scan(&j.ID, &j.Actor, &j.Thread, &j.Message, &j.Channel, &j.State, &j.Tries, &j.Note, &j.Ready); err != nil {
+		if err := rows.Scan(&j.ID, &j.Actor, &j.Thread, &j.Message, &j.Channel, &j.State, &j.Tries, &j.Note, &j.Report, &j.Ready); err != nil {
 			return nil, err
 		}
 		out = append(out, j)
@@ -97,7 +98,7 @@ func (s *Store) RetryDispatch(ctx context.Context, id int64, at time.Time, reaso
 }
 
 func (s *Store) DispatchJobs(ctx context.Context) ([]bus.DispatchJob, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, actor, thread, message, state, tries, note FROM dispatch_jobs ORDER BY id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, actor, thread, message, state, tries, note, report FROM dispatch_jobs ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +106,7 @@ func (s *Store) DispatchJobs(ctx context.Context) ([]bus.DispatchJob, error) {
 	var out []bus.DispatchJob
 	for rows.Next() {
 		var j bus.DispatchJob
-		if err := rows.Scan(&j.ID, &j.Actor, &j.Thread, &j.Message, &j.State, &j.Tries, &j.Note); err != nil {
+		if err := rows.Scan(&j.ID, &j.Actor, &j.Thread, &j.Message, &j.State, &j.Tries, &j.Note, &j.Report); err != nil {
 			return nil, err
 		}
 		out = append(out, j)

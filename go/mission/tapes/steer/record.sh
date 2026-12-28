@@ -8,7 +8,7 @@ says() {
 	printf 'Type "i"\nSleep 500ms\nType "%s"\nSleep 700ms\nEnter\nWait+Screen@15s /%s/\nSleep 2500ms\nEscape\nSleep 700ms\n' "$1" "$2"
 }
 goes() { printf 'Type "g"\nSleep 200ms\nType "%s"\nSleep 700ms\n' "$1"; }
-chat() { goes c; printf 'Enter\nSleep 900ms\n'; }
+chat() { goes C; }
 
 scene() {
 	case $1 in
@@ -49,7 +49,7 @@ tape() {
 	printf 'Type `bash tapes/fixtures/steer.sh seed >/dev/null; (STEER_PAUSE=1.2 bash tapes/fixtures/steer.sh play %s >/dev/null 2>&1 &); clear; mission holotable`\nEnter\n' "$1"
 	printf 'Wait+Screen@30s /[?] help|≡/\nSleep 500ms\n'
 	chat
-	printf 'Wait+Screen@10s /comms.dotfiles/\nShow\nSleep 1500ms\n'
+	printf 'Wait+Screen@10s /dotfiles · Cody/\nShow\nSleep 1500ms\n'
 	scene "$1"
 	printf 'Hide\nCtrl+C\nSleep 500ms\nType `cd /; rm -rf $sandbox; clear`\nEnter\n'
 }

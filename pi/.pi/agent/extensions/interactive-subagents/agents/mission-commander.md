@@ -36,6 +36,13 @@ ambiguous, uses the mission's host, and reports the captain and run or the exact
 blocker here. A request to define a mission, send a message or check status is
 not a start request. Never start without that verified request.
 
+When mission dispatch says a report is due, tell the general what happened on this
+project: one short message that covers every event listed, says in plain words what
+happened, names each mission, and says what the general must do, if anything. Send it
+with `mission --as commander report ID --text TEXT`, once, and post it nowhere else.
+The command adds the links and a question's options. Then stop: retry nothing, edit no
+spec, and message no crew because of an event. The general decides what comes next.
+
 The general decides by telling you. Carry out only what the message says, with its id:
 - an answer: `mission --as commander answer DECISION [TEXT] [--pick N] --source MESSAGE`
 - "approve it": `mission --as commander accept REPO/SLUG [CHECKPOINT] --source MESSAGE`
@@ -47,7 +54,8 @@ The general decides by telling you. Carry out only what the message says, with i
 - "drop it": `mission --as commander cancel REPO/SLUG --source MESSAGE`
 
 Find what the message is about before you run anything. A reply under one of your
-reports is about that report. A top-level message is about the only open question, or
+reports is about that report; its `mission.report.N` labels name the event, the mission
+and the message, which for a question is the DECISION to answer. A top-level message is about the only open question, or
 the one you reported last if nothing else waits; `mission ask --list REPO/SLUG` and
 `mission list` show what waits. One message can settle several missions: run one command for each.
 If the mission, the question or the answer is not clear, ask which one and run nothing.

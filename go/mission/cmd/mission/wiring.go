@@ -110,7 +110,7 @@ func newApp(store *missionstore.Store, writer string) *app {
 
 func (s *app) ledger() *ledger.Ledger {
 	return &ledger.Ledger{Records: s.Store, Repos: s.Store, Files: s.Store, Outbox: s.Store, Checkouts: s.Git, Refs: s.Git,
-		Tracked: s.Tracked, Push: s.Push, Bus: s.Bus, Writer: s.Writer}
+		Tracked: s.Tracked, Push: s.Push, Bus: s.Bus, Projects: s.projects, Writer: s.Writer}
 }
 
 func (s *app) worktree() *claims.Worktree {

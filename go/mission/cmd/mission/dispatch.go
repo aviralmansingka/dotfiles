@@ -66,6 +66,12 @@ const dispatchHelp = `Cold wake (the same bus store):
       heartbeat for 2 minutes is seated again with its session, once; if it is
       lost again within 10 minutes, one post in the mission's channel tags
       @commander and lands in your inbox. A machine never revives another machine's captain.
+      When a mission finishes, fails for good, opens or fails to open its pull
+      request, reaches a checkpoint, asks for a decision, or loses its captain
+      for good, its project's commander reports it in #commander. Events of one
+      project within a minute become one report. If the commander's turns all
+      fail, or its tab stays silent for the config's timeout, the plain events
+      are posted instead.
       Each turn's token usage is read from the harness transcript and
       recorded, as are those of crew and commander tabs on this machine, every
       minute: see mission usage.

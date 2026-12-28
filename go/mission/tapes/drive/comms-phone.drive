@@ -1,0 +1,41 @@
+# Comms by touch: answer on the card, open a mission full screen and go back,
+# with no key pressed and nothing but the writing box starting to write.
+#   scripts/holo-drive go/mission/tapes/drive/comms-phone.drive
+size 48x60
+env MISSION_HOLOTABLE_MOTION=off
+
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/comms.sh" >/dev/null
+start holotable
+wait /≡/
+click 3 2
+wait /▾ Comms/
+capture comms-phone-drawer
+click 8 7
+wait /shop · Cody/
+wait /How long should a code last/
+capture comms-phone-chat
+click 10 33
+wait /Answer 2\. One hour/
+capture comms-phone-sheet
+click 10 28
+wait /✓ 2\. One hour/
+click 10 22
+wait /Approve C01\?/
+click 10 29
+wait /C01 approved/
+expect-not /waiting on you/
+capture comms-phone-answered
+click 10 18
+wait /Message the captain/
+expect /Codes go out by email now/
+expect-not /Message Cody/
+capture comms-phone-mission
+click 3 1
+wait /Message Cody/
+click 10 59
+type thanks
+click 45 59
+wait /thanks/
+run mission read comms/shop --as ""
+expect-run /"thanks"/
+run rm -rf "${TMPDIR:-/tmp}/mission-cli-locks"

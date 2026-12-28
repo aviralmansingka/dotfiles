@@ -21,7 +21,8 @@ seed() {
 	define typing-spinner "Name who is typing" "Draw the spinner" "Do the names read well?"
 	define nightly-backup "Back up the bus every night" "Copy the bus" ""
 	as captain-bus-search ask dotfiles/bus-search S01 --to general --text "Which index should search use?" --option "FTS5; whole words" --option "Trigram; any part of a word"
-	as captain-nightly-backup ask dotfiles/nightly-backup S01 --to general --text "How long should a copy stay?" --option "30 days" --option "90 days"
+	define old-channels "Hide old channels" "Pick the age" ""
+	as captain-old-channels ask dotfiles/old-channels S01 --to general --text "After how long is a channel old?" --option "30 days" --option "90 days"
 	for slug in phone-layout typing-spinner; do as "trooper-$slug-1" complete "dotfiles/$slug" S01 --brief "$root/done.md"; done
 }
 
@@ -65,7 +66,7 @@ play() {
 }
 
 end() {
-	for slug in bus-search phone-layout typing-spinner nightly-backup; do as "" cancel "dotfiles/$slug" --note "The recording is over"; done
+	for slug in bus-search phone-layout typing-spinner nightly-backup old-channels; do as "" cancel "dotfiles/$slug" --note "The recording is over"; done
 	rm -f "$root/bin/pi"
 	sleep 3
 }

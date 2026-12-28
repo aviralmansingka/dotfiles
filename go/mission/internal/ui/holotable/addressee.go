@@ -23,7 +23,13 @@ type addresseeMsg struct {
 
 func (m *Model) composerSpot(thread bool) spot {
 	if thread {
+		if h := m.commsMission(); h != "" {
+			return spot{channel: "m/" + h}
+		}
 		root := m.threadRoot()
+		if root == 0 {
+			return spot{}
+		}
 		return spot{m.threadChannel(root), root}
 	}
 	if m.view.kind != entryChannel {
@@ -34,7 +40,7 @@ func (m *Model) composerSpot(thread bool) spot {
 
 func (m *Model) loadAddressee(thread bool) tea.Cmd {
 	at := m.composerSpot(thread)
-	if _, mission := bus.MissionSlug(at.channel); !mission || thread && at.thread == 0 {
+	if _, mission := bus.MissionSlug(at.channel); !mission {
 		return nil
 	}
 	ctx, s, actor := m.ctx, m.store, m.actor
