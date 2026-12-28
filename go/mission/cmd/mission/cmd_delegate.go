@@ -1,9 +1,7 @@
 package main
 
 import (
-	"cmp"
 	"context"
-	"strconv"
 
 	"mission.local/prototype/internal/app/delegate"
 	"mission.local/prototype/internal/app/ledger"
@@ -12,13 +10,12 @@ import (
 )
 
 func cmdDelegate(a Args, s *app) (any, error) {
-	raw := a.Get("source")
-	if raw == "" {
-		return nil, mission.Problem("usage", "delegate needs the general's request: mission delegate --source MESSAGE [--to CLONE | --mission REPO/SLUG | --pr REF]")
+	source, err := messageIDs(a.Flags["source"])
+	if err != nil {
+		return nil, err
 	}
-	source, err := strconv.ParseInt(raw, 10, 64)
-	if err != nil || source <= 0 {
-		return nil, mission.Problem("usage", "--source must be a message id")
+	if len(source) != 1 {
+		return nil, mission.Problem("usage", "delegate needs the general's request: mission delegate --source MESSAGE [--to CLONE]... [--mission REPO/SLUG]... [--pr REF] [--running [--project NAME]]")
 	}
 	sender, err := ledger.Actor(busProfile(a))
 	if err != nil {
@@ -34,11 +31,13 @@ func cmdDelegate(a Args, s *app) (any, error) {
 	}
 	in := delegate.DelegateInput{
 		Sender:  sender,
-		Source:  source,
-		To:      cmp.Or(a.Get("to"), a.Get("target")),
-		Mission: cmp.Or(a.Get("mission"), a.Get("handle")),
+		Source:  source[0],
+		To:      append(a.Flags["to"], a.Flags["target"]...),
+		Mission: append(a.Flags["mission"], a.Flags["handle"]...),
 		PR:      a.Get("pr"),
 		Text:    a.Get("text"),
+		Running: a.Has("running"),
+		Project: a.Get("project"),
 	}
-	return (&delegate.Delegator{Ledger: s.ledger(), Store: store, Delegations: delegator}).Delegate(context.Background(), in)
+	return (&delegate.Delegator{Ledger: s.ledger(), Store: store, Delegations: delegator, Projects: s.projects}).Delegate(context.Background(), in)
 }
