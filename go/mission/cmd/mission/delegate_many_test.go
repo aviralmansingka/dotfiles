@@ -10,7 +10,7 @@ import (
 
 func (d *delegateDesk) delivered(want ...string) {
 	d.t.Helper()
-	for _, h := range []string{"dotfiles/spinner", "dotfiles/reboot", "dotfiles/done", "dotfiles/idle", "ops/reboot"} {
+	for _, h := range []string{"dotfiles/spinner", "dotfiles/reboot", "dotfiles/landing", "dotfiles/done", "dotfiles/idle", "ops/reboot"} {
 		n := 0
 		for _, w := range want {
 			if w == h {
@@ -27,6 +27,7 @@ func manyMissions(t *testing.T) *delegateDesk {
 	d := newDelegateDesk(t)
 	d.mission("dotfiles", "spinner", mission.StatusRunning, 0)
 	d.mission("dotfiles", "reboot", mission.StatusWaiting, 0)
+	d.mission("dotfiles", "landing", mission.StatusMerging, 0)
 	d.mission("dotfiles", "done", mission.StatusSucceeded, 0)
 	d.mission("dotfiles", "idle", mission.StatusReady, 0)
 	d.mission("ops", "reboot", mission.StatusRunning, 0)
@@ -61,20 +62,20 @@ func TestOneMessageReachesTheProjectsRunningMissions(t *testing.T) {
 		t.Fatalf("no project = %+v (exit %d)", res, code)
 	}
 	res, code := d.delegate(source.ID, "--running", "--project", "dotfiles")
-	if code != 0 || len(res.Data.Sent) != 2 {
+	if code != 0 || len(res.Data.Sent) != 3 {
 		t.Fatalf("running = %+v (exit %d)", res, code)
 	}
-	d.delivered("dotfiles/spinner", "dotfiles/reboot")
+	d.delivered("dotfiles/spinner", "dotfiles/reboot", "dotfiles/landing")
 }
 
 func TestRunningMeansTheProjectOfTheChat(t *testing.T) {
 	d := manyMissions(t)
 	chat := bus.CommanderChat("dotfiles")
 	source := d.post("ana", chat, "Tell every running mission that main is frozen.", nil)
-	if res, code := d.delegate(source.ID, "--running"); code != 0 || len(res.Data.Sent) != 2 {
+	if res, code := d.delegate(source.ID, "--running"); code != 0 || len(res.Data.Sent) != 3 {
 		t.Fatalf("running = %+v (exit %d)", res, code)
 	}
-	d.delivered("dotfiles/spinner", "dotfiles/reboot")
+	d.delivered("dotfiles/spinner", "dotfiles/reboot", "dotfiles/landing")
 	if got := d.read(chat); got[len(got)-1].Labels["kind"] != "delegation" {
 		t.Fatalf("receipt is not in %s: %+v", chat, got)
 	}
