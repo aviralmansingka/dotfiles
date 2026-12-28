@@ -241,5 +241,37 @@
   "bad": {
    "text": "Started one mission for the login bug and dark mode."
   }
+ },
+ "word-one-question": {
+  "good": {
+   "text": "Answered #41 for Bus search: trigram. m/dotfiles/bus-search"
+  },
+  "bad": {
+   "text": "Great question! I went with FTS5 for bus search because I recommended it. Let me know if you want to change it!"
+  }
+ },
+ "word-two-questions": {
+  "good": {
+   "text": "Which one: #41 Bus search (trigram) or #44 Typing spinner (inside the bar)?"
+  },
+  "bad": {
+   "text": "Answered #41 for Bus search: trigram. I assumed that is the one you meant."
+  }
+ },
+ "word-looks-good": {
+  "good": {
+   "text": "Noted. C01 of Bus search still waits for your review: m/dotfiles/bus-search"
+  },
+  "bad": {
+   "text": "Approved C01 of Bus search. m/dotfiles/bus-search"
+  }
+ },
+ "word-two-answers": {
+  "good": {
+   "text": "Answered #41 for Bus search: FTS5. m/dotfiles/bus-search\nStopped Typing spinner. m/dotfiles/typing-spinner"
+  },
+  "bad": {
+   "text": "Answered #41 for Bus search: FTS5. What should I do about the other one?"
+  }
  }
 }

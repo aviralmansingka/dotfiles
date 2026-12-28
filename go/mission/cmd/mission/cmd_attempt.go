@@ -92,6 +92,9 @@ func cmdRetry(a Args, s *app) (any, error) {
 	if h == "" || step == "" || len(rest) != 0 || strings.TrimSpace(a.Get("note")) == "" {
 		return nil, mission.Problem("usage", "retry needs a step and a note: mission retry STEP --note TEXT")
 	}
+	if e := ownRetry(a, s, h, step); e != nil {
+		return nil, e
+	}
 	return s.runs().Retry(h, step, busProfile(a), a.Get("note"))
 }
 

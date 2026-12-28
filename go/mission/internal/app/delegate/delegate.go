@@ -49,12 +49,12 @@ type Delegator struct {
 	Projects    func() ([]mission.Project, error)
 }
 
-type ambiguousError struct {
+type AmbiguousError struct {
 	what       string
 	candidates []string
 }
 
-func (e *ambiguousError) Error() string {
+func (e *AmbiguousError) Error() string {
 	return fmt.Sprintf("%s matches %s", e.what, strings.Join(e.candidates, ", "))
 }
 
@@ -68,7 +68,7 @@ func (d *Delegator) Delegate(ctx context.Context, in DelegateInput) (DelegateOut
 	if in.Source <= 0 {
 		return DelegateOutcome{}, mission.Problem("usage", "delegate needs the general's request: --source MESSAGE")
 	}
-	source, err := readMessage(ctx, d.Store, in.Source)
+	source, err := ReadMessage(ctx, d.Store, in.Source)
 	if err != nil {
 		return DelegateOutcome{}, err
 	}
@@ -123,7 +123,7 @@ type target struct {
 	record  mission.Record
 }
 
-func (d *Delegator) targets(records []mission.Record, in DelegateInput, user, chat string) ([]target, []*ambiguousError, error) {
+func (d *Delegator) targets(records []mission.Record, in DelegateInput, user, chat string) ([]target, []*AmbiguousError, error) {
 	if in.Running {
 		if len(in.To) > 0 || len(in.Mission) > 0 || in.PR != "" {
 			return nil, nil, mission.Problem("usage", "--running already names the captains; drop --to, --mission and --pr")
@@ -151,10 +151,10 @@ func (d *Delegator) targets(records []mission.Record, in DelegateInput, user, ch
 		asks = append(asks, targetRef{PR: in.PR})
 	}
 	var out []target
-	var unclear []*ambiguousError
+	var unclear []*AmbiguousError
 	for _, ask := range asks {
 		profile, r, err := resolveDelegateTarget(records, ask, user)
-		var ambiguous *ambiguousError
+		var ambiguous *AmbiguousError
 		switch {
 		case errors.As(err, &ambiguous):
 			unclear = append(unclear, ambiguous)
@@ -209,7 +209,7 @@ func outcomeFrom(res bus.DelegationResult) DelegateOutcome {
 	return out
 }
 
-func (d *Delegator) clarify(ctx context.Context, source bus.Message, sender string, unclear []*ambiguousError) (int64, error) {
+func (d *Delegator) clarify(ctx context.Context, source bus.Message, sender string, unclear []*AmbiguousError) (int64, error) {
 	var names, choices []string
 	for _, u := range unclear {
 		names = append(names, u.what)
@@ -235,7 +235,7 @@ type targetRef struct{ To, Mission, PR string }
 func resolveDelegateTarget(records []mission.Record, in targetRef, user string) (string, mission.Record, error) {
 	var chosen *mission.Record
 	if in.Mission != "" {
-		r, err := resolveMissionRef(records, in.Mission)
+		r, err := ResolveMission(records, in.Mission)
 		if err != nil {
 			return "", mission.Record{}, err
 		}
@@ -271,7 +271,7 @@ func resolveDelegateTarget(records []mission.Record, in targetRef, user string) 
 				return "", mission.Record{}, mission.Problem("not_found", "no mission named %s in the ledger", slug)
 			}
 			if len(matches) > 1 {
-				return "", mission.Record{}, &ambiguousError{what: profile, candidates: handles(matches)}
+				return "", mission.Record{}, &AmbiguousError{what: profile, candidates: handles(matches)}
 			}
 			chosen = &matches[0]
 		} else if chosen.Mission.Slug != slug {
@@ -380,7 +380,7 @@ func handles(records []mission.Record) []string {
 	return out
 }
 
-func resolveMissionRef(records []mission.Record, ref string) (mission.Record, error) {
+func ResolveMission(records []mission.Record, ref string) (mission.Record, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return mission.Record{}, mission.Problem("usage", "empty mission reference")
@@ -398,7 +398,7 @@ func resolveMissionRef(records []mission.Record, ref string) (mission.Record, er
 		return mission.Record{}, mission.Problem("not_found", "no mission named %s in the ledger", ref)
 	}
 	if len(matches) > 1 {
-		return mission.Record{}, &ambiguousError{what: ref, candidates: handles(matches)}
+		return mission.Record{}, &AmbiguousError{what: ref, candidates: handles(matches)}
 	}
 	return matches[0], nil
 }
@@ -450,7 +450,7 @@ func resolvePRRef(records []mission.Record, ref string) (mission.Record, error) 
 		return mission.Record{}, mission.Problem("not_found", "no mission in the ledger matches PR %s", ref)
 	}
 	if len(matches) > 1 {
-		return mission.Record{}, &ambiguousError{what: "PR " + ref, candidates: handles(matches)}
+		return mission.Record{}, &AmbiguousError{what: "PR " + ref, candidates: handles(matches)}
 	}
 	return matches[0], nil
 }
