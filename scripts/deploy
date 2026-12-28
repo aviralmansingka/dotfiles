@@ -61,6 +61,8 @@ NPM="${DEPLOY_NPM:-npm}"
 BUS="${DEPLOY_BUS:-$HOME/.local/state/mission/bus.db}"
 TURN_WAIT="${DEPLOY_TURN_WAIT_SECONDS:-900}"
 TURN_POLL="${DEPLOY_TURN_POLL_SECONDS:-5}"
+HEALTH_WAIT="${DEPLOY_HEALTH_WAIT_SECONDS:-30}"
+HEALTH_POLL="${DEPLOY_HEALTH_POLL_SECONDS:-1}"
 STARTED_AT="$(date +%s)"
 if [ -n "${DEPLOY_UNITS:-}" ]; then
   read -r -a UNITS <<<"$DEPLOY_UNITS"
@@ -645,8 +647,15 @@ check_openbao() {
 }
 
 check_doctor() {
-  local bad
-  bad="$(doctor_regressed)"
+  local bad deadline
+  deadline=$(( $(date +%s) + HEALTH_WAIT ))
+  while :; do
+    bad="$(doctor_regressed)"
+    if [ -z "$bad" ] || [ "$(date +%s)" -ge "$deadline" ]; then
+      break
+    fi
+    sleep "$HEALTH_POLL"
+  done
   if [ -n "$bad" ]; then
     CHECK_FAILURE="${CHECK_FAILURE:+$CHECK_FAILURE; }$bad"
   fi

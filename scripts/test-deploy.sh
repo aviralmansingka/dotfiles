@@ -459,6 +459,7 @@ deploy_with() {
     DEPLOY_BAO=bao DEPLOY_NPM=npm DEPLOY_MISSION_BIN="$ROOT/home-$role/.local/bin/mission" \
     DEPLOY_BUS="$ROOT/home-$role/.local/state/mission/bus.db" \
     DEPLOY_TURN_WAIT_SECONDS="${TEST_TURN_WAIT:-900}" DEPLOY_TURN_POLL_SECONDS="${TEST_TURN_POLL:-0.05}" \
+    DEPLOY_HEALTH_WAIT_SECONDS="${TEST_HEALTH_WAIT:-0}" DEPLOY_HEALTH_POLL_SECONDS=0.05 \
     DEPLOY_UNITS="${TEST_DEPLOY_UNITS:-}" \
     PATH="$BIN:$REAL_PATH" FAKE_DIR="$FAKE_DIR" FAKE_BUS="$ROOT/home-$role/.local/state/mission/bus.db" \
     "$DEPLOY" "$@" >"$out" 2>"$err"
@@ -1237,6 +1238,28 @@ test_doctor_failure_rolls_back() {
   fi
 }
 
+test_slow_service_does_not_roll_back() {
+  setup_case slowservice
+  local c1 t
+  c1="$(add_commit c1 go/mission/main.go)"
+  clear_checks
+  set_check "$c1" completed success 0
+  printf '2\n' >"$FAKE_DIR/doctor-fail-at"
+  mkdir -p "$ROOT/state-homelab"
+  printf '%s\n' "$BASE" >"$ROOT/state-homelab/deployed"
+  TEST_HEALTH_WAIT=5 run_deploy homelab
+  t="a service that needs a moment after its restart does not roll back"
+  if [ "$RC" -ne 0 ]; then
+    fail "$t" "exit $RC: $(cat "$ROOT/out")"
+  elif [ "$(cat "$ROOT/state-homelab/deployed")" != "$c1" ]; then
+    fail "$t" "deployed is not $c1"
+  elif grep -q 'rolling back' "$ROOT/out"; then
+    fail "$t" "rolled back"
+  else
+    pass "$t"
+  fi
+}
+
 test_wrong_version_rolls_back() {
   setup_case wrongver
   local c1 t
@@ -1631,6 +1654,7 @@ test_start_only_what_was_running
 test_npm_ci_on_lock_change
 test_service_failure_rolls_back
 test_doctor_failure_rolls_back
+test_slow_service_does_not_roll_back
 test_wrong_version_rolls_back
 test_switch_failure_rolls_back
 test_migration_copy_failure_stops_early
