@@ -1,0 +1,94 @@
+# The general tells Cody in #commander what to decide, and Decisions and the
+# Missions page show it as soon as Cody has done it. steer.sh plays Cody.
+#   scripts/holo-drive go/mission/tapes/drive/steer.drive
+size 160x45
+env MISSION_HOLOTABLE_MOTION=off
+
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/fixtures/steer.sh" seed >/dev/null
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/fixtures/steer.sh" play >/dev/null 2>&1 &
+start holotable
+wait /holotable/
+sleep 0.5
+key g c
+key Enter
+wait /Message #commander/
+key i
+type go with option 2
+key Enter
+wait /Answered #13 for Search/ 15
+capture steer-answered
+key Escape
+key g d
+key Space A
+wait /answered/
+expect /2 = Trigram|❯ 2|Trigram/
+expect-not /waiting/
+capture steer-decisions
+key Escape
+sleep 0.5
+key Escape
+sleep 0.3
+key g c
+key Enter
+wait /Message #commander/
+key i
+type looks good
+key Enter
+wait /Which one: C01 of Fit the/ 15
+capture steer-asks
+key Escape
+key g m
+wait /YOUR CALL/
+expect /Fit the phone/
+expect /Name who is typing/
+capture steer-still-waits
+key g c
+key Enter
+wait /Message #commander/
+key i
+type the phone layout, approve it
+key Enter
+wait /Approved C01 of Fit the/ 15
+capture steer-approved
+key Escape
+sleep 0.5
+key Escape
+sleep 0.3
+key g c
+key Enter
+wait /Message #commander/
+key i
+type not yet on the spinner, the names are cut off
+key Enter
+wait /Sent S01 of Name who/ 15
+capture steer-sent-back
+key Escape
+key g m
+wait /Missions/
+expect-not /YOUR CALL/
+capture steer-nothing-waits
+key g c
+key Enter
+wait /Message #commander/
+key i
+type stop the nightly backup
+key Enter
+wait /Stopped Back up the bus/ 15
+capture steer-stopped
+key Escape
+key g m
+wait /■ stopped|STOPPED/
+capture steer-stopped-board
+key g c
+key Enter
+wait /Message #commander/
+key i
+type carry on with the backup
+key Enter
+wait /Resumed Back up the bus/ 15
+capture steer-resumed
+key Escape
+key g m
+wait /Back up the bus/
+expect-not /■ stopped/
+capture steer-running-board
