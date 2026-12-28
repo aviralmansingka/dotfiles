@@ -710,7 +710,7 @@ func (m *Model) taskPane(w, h int) []string {
 func (m *Model) taskCard(w, h int) []string {
 	var note []string
 	if m.acting != nil && m.covered() {
-		note = m.composerBox(w, m.filter.View(), true, "")
+		note = m.composerBox(w, m.filter.View(), true, m.promptMark())
 	} else if m.flash != "" && m.covered() {
 		for _, line := range wrapWords(m.flash, max(1, w-3)) {
 			note = append(note, "  "+m.pal.fg(m.pal.warn).Render(line))
