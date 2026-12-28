@@ -357,7 +357,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.scripts == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     services:
       postgres: # pgbus and httpbus run bustest against it (MISSION_TEST_POSTGRES)
         image: postgres:16

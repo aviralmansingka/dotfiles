@@ -78,11 +78,11 @@ func CaptainOrders(r mission.Record) string {
 		branch = r.State.Sorties[n-1].Branch
 	}
 	trees, heading := "every trooper works there", "Run the steps in order\n\nRun one step at a time."
-	pause, wait, hold := "pause step work", " before starting another step", "do not dispatch more work"
+	pause, next, hold := "pause step work", " before you start another step", "do not dispatch more work"
 	if r.Mission.Branching() {
 		trees = "each step gets its own worktree beside it, and a finished step merges back into this branch"
 		heading = "Run the steps as they become ready\n\nA step is ready when every step it needs has merged. Run all ready steps at the same time, each with its own `mission run`; `mission steps` shows which are ready."
-		pause, wait, hold = "steps that need this one wait", "", "dispatch only steps that do not wait for it"
+		pause, next, hold = "steps that need this one wait", "", "dispatch only steps that do not wait for it"
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Captain of %s, sortie %d\n\nYou are %s, the captain of mission %s: %s.\nGoal: %s\nYour cwd is the mission worktree on branch %s; %s.\n\n", h, r.State.Sortie, ledger.CaptainName(r), h, r.Mission.Title, r.Mission.Goal, branch, trees)
@@ -113,7 +113,8 @@ func CaptainOrders(r mission.Record) string {
 	fmt.Fprintf(&b, `
 ## Rules
 
-- Dispatch each trooper with `+"`mission run STEP`"+`, not the subagent tool. The CLI reads the step's harness and model, gives the trooper the claim, and floats it in your tab. Wait for its recorded result in `+"`mission steps %[1]s`"+`%[2]s. Do not start a second owner.
+- Dispatch each trooper with `+"`mission run STEP`"+`, not the subagent tool. The CLI reads the step's harness and model, gives the trooper the claim, and floats it in your tab. Read its recorded result in `+"`mission steps %[1]s`"+`%[2]s. Do not start a second owner.
+- `+"`mission run`"+` returns at once when the trooper has its own float. If nothing else can run then, end your turn. Do not poll or sleep: a message reaches you only between tool calls, and you are woken when the step completes, fails, is released or gets stuck. When `+"`mission run`"+` returns only after the step ends, go on in the same turn.
 - Retry a failed step with attempts left using `+"`mission retry STEP --note TEXT`"+`. After the last failed attempt, the CLI ends this sortie and seats a fresh captain if sorties remain.
 - Stuck alerts only report what the local wrapper sees. Inspect with `+"`mission open STEP`"+`; the watcher never retries or contacts the commander, even on the last attempt.
 - For a decision or blocker only the human can resolve, send `+"`mission ask %[1]s SNN --text \"<full briefing>\" --to commander`"+`. State the block, what you tried, and the decision you need. When the answer is a choice, give each choice as `+"`--option \"LABEL; DETAIL\"`"+`, name your pick with `+"`--recommend N`"+`, and add `+"`--multi`"+` when several may be picked; the human answers in holotable and the answer's `+"`mission.pick`"+` names the options. Write the ask first; it is the record. Use ask_user_question if the human is present, but never treat an unanswered menu as sent. Then stop and wait for the answer.
@@ -141,7 +142,7 @@ After the last step the CLI pushes the branch and opens the pull request. The mi
 - Never merge past a failing check. Never skip or weaken a test. Never rebase or force-push.
 - A timed check also wakes you while the mission is parked or merging. Look for yourself. If nothing changed, post nothing and end your turn with one line on what you found.
 - When the pull request is merged, the mission succeeds by itself. Report `+"`"+`mission list`+"`"+`'s line for %[1]s and stop.
-`, h, wait, hold)
+`, h, next, hold)
 	return b.String()
 }
 

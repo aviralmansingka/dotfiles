@@ -132,7 +132,8 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   one, and `--output brief.md` writes the current brief to start from.
 - `mission start REPO/SLUG` creates the captain's briefing and starts sortie 1.
   It seats one captain tab in the mission's project session in Rex, and creates the
-  session if it is closed. Without a Rex server it starts headless. The captain dispatches troopers through the CLI.
+  session if it is closed. Without a Rex server it starts headless. The captain dispatches troopers through the CLI,
+  ends its turn, and wakes when a step completes, fails, is released or gets stuck.
   The commander uses `mission --as commander start REPO/SLUG --source MESSAGE`:
   it verifies the general's request, resolves the mission or linked ticket, asks
   when ambiguous, never substitutes a host, and reports the result in the chat that asked.
