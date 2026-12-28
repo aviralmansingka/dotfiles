@@ -331,6 +331,34 @@ test("a commander tab answers only what is handed to it, and holds no presence",
   assert.equal(actors.live_until, undefined);
 });
 
+test("a commander tab answers in the chat, and types where its answer lands", needsCLI, async t => {
+  const root = busRoot(t, "pi-mission-in-chat-"), spool = join(root, "spool"), chat = "comms/dotfiles";
+  mkdirSync(spool);
+  await exec(bin, ["--json", "actors", "register", "--as", "commander"], { env: busEnv(root) });
+  const cody = await clone(root, "commander", { hello: false, turns: false, env: { MISSION_SPOOL: spool } });
+  const answers = async (message, inChat) => {
+    const typing = () => cody.calls.filter(args => args[1] === "typing"), before = typing().length, seen = cody.delivered.length;
+    writeFileSync(join(spool, message.id + ".json"), JSON.stringify({ message, in_chat: inChat }));
+    assert.ok(await until(() => typing().length > before, 3000));
+    const { details } = await cody.tools.mission.execute("a" + message.id, { action: "reply", message_id: message.id, text: "Nothing is running." }, null, null, cody.ctx);
+    const sent = typing().length;
+    await sleep(700);
+    assert.equal(typing().length, sent, "typing stops once the answer posts");
+    return { typed: typing()[before].slice(2, 5), said: details.message, asked: cody.delivered[seen].content };
+  };
+  const top = (await human(root, "post", chat, "what is running?")).data.message;
+  const first = await answers(top, true);
+  assert.deepEqual([first.typed[1], first.said.re, first.said.reply_to], ["--as", undefined, undefined]);
+  assert.match(first.asked, /leave out the ✅ reaction/);
+  const under = (await human(root, "reply", String(top.id), "and here?")).data.message;
+  const second = await answers(under, true);
+  assert.deepEqual([second.typed[1], second.said.re, second.said.reply_to], ["--as", undefined, under.id]);
+  const tagged = (await human(root, "reply", String(top.id), "@commander answer here")).data.message;
+  const third = await answers(tagged, false);
+  assert.deepEqual([third.typed[2], third.said.re], [String(top.id), top.id]);
+  assert.doesNotMatch(third.asked, /leave out the ✅ reaction/);
+});
+
 test("a commander tab hears its memory once, then again after a change, a compaction or a restart", needsCLI, async t => {
   const root = busRoot(t, "pi-mission-memory-"), spool = join(root, "spool");
   mkdirSync(spool);

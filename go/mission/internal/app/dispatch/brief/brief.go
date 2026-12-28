@@ -8,6 +8,13 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
+func Lands(j bus.DispatchJob, m bus.Message, thread []bus.Message) bus.DispatchJob {
+	if bus.AnswersInChat(j.Actor, m.Channel, thread) {
+		j.Thread = 0
+	}
+	return j
+}
+
 func Answer(j bus.DispatchJob, thread []bus.Message, m bus.Message, seen int64, persona string, fresh, resumed bool, note string) string {
 	_, profile, _ := strings.Cut(j.Actor, "/")
 	var b strings.Builder
@@ -19,8 +26,11 @@ func Answer(j bus.DispatchJob, thread []bus.Message, m bus.Message, seen int64, 
 		how = "resumed your last session"
 	}
 	where, out := fmt.Sprintf("thread #%d in %s", j.Thread, m.Channel), "in the thread"
+	if Lands(j, m, thread).Thread == 0 {
+		out = "at the top level of " + m.Channel
+	}
 	if j.Thread == 0 {
-		where, out = "the top level of "+m.Channel+", where people talk to you without tagging you", "at the top level of "+m.Channel
+		where = "the top level of " + m.Channel + ", where people talk to you without tagging you"
 	}
 	fmt.Fprintf(&b, "You are @%s (%s) on the mission chat bus. No session of yours was running, so mission dispatch %s for %s.\n", profile, j.Actor, how, where)
 	if short, crew := bus.CrewShort(m.Channel, j.Actor); crew {

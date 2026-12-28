@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
@@ -313,5 +314,24 @@ func TestCommsShowsAReportedQuestionOnceAndAFailureAsFailed(t *testing.T) {
 		tapOn(t, m, "Answer 2. One hour")
 		w.live(t, m)
 		wantOn(t, m, "✓ 2. One hour", "● Sign in with a code")
+	}
+}
+
+func TestCommanderChatsQuoteTheReplyAnAnswerIsAbout(t *testing.T) {
+	for _, chat := range []string{bus.CommanderChat("shop"), bus.CommanderChannel} {
+		w := commsFixture(t)
+		root := w.post(t, bus.PostInput{Channel: chat, Author: cody, Text: "The emails are sent."})
+		under := w.post(t, bus.PostInput{Channel: chat, Re: root, Author: "aviral", Text: "to everyone?"})
+		w.post(t, bus.PostInput{Channel: chat, ReplyTo: under, Author: cody, Text: "Yes, all 40 of them."})
+		items := fetchItems(context.Background(), w.store, "aviral", view{entryChannel, chat}).items
+		last := items[len(items)-1]
+		m := New(context.Background(), w.store, "aviral")
+		if got := ansi.Strip(m.quoteOf(last, 60)); !strings.Contains(got, "to everyone?") {
+			t.Fatalf("%s quotes %q", chat, got)
+		}
+		drawn := ansi.Strip(strings.Join(m.message(last.msg, 60, look{chat: chat != bus.CommanderChannel, quote: m.quoteOf(last, 60)}), "\n"))
+		if q, a := strings.Index(drawn, "to everyone?"), strings.Index(drawn, "Yes, all 40"); q < 0 || a < q {
+			t.Fatalf("%s draws\n%s", chat, drawn)
+		}
 	}
 }

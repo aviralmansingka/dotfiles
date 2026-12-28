@@ -317,6 +317,9 @@ func (m *Model) chatMessage(msg bus.Message, w int, l look) []string {
 		_, role, _, _ := RoleBadge(msg.Author)
 		out = append(out, m.pal.fg(m.roleColor(msg.Author, role)).Bold(true).Render(chatName(msg.Author))+"  "+faint.Render(hhmm(msg.CreatedAt)))
 	}
+	if l.quote != "" {
+		out = append(out, l.quote)
+	}
 	out = append(out, m.revisionMarks(msg, m.collapse(msg, w, l), w)...)
 	out = append(out, extras(w)...)
 	out = append(out, l.summaryLines(w)...)
@@ -409,7 +412,7 @@ func (m *Model) commsLines(w int) ([]string, []int, int, int) {
 		case it.card != "":
 			rows, spots = m.cardLinesOf(it, newest[it.card] == i && !reportsAsk(it, asked), selected && focused, cw)
 		default:
-			l := look{grouped: grouped, selected: selected, chat: true, summary: m.summary(it, m.newReplies(it), cw)}
+			l := look{grouped: grouped, selected: selected, chat: true, summary: m.summary(it, m.newReplies(it), cw), quote: m.quoteOf(it, cw)}
 			if !landed {
 				l.mark = marks[i-len(m.items)]
 			}

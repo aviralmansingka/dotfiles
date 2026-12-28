@@ -148,6 +148,7 @@ type item struct {
 	unread       bool
 	unseen       int // unread replies in a Threads row
 	watched      bool
+	quoted       map[int64]bus.Message
 	card         string
 	stub         bool
 }
@@ -941,6 +942,11 @@ func groupThreads(msgs []bus.Message, actor string) []item {
 		if msg.Re == 0 {
 			at[msg.ID] = len(items)
 			items = append(items, item{msg: msg})
+		}
+	}
+	for i, it := range items {
+		if q := slices.IndexFunc(msgs, func(msg bus.Message) bool { return msg.ID == it.msg.ReplyTo }); q >= 0 {
+			items[i].quoted = map[int64]bus.Message{it.msg.ReplyTo: msgs[q]}
 		}
 	}
 	for _, msg := range msgs {

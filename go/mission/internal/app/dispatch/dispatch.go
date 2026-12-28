@@ -430,13 +430,14 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		end("skipped", "the message is gone")
 		return
 	}
+	at := brief.Lands(j, *m, thread)
 	giveUp := func(reason string) {
 		if delegated {
 			d.block(ctx, j, del, host, reason)
 			end("failed", reason)
 			return
 		}
-		if _, perr := d.post(ctx, j, *m, j.Actor+" couldn't start: "+reason, map[string]string{"dispatch": "failed"}, "dispatch-"+strconv.FormatInt(j.ID, 10)+"-failed"); perr != nil {
+		if _, perr := d.post(ctx, at, *m, j.Actor+" couldn't start: "+reason, map[string]string{"dispatch": "failed"}, "dispatch-"+strconv.FormatInt(j.ID, 10)+"-failed"); perr != nil {
 			d.logf("job %d: %v", j.ID, perr)
 		}
 		end("failed", reason)
@@ -490,7 +491,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 	if known.Text != "" && (sess.Session == "" || known.Changed.After(lastHeard(j, thread, sess.LastMessage))) {
 		note = strings.TrimSpace(note + "\n\n" + known.Text)
 	}
-	rctx, stop := d.beating(ctx, j, m.Channel)
+	rctx, stop := d.beating(ctx, at, m.Channel)
 	reply, session, err := d.exec(rctx, ac, j, m.Channel, known.Project, sess, brief.Answer(j, thread, *m, sess.LastMessage, d.cfg.personas[ac.PromptFile], sess.Session == "", resumed, note))
 	stop()
 	if ctx.Err() != nil {
@@ -501,7 +502,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 	if err == nil && reply == "" {
 		posted.Message, err = brief.Wordless(ctx, d.context, j, ac.Harness)
 	} else if err == nil {
-		posted, err = d.post(ctx, j, *m, reply, nil, "dispatch-"+strconv.FormatInt(j.ID, 10))
+		posted, err = d.post(ctx, at, *m, reply, nil, "dispatch-"+strconv.FormatInt(j.ID, 10))
 	}
 	if err != nil {
 		again(err)
@@ -663,7 +664,7 @@ func (d *Dispatcher) beat(ctx context.Context, j bus.DispatchJob, channel string
 
 func (d *Dispatcher) post(ctx context.Context, j bus.DispatchJob, m bus.Message, text string, labels map[string]string, key string) (bus.PostResult, error) {
 	in := bus.PostInput{Channel: m.Channel, Re: j.Thread, ReplyTo: m.ID, Author: j.Actor, Text: text, Labels: labels, IdempotencyKey: key}
-	if j.Thread == 0 {
+	if j.Thread == 0 && m.Re == 0 {
 		in.ReplyTo = 0
 	}
 	if actors, err := d.store.Actors(ctx); err == nil {

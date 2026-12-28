@@ -9,8 +9,9 @@ A channel mapped to `commander` is a conversation with Cody: your top-level post
 without a tag, and he answers at the top level from one session that remembers the channel. Each
 project's own chat is `comms/PROJECT` on the bus; it shows in that same Slack channel until you
 map it to one of its own. In a
-thread there he stays out until you tag him; after that he answers every reply in that thread,
-and only there. Top-level answers show 👀 on your post but no "is thinking…" status.
+thread there he stays out until you tag him in a reply; after that he answers every reply in that
+thread, and only there. Your untagged reply under a post of his own still reaches him, and he
+answers it at the top level. Top-level answers show 👀 on your post but no "is thinking…" status.
 
 Cody runs on the lab with a shell, so only people listed under `users:` in `slack.yaml` can wake
 him or any other agent; anyone else's tag stays plain text. Map a private channel of people you

@@ -22,6 +22,7 @@ type Cody interface {
 type Letter struct {
 	Message bus.Message `json:"message"`
 	Context string      `json:"context,omitempty"`
+	InChat  bool        `json:"in_chat,omitempty"`
 	Memory  string      `json:"memory,omitempty"`
 	Report  int64       `json:"report,omitempty"`
 }

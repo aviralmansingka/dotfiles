@@ -1249,6 +1249,7 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 		l := look{grouped: grouped, selected: i == m.mainCur && i < len(m.items), focused: focused}
 		if inChannel {
 			l.summary = m.summary(it, m.newReplies(it), max(1, w-gutter(w)-1))
+			l.quote = m.quoteOf(it, max(1, w-gutter(w)-1))
 		} else {
 			l.tail = append(l.tail, m.pal.fg(m.pal.muted).Render("#"+it.msg.Channel))
 			if it.msg.Re != 0 {
@@ -1370,6 +1371,13 @@ func (m *Model) quote(id int64, byID map[int64]bus.Message, w int) string {
 		name = ansi.Truncate(name, max(4, room), "…")
 	}
 	return bar + m.pal.fg(m.pal.text).Bold(true).Render(name+":") + m.pal.fg(m.pal.muted).Render(" "+firstLine(q.Text))
+}
+
+func (m *Model) quoteOf(it item, w int) string {
+	if it.msg.ReplyTo == 0 {
+		return ""
+	}
+	return m.quote(it.msg.ReplyTo, it.quoted, w)
 }
 
 // plural is "1 reply", "0 replies", "2 replies".
