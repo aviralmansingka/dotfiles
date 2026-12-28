@@ -381,6 +381,10 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 			ac.Model, ac.PromptFile = w.Model, ""
 		}
 	}
+	if j.Report != 0 {
+		d.report(ctx, j, ac, started, end)
+		return
+	}
 	if live, err := d.store.Live(ctx, j.Actor); err == nil && live {
 		end("skipped", "a live session holds the actor")
 		return
@@ -425,20 +429,7 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		}
 		end("failed", reason)
 	}
-	again := func(err error) {
-		if ctx.Err() != nil {
-			d.store.RetryDispatch(context.Background(), j.ID, time.Now(), "interrupted")
-			return
-		}
-		reason := oneLine(err.Error())
-		if j.Tries < d.cfg.Tries {
-			at := time.Now().Add(d.cfg.Backoff << (j.Tries - 1))
-			d.store.RetryDispatch(context.Background(), j.ID, at, reason)
-			d.logf("job %d %s #%d: try %d failed, retry at %s: %s", j.ID, j.Actor, j.Message, j.Tries, at.Format(time.TimeOnly), reason)
-			return
-		}
-		giveUp(reason)
-	}
+	again := func(err error) { d.again(ctx, j, err, giveUp) }
 	if d.Panes != nil && crew.Harness == "pi" && crew.Session != "" && crew.Unavailable == "" {
 		if err := (handoff{d, j}).seat(ctx, m.Channel, crew); err != nil {
 			again(err)
@@ -504,6 +495,21 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		})
 	}
 	end("done", fmt.Sprintf("replied #%d with %s in %s", posted.Message.ID, ac.Harness, time.Since(started).Round(time.Millisecond)))
+}
+
+func (d *Dispatcher) again(ctx context.Context, j bus.DispatchJob, err error, giveUp func(reason string)) {
+	if ctx.Err() != nil {
+		d.store.RetryDispatch(context.Background(), j.ID, time.Now(), "interrupted")
+		return
+	}
+	reason := oneLine(err.Error())
+	if j.Tries < d.cfg.Tries {
+		at := time.Now().Add(d.cfg.Backoff << (j.Tries - 1))
+		d.store.RetryDispatch(context.Background(), j.ID, at, reason)
+		d.logf("job %d %s #%d: try %d failed, retry at %s: %s", j.ID, j.Actor, j.Message, j.Tries, at.Format(time.TimeOnly), reason)
+		return
+	}
+	giveUp(reason)
 }
 
 func (d *Dispatcher) delegation(ctx context.Context, j bus.DispatchJob) (bus.Delegation, bool) {

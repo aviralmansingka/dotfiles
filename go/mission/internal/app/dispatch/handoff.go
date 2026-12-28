@@ -60,19 +60,25 @@ func (d handoff) hail(ctx context.Context, thread []bus.Message, m bus.Message, 
 	if err != nil || sess.Session != tab.Session {
 		sess.LastMessage = 0
 	}
-	file := filepath.Join(tab.Spool, strconv.FormatInt(m.ID, 10)+".json")
-	if err := post(file, Letter{Message: m, Context: soFar(d.job, thread, m, sess.LastMessage)}); err != nil {
-		return err
-	}
-	err = d.pickedUp(rctx, func() (bool, error) {
-		_, err := os.Stat(file)
-		return !errors.Is(err, os.ErrNotExist), nil
-	})
-	if err != nil {
-		os.Remove(file)
+	if err := d.deliver(rctx, tab, Letter{Message: m, Context: soFar(d.job, thread, m, sess.LastMessage)}); err != nil {
 		return err
 	}
 	return d.insist(d.job, "session", func(ctx context.Context) error {
 		return d.store.SetDispatchSession(ctx, bus.DispatchSession{Actor: d.job.Actor, Thread: d.job.Thread, Harness: "pi", Session: tab.Session, LastMessage: m.ID})
 	})
+}
+
+func (d handoff) deliver(ctx context.Context, tab Tab, l Letter) error {
+	file := filepath.Join(tab.Spool, strconv.FormatInt(l.Message.ID, 10)+".json")
+	if err := post(file, l); err != nil {
+		return err
+	}
+	err := d.pickedUp(ctx, func() (bool, error) {
+		_, err := os.Stat(file)
+		return !errors.Is(err, os.ErrNotExist), nil
+	})
+	if err != nil {
+		os.Remove(file)
+	}
+	return err
 }
