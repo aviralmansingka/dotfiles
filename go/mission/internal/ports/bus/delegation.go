@@ -62,7 +62,7 @@ func CheckDelegationSource(m Message, sender string) error {
 	}
 	commander, ok := ConversationWith(m.Channel, m.Re, m.Author)
 	if !ok {
-		return fmt.Errorf("%w: message #%d is not a person's request in the %s channel", ErrForbidden, m.ID, CommanderChannel)
+		return fmt.Errorf("%w: message #%d is not a person's request in a commander's chat", ErrForbidden, m.ID)
 	}
 	if sender != commander {
 		return fmt.Errorf("%w: only %s may delegate message #%d", ErrForbidden, commander, m.ID)

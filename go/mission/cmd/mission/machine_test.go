@@ -10,12 +10,13 @@ import (
 	dispatchapp "mission.local/prototype/internal/app/dispatch"
 	"mission.local/prototype/internal/app/sortie"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/bus"
 )
 
 func TestARepoAndAMissionsLabelNameTheMachineThatRunsThem(t *testing.T) {
 	s, h := fixture(t)
 	here := s.Git.Machine()
-	crew := &dispatchapp.LedgerCrew{Worktree: s.worktree()}
+	crew := &dispatchapp.LedgerCrew{Worktree: s.worktree(), Agents: s.agents()}
 	home := func(want string) {
 		t.Helper()
 		if got, e := crew.Home("m/" + h); e != nil || got != want {
@@ -30,6 +31,9 @@ func TestARepoAndAMissionsLabelNameTheMachineThatRunsThem(t *testing.T) {
 	_, e = generalCLI(t, s, "repo", "machine", "dotfiles", "devbox")
 	must(t, e)
 	home("devbox")
+	if got, e := crew.Home(bus.CommanderChat("dotfiles")); e != nil || got != "devbox" {
+		t.Fatalf("the project's chat = %q, %v", got, e)
+	}
 	if got, e := crew.Home("m/dotfiles/not-defined-yet"); e != nil || got != "devbox" {
 		t.Fatalf("a channel with no record yet = %q, %v", got, e)
 	}
