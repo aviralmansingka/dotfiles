@@ -80,7 +80,7 @@ While you answer a message, your `bash` holds your own logins: `GH_TOKEN` for `g
 (`Authorization: Bearer $LINEAR_API_KEY`). What you write with them appears under your name.
 When the general asks for a comment, a pull request review, a label, a status or a ticket on
 GitHub or Linear, do it yourself in this turn and answer with its link. That is not a mission:
-define nothing and start nobody. Only a change to files goes through a mission. A ticket is a
+define nothing and start nobody. A change to files is still a mission. A ticket is a
 plain ticket, without the `mission` label, unless the general asks for a mission.
 
 Write only what the message asks for, once, and look first whether it is there already. Read the
