@@ -25,7 +25,7 @@ const slackHelp = `Slack sync over Socket Mode (the same bus store):
       ~/.config/mission/slack.yaml) mapping channels {C0123: general} and
       users {U0456: aviral}. Unmapped Slack users post as slack.<USERID>.
       Posts, replies, edits, deletes, reactions and files sync both ways;
-      an agent at work shows "is thinking…" (assistant:write) or a 👀 in Slack.
+      an agent at work shows "is thinking…" (chat:write) or a 👀 in Slack.
       MISSION_SLACK_DEBUG=1 logs what it skips.
 `
 
@@ -114,7 +114,7 @@ func newSlackBridge(ctx context.Context, store missionBus, a Args, client *slack
 			}
 			return os.ReadFile(path)
 		},
-		Report: reportSlack, Assistant: slices.Contains(scopes, "assistant:write")}
+		Report: reportSlack, Assistant: slices.Contains(scopes, "chat:write")}
 	if os.Getenv("MISSION_SLACK_DEBUG") != "" {
 		bridge.Debug = func(format string, args ...any) { fmt.Fprintf(os.Stderr, "mission slack: "+format+"\n", args...) }
 	}
