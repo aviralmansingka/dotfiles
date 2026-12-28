@@ -167,10 +167,11 @@ elif "doctor" in args:
         except Exception:
             pass
     fail_at = read_int("doctor-fail-at")
+    fail_from = read_int("doctor-fail-from")
     tracker_at = read_int("tracker-fail-at")
     checks = [
         {"name": "bus", "ok": True, "detail": "ok"},
-        {"name": "post", "ok": not (fail_at and count == fail_at), "detail": "ok"},
+        {"name": "post", "ok": not (fail_at and count == fail_at) and not (fail_from and count >= fail_from), "detail": "ok"},
         {"name": "trackers", "ok": not (tracker_at and count == tracker_at), "detail": "ok"},
     ]
     print(json.dumps({"ok": True, "data": {"checks": checks}}))
@@ -1255,6 +1256,29 @@ test_slow_service_does_not_roll_back() {
     fail "$t" "deployed is not $c1"
   elif grep -q 'rolling back' "$ROOT/out"; then
     fail "$t" "rolled back"
+  else
+    pass "$t"
+  fi
+
+  setup_case brokenservice
+  c1="$(add_commit c1 go/mission/main.go)"
+  clear_checks
+  set_check "$c1" completed success 0
+  printf '2\n' >"$FAKE_DIR/doctor-fail-from"
+  mkdir -p "$ROOT/state-homelab"
+  printf '%s\n' "$BASE" >"$ROOT/state-homelab/deployed"
+  TEST_HEALTH_WAIT=1 run_deploy homelab
+  t="a service that stays broken still rolls back when the wait is over"
+  if [ "$RC" -eq 0 ]; then
+    fail "$t" "deploy succeeded"
+  elif [ "$(cat "$FAKE_DIR/doctor-count")" -lt 4 ]; then
+    fail "$t" "did not repeat the check"
+  elif [ "$(cat "$ROOT/state-homelab/deployed")" != "$BASE" ]; then
+    fail "$t" "deployed moved"
+  elif [ "$(git -C "$ROOT/checkout" rev-parse HEAD)" != "$BASE" ]; then
+    fail "$t" "checkout not restored"
+  elif ! grep -q 'doctor check failed: post' "$ROOT/out"; then
+    fail "$t" "no reason: $(cat "$ROOT/out")"
   else
     pass "$t"
   fi
