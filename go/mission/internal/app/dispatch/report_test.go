@@ -46,8 +46,13 @@ func (f *dispatchFixture) minutePasses() {
 
 func (f *dispatchFixture) reports() []bus.Message {
 	f.t.Helper()
-	ms, err := f.store.Read(context.Background(), bus.ReadFilter{Channel: bus.CommanderChannel, Labels: map[string]string{"kind": bus.KindReport}, Limit: 100})
+	ms, err := f.store.Read(context.Background(), bus.ReadFilter{Labels: map[string]string{"kind": bus.KindReport}, Limit: 100})
 	must(f.t, err)
+	for _, m := range ms {
+		if e := bus.ReportedEvents(m)[0]; !strings.EqualFold(m.Channel, "comms/"+strings.Split(e.Mission, "/")[0]) {
+			f.t.Fatalf("the report of %s is in %s", e.Mission, m.Channel)
+		}
+	}
 	return ms
 }
 
@@ -98,7 +103,7 @@ func TestAReportAndTheNextMessageShareOneSession(t *testing.T) {
 	f.event("Widgets", "widgets/login", bus.ReportSucceeded)
 	f.minutePasses()
 	f.once()
-	f.say(bus.CommanderChannel, "good, what is next?")
+	f.say(bus.CommanderChat("Widgets"), "good, what is next?")
 	f.once()
 	runs := f.runs()
 	if len(runs) != 2 || runs[0].flag("--session") == "" || runs[0].flag("--session") != runs[1].flag("--session") {

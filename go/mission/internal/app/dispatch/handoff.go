@@ -57,7 +57,7 @@ func (d handoff) hail(ctx context.Context, thread []bus.Message, m bus.Message, 
 	if err != nil {
 		return err
 	}
-	sess, err := d.store.DispatchSession(ctx, d.job.Actor, d.job.Thread)
+	sess, err := d.store.DispatchSession(ctx, d.job.Actor, conversation(d.job))
 	if err != nil || sess.Session != tab.Session {
 		sess.LastMessage = 0
 	}
@@ -65,7 +65,7 @@ func (d handoff) hail(ctx context.Context, thread []bus.Message, m bus.Message, 
 		return err
 	}
 	return d.insist(d.job, "session", func(ctx context.Context) error {
-		return d.store.SetDispatchSession(ctx, bus.DispatchSession{Actor: d.job.Actor, Thread: d.job.Thread, Harness: "pi", Session: tab.Session, LastMessage: m.ID})
+		return d.store.SetDispatchSession(ctx, bus.DispatchSession{Actor: d.job.Actor, Thread: conversation(d.job), Harness: "pi", Session: tab.Session, LastMessage: m.ID})
 	})
 }
 

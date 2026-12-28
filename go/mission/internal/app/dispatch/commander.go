@@ -75,6 +75,9 @@ func (t *Tabs) about(channel, cwd string) (mission.Record, error) {
 		r.Mission.Repo, _, _ = strings.Cut(handle, "/")
 		return r, nil
 	}
+	if r, ok, err := t.Seats.Chatting(channel); ok || err != nil {
+		return r, err
+	}
 	repos, err := t.Repos()
 	for _, repo := range repos {
 		if cwd != "" && sameDir(repo.Bindings[t.Machine], cwd) {

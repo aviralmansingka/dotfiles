@@ -132,8 +132,8 @@ func TestDecisionClimbs(t *testing.T) {
 		t.Fatalf("captain escalation must tag commander in the same thread: %+v", second)
 	}
 	third := ask("commander", "general")
-	if third.Message.Re != 0 || third.Message.Channel != "commander" || !slices.Contains(third.Message.Mentions, "ledger-test") {
-		t.Fatalf("general escalation must be a commander root tagging the human: %+v", third)
+	if third.Message.Re != 0 || third.Message.Channel != "comms/dotfiles" || !slices.Contains(third.Message.Mentions, "ledger-test") {
+		t.Fatalf("general escalation must be a root in the project's chat tagging the human: %+v", third)
 	}
 	for _, text := range []string{question, optionA, optionB, "Recommendation", strconv.FormatInt(root, 10)} {
 		if !strings.Contains(third.Message.Text, text) {

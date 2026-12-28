@@ -59,15 +59,16 @@ func (d reporting) run(ctx context.Context, j bus.DispatchJob, ac Actor, started
 		d.logf("job %d %s #%d: report %d handed to the commander's Rex tab in %s", j.ID, j.Actor, j.Message, r.ID, time.Since(started).Round(time.Millisecond))
 		return
 	}
-	sess, err := d.store.DispatchSession(ctx, j.Actor, j.Thread)
+	chat := bus.CommanderChat(r.Project)
+	sess, err := d.store.DispatchSession(ctx, j.Actor, bus.ConversationID(chat))
 	if err != nil || sess.Harness != ac.Harness {
-		sess = bus.DispatchSession{Actor: j.Actor, Thread: j.Thread, Harness: ac.Harness}
+		sess = bus.DispatchSession{Actor: j.Actor, Thread: bus.ConversationID(chat), Harness: ac.Harness}
 	}
 	ask := brief.Report(r) + "\nPrint only the report: mission dispatch posts your output as you.\n"
 	if persona := d.cfg.personas[ac.PromptFile]; sess.Session == "" && persona != "" {
 		ask = persona + "\n\n" + ask
 	}
-	rctx, stop := d.beating(ctx, j, bus.CommanderChat(r.Project))
+	rctx, stop := d.beating(ctx, j, chat)
 	text, session, err := d.exec(rctx, ac, j, "m/"+r.Events[0].Mission, sess, ask)
 	stop()
 	if err == nil {

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"mission.local/prototype/internal/ports/bus"
 )
 
 type fakeCody struct {
@@ -77,5 +79,31 @@ func TestDispatchTakesBackALetterNobodyReads(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(cody.tab.Spool); len(left) != 0 {
 		t.Fatalf("the letter waits for the next commander: %v", left)
+	}
+}
+
+func TestDispatchKeepsEachProjectsChatApart(t *testing.T) {
+	f := newDispatchFixture(t, "commander")
+	control, vault := bus.CommanderChat("Mission Control"), bus.CommanderChat("vault")
+	f.say(control, "the build is red")
+	f.once()
+	f.say(vault, "sort my notes")
+	f.once()
+	f.say(control, "and now?")
+	f.once()
+	runs := f.runs()
+	if len(runs) != 3 {
+		t.Fatalf("runs = %+v", runs)
+	}
+	for _, chat := range []string{control, vault} {
+		sess, err := f.store.DispatchSession(context.Background(), "aviral/commander", bus.ConversationID(chat))
+		must(t, err)
+		if sess.Session == "" {
+			t.Fatalf("%s has no session", chat)
+		}
+	}
+	briefs := f.briefs()
+	if len(briefs) != 2 || !strings.Contains(briefs[0], "the build is red") || !strings.Contains(briefs[1], "sort my notes") || strings.Contains(briefs[1], "the build is red") {
+		t.Fatalf("briefs = %q", briefs)
 	}
 }

@@ -35,7 +35,7 @@ wait /✓ decided/
 expect-not /◆ decision/
 capture j1-thread
 
-run mission read commander --label kind=answer --as ""
+run mission read comms/sandbox --label kind=answer --as ""
 expect-run /"mission.pick": "2"/
 expect-run /2\. A JSON body\\n\\nKeep the text fallback\./
 run mission steps sandbox/decisions --record --as "" | jq -r '[.. | objects | select(.type? == "decision") | .summary] | first'

@@ -107,14 +107,21 @@ func RunCommanderConversation(t *testing.T, s bus.Store, q bus.DispatchQueue) {
 	for _, a := range []string{"ana/commander", "ana/captain-x"} {
 		noErr(t, s.RegisterActor(ctx, a, ""))
 	}
+	for _, chat := range []string{bus.CommanderChannel, bus.CommanderChat("Mission Control")} {
+		t.Run(chat, func(t *testing.T) { runCommanderChat(t, s, q, chat) })
+	}
+}
+
+func runCommanderChat(t *testing.T, s bus.Store, q bus.DispatchQueue, chat string) {
+	ctx := context.Background()
 	floor := ok(q.DispatchFloor(ctx)).get(t)
-	top := post(t, s, bus.PostInput{Channel: "commander", Author: "ana", Text: "what's running?"})
-	post(t, s, bus.PostInput{Channel: "commander", Author: "ana/captain-x", Text: "S02 is green"})
-	post(t, s, bus.PostInput{Channel: "commander", Author: "bo", Text: "hello?"})
+	top := post(t, s, bus.PostInput{Channel: chat, Author: "ana", Text: "what's running?"})
+	post(t, s, bus.PostInput{Channel: chat, Author: "ana/captain-x", Text: "S02 is green"})
+	post(t, s, bus.PostInput{Channel: chat, Author: "bo", Text: "hello?"})
 	post(t, s, bus.PostInput{Channel: "general", Author: "ana", Text: "lunch?"})
-	post(t, s, bus.PostInput{Channel: "commander", Re: top.ID, Author: "ana", Text: "who owns it?"})
-	tag := post(t, s, bus.PostInput{Channel: "commander", Re: top.ID, Author: "ana", Text: "@commander anything blocking?", Mentions: []string{"ana/commander"}})
-	next := post(t, s, bus.PostInput{Channel: "commander", Author: "ana", Text: "and the deploy?"})
+	post(t, s, bus.PostInput{Channel: chat, Re: top.ID, Author: "ana", Text: "who owns it?"})
+	tag := post(t, s, bus.PostInput{Channel: chat, Re: top.ID, Author: "ana", Text: "@commander anything blocking?", Mentions: []string{"ana/commander"}})
+	next := post(t, s, bus.PostInput{Channel: chat, Author: "ana", Text: "and the deploy?"})
 	if n := ok(q.QueueDispatch(ctx, floor)).get(t); n != 3 {
 		t.Fatalf("queued %d jobs, want 3", n)
 	}
@@ -130,6 +137,7 @@ func RunCommanderConversation(t *testing.T, s bus.Store, q bus.DispatchQueue) {
 	if len(rest) != 1 || rest[0].Thread != 0 || rest[0].Message != next.ID {
 		t.Fatalf("claimed %+v, want the next top-level post", rest)
 	}
+	noErr(t, q.EndDispatch(ctx, rest[0].ID, "done", ""))
 	if got := ok(q.DispatchSession(ctx, "ana/commander", 0)).get(t); got.Session != "s1" || got.LastMessage != top.ID {
 		t.Fatalf("top-level session = %+v", got)
 	}

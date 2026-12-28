@@ -101,7 +101,7 @@ func (d *Delegator) Delegate(ctx context.Context, in DelegateInput) (DelegateOut
 			return DelegateOutcome{}, ledger.BusError(qerr)
 		}
 		out := DelegateOutcome{Source: in.Source, State: "clarify", Candidates: ambiguous.candidates, Question: qid}
-		return out, mission.Problem("ambiguous_target", "%v for request #%d; asked in the %s channel and sent nothing", ambiguous, in.Source, bus.CommanderChannel)
+		return out, mission.Problem("ambiguous_target", "%v for request #%d; asked in the request's chat and sent nothing", ambiguous, in.Source)
 	}
 	if err != nil {
 		return DelegateOutcome{}, err
@@ -136,8 +136,12 @@ func outcomeFrom(res bus.DelegationResult) DelegateOutcome {
 
 func (d *Delegator) clarify(ctx context.Context, source int64, sender string, ambiguous *ambiguousError) (int64, error) {
 	text := fmt.Sprintf("Which mission do you mean for request #%d: %s? Nothing was sent.", source, strings.Join(ambiguous.candidates, ", "))
+	request, err := requested(ctx, d.Store, source)
+	if err != nil {
+		return 0, err
+	}
 	p, err := d.Store.Post(ctx, bus.PostInput{
-		Channel:        bus.CommanderChannel,
+		Channel:        request.Channel,
 		Author:         sender,
 		Text:           text,
 		Labels:         map[string]string{"kind": "delegation-clarify"},

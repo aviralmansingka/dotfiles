@@ -36,7 +36,7 @@ func RunReports(t *testing.T, s bus.Store, q bus.DispatchQueue, r, other bus.Rep
 	}
 	chat := func() (out []bus.Message) {
 		t.Helper()
-		for _, m := range ok(s.Read(ctx, bus.ReadFilter{Channel: bus.CommanderChannel, Limit: 1000})).get(t) {
+		for _, m := range ok(s.Read(ctx, bus.ReadFilter{Channel: bus.CommanderChat("dotfiles"), Limit: 1000})).get(t) {
 			if m.Labels["kind"] == bus.KindReport {
 				out = append(out, m)
 			}
@@ -97,7 +97,7 @@ func RunReports(t *testing.T, s bus.Store, q bus.DispatchQueue, r, other bus.Rep
 		t.Errorf("an event nobody reports: err = %v", err)
 	}
 
-	ask := post(t, s, bus.PostInput{Channel: bus.CommanderChannel, Author: "ana", Text: "what's running?"})
+	ask := post(t, s, bus.PostInput{Channel: bus.CommanderChat("dotfiles"), Author: "ana", Text: "what's running?"})
 	ok(q.QueueDispatch(ctx, floor)).get(t)
 	talk := ok(bus.ClaimDispatch(ctx, q, 10, time.Hour, nil)).get(t)
 	if len(talk) != 1 || talk[0].Message != ask.ID {
