@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"time"
@@ -72,6 +73,7 @@ const (
 	entryClones
 	entryMissions
 	entryTickets
+	entryCommsMission
 )
 
 // sideRow is one sidebar line. Inbox, Tasks, channels and section
@@ -90,6 +92,7 @@ type sideRow struct {
 	archived bool
 	finished bool
 	status   string
+	waiting  int
 }
 
 func (r sideRow) selectable() bool { return r.kind != entryHeading }
@@ -142,6 +145,8 @@ type item struct {
 	unread       bool
 	unseen       int // unread replies in a Threads row
 	watched      bool
+	card         string
+	stub         bool
 }
 
 // posted is one message of the open channel: enough to decide how far the
@@ -368,6 +373,7 @@ type Model struct {
 	// applied as rows are drawn, since a lapsing lease moves a task between
 	// tabs with no event. allTasks feed the sidebar count and the needs.
 	msn     missionsState
+	comms   commsState
 	tickets ticketsState
 
 	tasksSrc    TaskSource
@@ -633,6 +639,7 @@ func (m *Model) pruneFolds() bool {
 	for _, sec := range buildSections(m.channels, m.book) {
 		keys[sec.Key] = true
 	}
+	keys[commsSection] = true
 	pruned := false
 	for k := range m.folded {
 		if !keys[k] {
@@ -945,6 +952,9 @@ func groupThreads(msgs []bus.Message, actor string) []item {
 // being written belongs to the thread it was started in: syncDrafts puts
 // the Reply composer on the new thread's own draft.
 func (m *Model) loadThread() tea.Cmd {
+	if cmd, ok := m.loadCommsThread(); ok {
+		return cmd
+	}
 	m.thread, m.threadCur, m.threadID = nil, 0, 0
 	m.arrivedThread = map[int64]bool{}
 	if m.view.kind == entryTasks {
@@ -963,8 +973,12 @@ func (m *Model) readThread(refresh bool) tea.Cmd {
 	}
 	m.seq++
 	ctx, s, id, seq := m.ctx, m.store, m.threadID, m.seq
+	f := bus.ReadFilter{Thread: id}
+	if h := m.commsMission(); h != "" {
+		f = bus.ReadFilter{Channel: "m/" + h, Before: math.MaxInt64, Limit: missionPage}
+	}
 	return func() tea.Msg {
-		msgs, err := chatMessages(ctx, s, bus.ReadFilter{Thread: id})
+		msgs, err := chatMessages(ctx, s, f)
 		return threadMsg{seq: seq, id: id, refresh: refresh, msgs: msgs, err: err}
 	}
 }
@@ -1025,6 +1039,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if read := m.readThreadInbox(); read != nil {
 		cmd = tea.Batch(cmd, read)
 	}
+	cmd = tea.Batch(cmd, m.markMissionRead())
 	if mark := m.markRead(); mark != nil {
 		m.sync() // the sidebar count changed
 		cmd = tea.Batch(cmd, mark)
@@ -1091,7 +1106,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case startMsg:
 		m.errs[srcLive] = v.err
 		m.head, m.rev = v.head, v.rev
-		return tea.Batch(m.loadSidebar(), m.loadTypers(), m.loadSchedules(), m.watch(v.rev))
+		return tea.Batch(m.loadSidebar(), m.loadTypers(), m.loadSchedules(), m.loadAsks(), m.watch(v.rev))
 	case heldQuitMsg:
 		m.quitting = true
 		m.flash = "sending your last message; quit again to drop it"
@@ -1099,6 +1114,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.applyLive(v)
 	case decisionsMsg:
 		return m.applyDecisions(v)
+	case commsAsksMsg:
+		return m.applyAsks(v)
 	case decisionContextMsg:
 		if m.decisions != nil {
 			m.decisions.context[v.id] = v.msgs
@@ -1188,6 +1205,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		keep := v.id // a reply opens with itself selected
+		m.comms.loaded = v.id
+		if v.id < 0 && len(v.msgs) > 0 {
+			keep = v.msgs[len(v.msgs)-1].ID
+		}
 		if v.refresh && len(m.thread) > 0 {
 			keep = m.thread[m.threadCur].ID
 			// At the bottom, the selection follows a new reply down so it
@@ -1198,6 +1219,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				if msg.ID <= newest {
 					continue
 				}
+				m.startReveal(msg)
 				if atBottom {
 					keep = msg.ID
 				} else if msg.Author != m.actor {
@@ -1292,7 +1314,7 @@ func (m *Model) applyLive(v liveMsg) tea.Cmd {
 	m.errs[srcLive] = nil
 	after := m.head
 	m.head, m.rev = max(m.head, v.head), max(m.rev, v.rev)
-	return tea.Batch(m.loadSidebar(), m.loadItems(true), m.readThread(true), m.loadTypers(), m.loadSchedules(), m.watch(m.rev), m.checkMentions(after, m.head), m.loadDecisions())
+	return tea.Batch(m.loadSidebar(), m.loadItems(true), m.readThread(true), m.loadTypers(), m.loadSchedules(), m.watch(m.rev), m.checkMentions(after, m.head), m.loadDecisions(), m.loadAsks())
 }
 
 // applyItems installs the main pane's rows. A fresh channel load selects the
@@ -1308,10 +1330,19 @@ func (m *Model) applyItems(v itemsMsg) tea.Cmd {
 		m.loading = false
 		return nil
 	}
+	if m.onComms() {
+		v.items = m.withCards(v.items)
+	}
 	if v.refresh && !m.loading {
-		selected, newest := int64(0), int64(0)
+		var selected item
+		newest := int64(0)
 		if len(m.items) > 0 {
-			selected, newest = m.items[m.mainCur].msg.ID, m.items[len(m.items)-1].msg.ID
+			selected, newest = m.items[m.mainCur], m.items[len(m.items)-1].msg.ID
+		}
+		for _, it := range v.items {
+			if m.view.kind == entryChannel && it.msg.ID > newest {
+				m.startReveal(it.msg)
+			}
 		}
 		if m.newFrom == 0 && m.view.kind == entryChannel && !m.watchingBottom() {
 			for _, it := range v.items {
@@ -1334,12 +1365,7 @@ func (m *Model) applyItems(v itemsMsg) tea.Cmd {
 		m.items, m.posts = v.items, v.posts
 		m.marked = max(m.marked, v.readPos)
 		m.seenBase = max(m.seenBase, v.readPos)
-		m.mainCur = clampMove(0, 0, len(m.items))
-		for i, it := range m.items {
-			if it.msg.ID == selected {
-				m.mainCur = i
-			}
-		}
+		m.mainCur = m.rowFor(selected)
 		if follow {
 			m.mainCur = len(m.items) - 1
 		}
@@ -1553,6 +1579,12 @@ func (m *Model) rebuildSide() tea.Cmd {
 	if len(m.schedules) > 0 || m.view.kind == entryScheduled {
 		m.side = append(m.side, sideRow{kind: entryScheduled, label: "Scheduled", count: len(m.schedules)})
 	}
+	if rows := m.commsSide(); len(rows) > 0 {
+		if len(m.side) > 0 {
+			m.side = append(m.side, sideRow{kind: entryHeading})
+		}
+		m.side = append(m.side, rows...)
+	}
 	for _, sec := range m.sections() {
 		folded := m.folded[sec.Key]
 		if len(m.side) > 0 {
@@ -1608,6 +1640,9 @@ func (m *Model) rebuildSide() tea.Cmd {
 					first = view{kind: entryChannel, path: want}
 				}
 			}
+		}
+		if last := (view{entryChannel, m.last}); isComms(last) {
+			first = last
 		}
 		// A saved inbox, threads or tasks view opens over the channel.
 		for _, v := range []view{{kind: entryInbox}, {kind: entryThreads}, {kind: entryTasks}, {kind: entryMissions}, {kind: entryTickets}} {
@@ -1831,6 +1866,9 @@ func (m *Model) do(act action) tea.Cmd {
 	}
 	switch act {
 	case actAnswer:
+		if m.onComms() && m.screen() != screenThread {
+			return m.answerComms()
+		}
 		return m.answerMessage()
 	case actMaximize:
 		if m.maxable() {
@@ -1882,7 +1920,7 @@ func (m *Model) back() tea.Cmd {
 	case screenDrawer:
 		m.focus = PaneMain
 		return nil
-	case screenThread, screenTaskCard:
+	case screenThread, screenTaskCard, screenCommsMission:
 		return m.toggleThread()
 	case screenEdits:
 		m.msn.edits = false
@@ -2030,6 +2068,9 @@ func (m *Model) open() tea.Cmd {
 			}
 			return m.toggleFold(m.side[m.sideCur].path)
 		}
+		if m.sideCur < len(m.side) && m.side[m.sideCur].kind == entryCommsMission {
+			return m.openCommsMission(m.side[m.sideCur].path)
+		}
 		m.focus = PaneMain
 	case PaneMain:
 		if m.view.kind == entryProjects {
@@ -2056,6 +2097,10 @@ func (m *Model) open() tea.Cmd {
 		if m.view.kind == entryInbox || m.view.kind == entryThreads || m.view.kind == entryFollowThread {
 			return m.openInboxEntry()
 		}
+		if card := m.items[m.mainCur].card; card != "" {
+			return m.openCommsMission(card)
+		}
+		m.comms.mission = ""
 		m.threadOpen, m.focus = true, PaneThread
 		return m.loadThread()
 	}
@@ -2081,7 +2126,7 @@ func (m *Model) toggleFinishedChannels(path string) tea.Cmd {
 }
 
 func (m *Model) nextUnread() tea.Cmd {
-	order := channelOrder(m.sections())
+	order := append(m.commsOrder(), channelOrder(m.sections())...)
 	n := len(order)
 	pos := slices.IndexFunc(order, func(c sectionChannel) bool { return m.view.kind == entryChannel && c.Path == m.view.path })
 	for step := 1; step <= n; step++ {
@@ -2167,7 +2212,7 @@ func (m *Model) moveBy(delta int) tea.Cmd {
 func (m *Model) moveSide(next int) tea.Cmd {
 	m.sideCur = next
 	r := m.side[next]
-	if r.kind == entryGroup || r.view() == m.view {
+	if r.kind == entryGroup || r.kind == entryCommsMission || r.view() == m.view {
 		return nil // a section header only folds; it opens no view
 	}
 	// A preview closes the thread pane, so it never shows another
