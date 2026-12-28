@@ -973,7 +973,8 @@ finishes a prompt, a drag scrolls and a tap outside closes. Holding an empty spo
 the screen's `space` menu.
 
 The terminal app opens the on-screen keyboard, not holotable. In the Rex app, turn on
-Settings > Keyboard > Open Keyboard Manually so that taps leave it down. Inside Rex,
+Settings > Keyboard > Open Keyboard Manually so that taps leave it down, and Settings > General >
+Remote Control so that it lets holotable move the keyboard. Inside Rex,
 holotable then asks the attached app to show the keyboard when a tap starts text and to hide it
 when the text is done. Over plain SSH in another app, only that app decides.
 

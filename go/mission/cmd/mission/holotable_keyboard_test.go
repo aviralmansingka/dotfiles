@@ -11,6 +11,7 @@ import (
 type keyboardRex struct {
 	mu   sync.Mutex
 	down bool
+	off  bool
 	did  []string
 }
 
@@ -34,6 +35,9 @@ func (r *keyboardRex) Call(method string, a map[string]any) (map[string]any, err
 		if a["client_id"] == "client:mac" {
 			return nil, errors.New("not_supported")
 		}
+		if r.off {
+			return nil, errors.New("refused: Remote Control is off")
+		}
 		r.did = append(r.did, a["client_id"].(string)+" "+a["action"].(string))
 		return map[string]any{}, nil
 	}
@@ -50,6 +54,12 @@ func TestKeyboardAsksThePhoneOnThisSession(t *testing.T) {
 	if want := []string{"client:phone client.keyboard.show", "client:phone client.keyboard.hide"}; !slices.Equal(r.did, want) {
 		t.Fatalf("rex did %v, want %v", r.did, want)
 	}
+	r.off = true
+	if !k.Show(true) {
+		t.Fatal("a refusal was not reported")
+	}
 	r.down = true
-	k.Show(true)
+	if k.Show(true) {
+		t.Fatal("a missing Rex server counts as a refusal")
+	}
 }

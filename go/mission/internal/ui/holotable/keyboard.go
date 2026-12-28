@@ -2,7 +2,9 @@ package holotable
 
 import tea "charm.land/bubbletea/v2"
 
-type Keyboard interface{ Show(on bool) }
+type Keyboard interface{ Show(on bool) (refused bool) }
+
+type keyboardMsg struct{ refused bool }
 
 func WithKeyboard(k Keyboard) Option { return func(m *Model) { m.keyboard = k } }
 
@@ -34,7 +36,6 @@ func (m *Model) followKeyboard() tea.Cmd {
 	m.keyboardOn = on
 	k := m.keyboard
 	return func() tea.Msg {
-		k.Show(on)
-		return nil
+		return keyboardMsg{k.Show(on)}
 	}
 }

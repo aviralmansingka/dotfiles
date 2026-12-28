@@ -3,6 +3,7 @@ case "$*" in
 *target.resolve*) echo '{"results":[{"target":{"session_id":"session:1"}}]}' ;;
 *session.view*) echo '{"windows":[{"window_id":"window:1","layers":[{"blocks":[{"block_id":"block:1"}]}]}]}' ;;
 *client.list*) echo '{"clients":[{"client_id":"client:phone"}]}' ;;
+*client.keyboard.*) [ -z "${REX_REFUSES:-}" ] || { echo "refused: Remote Control is off" >&2; exit 1; } ;;&
 *client.keyboard.show*) tmux -S "$TOUCH_TMUX" set -g @keyboard '#[bg=green,fg=black] keyboard up ' && echo '{}' ;;
 *client.keyboard.hide*) tmux -S "$TOUCH_TMUX" set -g @keyboard ' keyboard away ' && echo '{}' ;;
 *) exit 1 ;;

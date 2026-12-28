@@ -8,9 +8,15 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 )
 
-type fakeKeyboard struct{ calls []bool }
+type fakeKeyboard struct {
+	calls   []bool
+	refuses bool
+}
 
-func (k *fakeKeyboard) Show(on bool) { k.calls = append(k.calls, on) }
+func (k *fakeKeyboard) Show(on bool) bool {
+	k.calls = append(k.calls, on)
+	return k.refuses
+}
 
 func (k *fakeKeyboard) take() []bool {
 	got := k.calls
@@ -348,5 +354,26 @@ func TestHoldingAnEmptySpotOpensTheScreensMenu(t *testing.T) {
 	touch(t, m, longPressSteps(20, 24)...)
 	if m.actions == nil || !strings.Contains(frameText(m), "New project…") {
 		t.Fatalf("no menu:\n%s", frameText(m))
+	}
+}
+
+func TestARefusedKeyboardSaysWhatToTurnOnOnce(t *testing.T) {
+	k := &fakeKeyboard{refuses: true}
+	m := seeded(t, 50, 30, WithKeyboard(k))
+	press(m, "i")
+	if !strings.Contains(frameText(m), "turn on Remote Control in Rex's settings") {
+		t.Fatalf("no word on why the keyboard stays:\n%s", frameText(m))
+	}
+	press(m, "esc")
+	press(m, "i")
+	if strings.Contains(frameText(m), "Remote Control") {
+		t.Fatalf("the hint came back:\n%s", frameText(m))
+	}
+	k.refuses = false
+	press(m, "esc")
+	k.refuses = true
+	press(m, "i")
+	if !strings.Contains(frameText(m), "Remote Control") {
+		t.Fatal("no hint after the setting was turned off again")
 	}
 }

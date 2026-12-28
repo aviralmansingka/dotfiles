@@ -250,7 +250,7 @@ type Model struct {
 	flash              string // a one-key notice in the status bar
 	picking            *filePick
 	keyboard           Keyboard
-	keyboardOn, tapped bool
+	keyboardOn, tapped, keyboardRefused bool
 	dropAsked          bool
 
 	channels       []bus.Channel
@@ -1107,6 +1107,11 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.drawer() != wasDrawer && m.listed {
 			return m.rebuildSide()
 		}
+	case keyboardMsg:
+		if v.refused && !m.keyboardRefused {
+			m.flash = "turn on Remote Control in Rex's settings"
+		}
+		m.keyboardRefused = v.refused
 	case tea.BackgroundColorMsg:
 		m.setPalette(v.IsDark())
 	case frameMsg:
