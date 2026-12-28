@@ -947,8 +947,12 @@ emoji and toggles your reaction. Double-tap a long message to pin it open
 or shut. A swipe right from the left edge opens the drawer and a swipe left closes it;
 a swipe right closes an open thread. Dragging scrolls the list under the finger, and a
 flick keeps it gliding. On the Missions page a tap opens a card or
-selects a step, and a tap on `‹` or a swipe right goes back to the board. Above the composer, `Reply · React · Thread · More` act on the
-selected message; Comms leaves them to a long press. Tap `➤` to send, or hold it for Send later: in 30 min, in 1 h or
+selects a step, and a tap on `‹` or a swipe right goes back to the board. Every screen ends in
+a row of big buttons for its own actions, the likely next step in orange: `Reply`, `React` and
+`More` in a channel, `Open`, `Copy link` and `Finished` on Tickets, `Done`, `Snooze` and `More` in
+the Inbox. They act on the selected row. Under 30 rows they are one row tall; Comms leaves
+them to a long press. A tap on the screen's title opens Go to, a tap on a Tasks tab shows it, and
+on Clones a tap picks a lane, a turn or a day. Tap `➤` to send, or hold it for Send later: in 30 min, in 1 h or
 tomorrow at 9:00. The draft grows to four rows, and the newest message
 stays above the composer while writing or when the keyboard shrinks the terminal.
 

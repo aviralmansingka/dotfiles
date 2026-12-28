@@ -108,31 +108,28 @@ func TestPhoneActionBar(t *testing.T) {
 	for _, c := range []struct {
 		w, h int
 		bar  string
+		rows int
 	}{
-		{40, 20, "  Reply   ·  React  · Thread  ·  More   "},
-		{50, 30, "   Reply    ·   React    ·  Thread   ·    More    "},
+		{40, 20, "       Reply          React     More    ", 1},
+		{50, 30, "         Reply             React        More      ", 3},
 	} {
 		m := seeded(t, c.w, c.h)
 		frame := assertFrame(t, m, c.w, c.h)
 		at := rowWith(t, frame, "Reply")
-		if frame[at] != c.bar || !strings.HasPrefix(frame[at+1], " ╭") {
+		if frame[at] != c.bar || !strings.HasPrefix(frame[at+c.rows/2+1], " ╭") {
 			t.Fatalf("%dx%d: bar %q, want %q right above the composer:\n%s", c.w, c.h, frame[at], c.bar, strings.Join(frame, "\n"))
 		}
-		rule := strings.Repeat("─", c.w)
-		if tall := c.h >= tallTouchHeight; (frame[at-1] == rule) != tall {
-			t.Fatalf("%dx%d: rule above the bar %v, want %v", c.w, c.h, frame[at-1] == rule, tall)
-		}
-
-		touch(t, m, tapSteps(c.w*5/8, at)...)
+		x, y := cellOf(t, m, "holotable shell")
+		touch(t, m, tapSteps(x, y)...)
 		if !m.threadOpen || m.focus != PaneThread {
-			t.Fatalf("%dx%d: Thread did not open the thread", c.w, c.h)
+			t.Fatalf("%dx%d: a tap on a message did not open its thread", c.w, c.h)
 		}
 		frame = assertFrame(t, m, c.w, c.h)
 		if rowWith(t, frame, "React") != at {
 			t.Fatalf("%dx%d: the thread's bar moved:\n%s", c.w, c.h, strings.Join(frame, "\n"))
 		}
 		press(m, "esc")
-		touch(t, m, tapSteps(c.w*3/8, at)...)
+		touch(t, m, tapSteps(c.w*5/8, at)...)
 		if frame := strings.Join(plain(m), "\n"); m.actions == nil || m.threadOpen || !strings.Contains(frame, "tada") {
 			t.Fatalf("%dx%d: React opened no emoji sheet:\n%s", c.w, c.h, frame)
 		}

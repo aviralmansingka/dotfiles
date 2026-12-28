@@ -620,7 +620,7 @@ func (m *Model) detailLines(w int) []string {
 	}
 
 	offers := m.offered(t)
-	if len(offers) > 0 {
+	if len(offers) > 0 && !m.phone() {
 		blank()
 		var primary []string
 		for _, o := range offers {
@@ -681,7 +681,7 @@ func (m *Model) detailLines(w int) []string {
 	// The link to the step's thread.
 	blank()
 	if t.Thread != 0 {
-		add(m.pal.fg(m.pal.insert).Render("space o") + " " + m.pal.fg(m.pal.link).Bold(true).Render("open thread") +
+		add(m.keyHint(m.pal.fg(m.pal.insert).Render("space o")+" ") + m.pal.fg(m.pal.link).Bold(true).Render("open thread") +
 			m.bFaint().Render(" in #"+channelName(t.Channel)))
 	} else {
 		add(m.bFaint().Render("no thread yet"))

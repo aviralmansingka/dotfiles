@@ -23,6 +23,7 @@ click 10 22
 wait /Approve C01\?/
 click 10 29
 wait /C01 approved/
+sleep 0.5
 expect-not /waiting on you/
 capture comms-phone-answered
 click 10 18

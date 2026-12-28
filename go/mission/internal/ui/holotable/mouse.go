@@ -71,6 +71,8 @@ const (
 	zoneProfile    // the drawer's acting profile row
 	zoneSegment    // the drawer's Channels · Inbox · Threads · Tasks row
 	zoneBar
+	zoneTitle
+	zoneTab
 	zoneSend
 	zoneSearch
 	zoneMission
@@ -98,6 +100,9 @@ type hit struct {
 // viewports' offsets and each item's first line.
 func (m *Model) hitAt(x, y int) hit {
 	none := hit{row: -1}
+	if m.watching() && x >= 0 && x < m.width && y >= m.height && y < m.rows {
+		return hit{zone: zoneBar, row: buttonAt(m.barButtons(), x, m.width)}
+	}
 	if !m.watching() || x < 0 || y < 0 || x >= m.width || y >= m.height {
 		return none
 	}
@@ -122,16 +127,10 @@ func (m *Model) hitAt(x, y int) hit {
 	case x < sideW:
 		return m.sideHit(x, y, sideW)
 	case y < headH:
-		if !m.drawer() || y != 1 {
+		if !m.drawer() {
 			return none
 		}
-		if x-sideW < 1+lg.Width(m.burger()) {
-			return hit{zone: zoneBurger, row: -1}
-		}
-		if m.view.kind != entryTasks && x >= m.width-5 {
-			return hit{zone: zoneSearch, row: -1}
-		}
-		return none
+		return m.headHit(x, y)
 	case x < sideW+m.mainDrawn():
 		top := headH
 		if m.view.kind == entryTasks && m.taskHeadShown() {
@@ -197,18 +196,12 @@ func (m *Model) dockHit(d, x, w int, thread bool) hit {
 	typing := len(m.typingRow(thread, w))
 	barShown := m.barShown(thread)
 	if barShown {
-		tall := m.touchRows() == 2
-		barRow := typing
-		if tall {
-			barRow++
-		}
-		if d == barRow || tall && d == 0 {
-			return hit{zone: zoneBar, row: m.barSlotAt(x, w)}
-		}
-		if d < barRow {
+		if d < typing {
 			return hit{row: -1}
 		}
-		d -= barRow + 1
+		if d -= typing + m.buttonRows(); d < 0 {
+			return hit{zone: zoneBar, row: buttonAt(m.barButtons(), x, w)}
+		}
 	}
 	ta, name, dz, side := &m.composer, m.mainKey, zoneMainDock, 0
 	if thread {
@@ -367,6 +360,9 @@ func (m *Model) click(h hit) tea.Cmd {
 			return m.tapSpot(s)
 		}
 	case zoneMain:
+		if m.view.kind == entryClones {
+			return m.tapClones(h)
+		}
 		if h.row >= 0 && h.row < len(m.items) {
 			if m.items[h.row].card != "" {
 				return m.tapCard(h)
@@ -420,7 +416,11 @@ func (m *Model) click(h hit) tea.Cmd {
 		m.focus = PaneThread
 		return m.insert()
 	case zoneBar:
-		return m.barTap(h.row)
+		return m.tapButton(h.row)
+	case zoneTitle:
+		m.openGo()
+	case zoneTab:
+		m.setTab(h.row)
 	case zoneSend:
 		return m.tapSend(h.row == 1)
 	case zoneMission:

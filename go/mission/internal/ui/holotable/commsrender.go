@@ -358,8 +358,11 @@ func (m *Model) commsLines(w int) ([]string, []int, int, int) {
 		}
 		return indent(lines, pad, w), nil, 0, 1
 	}
-	newest := map[string]int{}
+	newest, asked := map[string]int{}, map[int64]bool{}
 	for i, it := range items {
+		if d, ok := m.askByID(it.msg.ID); ok && d.pending() {
+			asked[it.msg.ID] = true
+		}
 		if it.card != "" {
 			newest[it.card] = i
 		}
@@ -404,7 +407,7 @@ func (m *Model) commsLines(w int) ([]string, []int, int, int) {
 		switch {
 		case it.stub && revealing:
 		case it.card != "":
-			rows, spots = m.cardLinesOf(it, newest[it.card] == i, selected && focused, cw)
+			rows, spots = m.cardLinesOf(it, newest[it.card] == i && !reportsAsk(it, asked), selected && focused, cw)
 		default:
 			l := look{grouped: grouped, selected: selected, chat: true, summary: m.summary(it, m.newReplies(it), cw)}
 			if !landed {
@@ -431,11 +434,19 @@ func (m *Model) commsLines(w int) ([]string, []int, int, int) {
 	return append(lines, strings.Repeat(" ", w)), heads, start, end
 }
 
+func reportsAsk(it item, asked map[int64]bool) bool {
+	return it.stub && slices.ContainsFunc(bus.ReportedEvents(it.msg), func(r bus.ReportRef) bool {
+		return r.Mission == it.card && asked[r.Message]
+	})
+}
+
 func (m *Model) commsSummary() string {
-	running, waiting, finished := 0, 0, 0
+	running, waiting, failed, finished := 0, 0, 0, 0
 	for _, c := range m.projectCards(m.view.path) {
 		waiting += m.waitingOn(c)
 		switch s := mission.MissionStatus(c.Status); {
+		case s == mission.StatusFailed:
+			failed++
 		case s.Finished():
 			finished++
 		case s == mission.StatusRunning || s == mission.StatusRetrying || s == mission.StatusMerging:
@@ -452,6 +463,9 @@ func (m *Model) commsSummary() string {
 	parts := []string{muted.Render(fmt.Sprintf("%d running", running))}
 	if waiting > 0 {
 		parts = append(parts, m.pal.fg(m.pal.stateBlocked).Render(fmt.Sprintf("◆ %d waiting on you", waiting)))
+	}
+	if failed > 0 {
+		parts = append(parts, m.statusColor(string(mission.StatusFailed)).Render(fmt.Sprintf("%d failed", failed)))
 	}
 	if finished > 0 {
 		parts = append(parts, muted.Render(fmt.Sprintf("%d finished", finished)))
@@ -480,7 +494,7 @@ func (m *Model) commsSide() []sideRow {
 		}
 		finished := 0
 		for _, c := range m.projectCards(p.chat) {
-			if mission.MissionStatus(c.Status).Finished() {
+			if mission.MissionStatus(c.Status).Completed() {
 				finished++
 				continue
 			}
