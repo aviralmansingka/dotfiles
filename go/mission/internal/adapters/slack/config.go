@@ -98,6 +98,15 @@ func unique(m map[string]string, kind string, valid func(string) error) error {
 	return nil
 }
 
+func (c Config) slackChannel(channel string) (string, bool) {
+	channels := invert(c.Channels)
+	id, mapped := channels[channel]
+	if !mapped && bus.IsCommanderChat(channel) {
+		id, mapped = channels[bus.CommanderChannel]
+	}
+	return id, mapped
+}
+
 func invert(m map[string]string) map[string]string {
 	out := make(map[string]string, len(m))
 	for k, v := range m {

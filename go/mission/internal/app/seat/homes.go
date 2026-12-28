@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/bus"
 )
 
 type Homes struct {
@@ -50,12 +51,30 @@ func (s *Homes) Opened(r mission.Record) (string, error) {
 	return id, e
 }
 
+func (s *Homes) projects() ([]mission.Project, error) {
+	if s.Projects == nil {
+		return nil, nil
+	}
+	return s.Projects()
+}
+
+func (s *Homes) Chatting(channel string) (r mission.Record, ok bool, err error) {
+	projects, err := s.projects()
+	if err != nil {
+		return r, false, err
+	}
+	p, ok := bus.ChatProject(projects, channel)
+	r.Mission.Repo = p.Repo
+	if k, v, labelled := strings.Cut(p.Label, ":"); labelled {
+		r.Mission.Labels = mission.Labels{k: v}
+	}
+	return r, ok, nil
+}
+
 func (s *Homes) project(r mission.Record) (name, id string, err error) {
-	var projects []mission.Project
-	if s.Projects != nil {
-		if projects, err = s.Projects(); err != nil {
-			return "", "", err
-		}
+	projects, err := s.projects()
+	if err != nil {
+		return "", "", err
 	}
 	name = mission.ProjectName(projects, r.Mission.Repo, r.Facets())
 	id, err = s.labelled(name)

@@ -8,6 +8,7 @@ import (
 
 	dispatchapp "mission.local/prototype/internal/app/dispatch"
 	"mission.local/prototype/internal/domain/mission"
+	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/missions"
 )
 
@@ -47,6 +48,17 @@ func TestAMessageOutsideAMissionGoesToTheCommandersOwnProject(t *testing.T) {
 	must(t, e)
 	if !strings.HasSuffix(tab.Spool, filepath.Join("commander", "dotfiles")) || len(d.rex.args("session.create")) != 0 {
 		t.Fatalf("tab = %+v", tab)
+	}
+}
+
+func TestEachProjectsChatReachesItsOwnCommander(t *testing.T) {
+	_, tabs, _ := newCommanderDesk(t)
+	for project, folder := range map[string]string{"Mission Control": "mission%20control", "dotfiles": "dotfiles"} {
+		tab, e := tabs.Hail(bus.CommanderChat(project), "/elsewhere")
+		must(t, e)
+		if !strings.HasSuffix(tab.Spool, filepath.Join("commander", folder)) {
+			t.Fatalf("%s reached %+v", project, tab)
+		}
 	}
 }
 
