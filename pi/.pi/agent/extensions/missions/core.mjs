@@ -11,6 +11,8 @@ import { Logins } from "./logins.mjs";
 
 const exec = promisify(execFile);
 const BUS_WAIT = "25s";
+const QUICK_CALL_MS = 180000;
+const WAITS_FOR_WORK = new Set(["run", "verify", "complete", "fail"]);
 const TYPING_EVERY_MS = 3000;
 const SPOOL_EVERY_MS = 300;
 const PRESENCE_TTL = "30s";
@@ -252,7 +254,7 @@ export class MissionBridge {
     this.binary = this.env.MISSION_BIN || "mission";
     this.cacheDir = this.env.MISSION_STATE_DIR || join(this.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "pi-missions");
     this.run = options.run || (async (bin, args, options = {}) => {
-      const r = await exec(bin, args, { encoding: "utf8", timeout: 180000, maxBuffer: 32 << 20, ...options });
+      const r = await exec(bin, args, { encoding: "utf8", timeout: QUICK_CALL_MS, maxBuffer: 32 << 20, ...options });
       return r.stdout;
     });
     this.logins = new Logins({ state: this.state, actor: this.env.MISSION_ACTOR });
@@ -281,7 +283,7 @@ export class MissionBridge {
     for (const key of Object.keys(env)) if (key.startsWith("MISSION_") && !["MISSION_ACTOR", "MISSION_BUS", "MISSION_BUS_TOKEN", "MISSION_USER", "MISSION_SORTIE"].includes(key)) delete env[key];
     if (!env.MISSION_ACTOR && this.hint && !this.hint.wrapped) env.MISSION_ACTOR = this.attachedActor(this.hint.handle);
     let stdout;
-    try { stdout = await this.run(this.binary, ["--json", ...(bus ? [] : ["--state-dir", this.state]), ...args], { env, signal }); }
+    try { stdout = await this.run(this.binary, ["--json", ...(bus ? [] : ["--state-dir", this.state]), ...args], { env, signal, ...(WAITS_FOR_WORK.has(args[0]) && { timeout: 0 }) }); }
     catch (e) { stdout = e.stdout; if (!stdout) throw new Error("Mission CLI unavailable: " + e.message); }
     let r;
     try { r = JSON.parse(stdout); } catch { throw new Error("Mission CLI returned invalid JSON"); }
@@ -736,7 +738,7 @@ export class MissionBridge {
       return null;
     } catch { return null; }
   }
-  async action(ctx, p, eventID = randomUUID()) {
+  async action(ctx, p, eventID = randomUUID(), signal) {
     const handle = p.handle || this.hint?.handle || this.env.MISSION_HANDLE;
     if (p.action === "post" || p.action === "reply") {
       if (!p.text?.trim() || p.text.startsWith("--")) throw new Error("Supply message text that does not start with --.");
@@ -771,7 +773,7 @@ export class MissionBridge {
     if (p.action === "run" || p.action === "open") {
       if (!p.step) throw new Error(p.action + " needs a step.");
       if (p.action === "run" && this.hint) throw new Error("This session already owns a run. The captain dispatches the next step.");
-      return this.call([p.action, handle, p.step]);
+      return this.call([p.action, handle, p.step], p.action === "run" ? { signal } : {});
     }
     if (p.action === "park") {
       if (!p.on?.trim()) throw new Error("Park needs what it waits for.");
