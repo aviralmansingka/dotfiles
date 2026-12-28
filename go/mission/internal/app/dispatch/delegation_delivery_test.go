@@ -24,7 +24,7 @@ func delegateTo(t *testing.T, f *dispatchFixture, text, profile string) (bus.Mes
 		Mission:   "dotfiles/typing-spinner",
 	})
 	must(t, err)
-	return source, res
+	return source, res[0]
 }
 
 func runDispatcher(t *testing.T, f *dispatchFixture, crew Crew, cfg Config) []bus.DispatchJob {
@@ -85,7 +85,7 @@ func TestDelegationWakesIdleCaptainInRecordedSession(t *testing.T) {
 	if len(acks) != 1 || acks[0].Author != "aviral/commander" || acks[0].Labels["delegation.reply"] != strconv.FormatInt(delivered[0].ID, 10) || acks[0].Labels["delegation.delivery"] != strconv.FormatInt(res.Delegation.Delivery, 10) || !strings.Contains(acks[0].Text, "#"+strconv.FormatInt(delivered[0].ID, 10)) || !strings.Contains(acks[0].Text, "captain-typing-spinner") {
 		t.Fatalf("acks = %+v", acks)
 	}
-	del, err := f.store.DelegationOf(context.Background(), source.ID)
+	del, err := f.store.DelegationByDelivery(context.Background(), res.Delegation.Delivery)
 	must(t, err)
 	if del.State != bus.DelegationAcknowledged {
 		t.Fatalf("state = %q", del.State)
@@ -109,7 +109,7 @@ func TestDelegationDeliversToLiveSessionWithoutStartingAnother(t *testing.T) {
 	}
 	again, err := f.store.Delegate(ctx, bus.DelegateInput{Sender: "aviral/commander", Recipient: "aviral/captain-typing-spinner", Source: source.ID, Channel: "m/dotfiles/typing-spinner", Mission: "dotfiles/typing-spinner"})
 	must(t, err)
-	if !again.Duplicate || again.Delegation.Delivery != res.Delegation.Delivery {
+	if !again[0].Duplicate || again[0].Delegation.Delivery != res.Delegation.Delivery {
 		t.Fatalf("retry = %+v", again)
 	}
 	if jobs := f.once(); len(jobs) != 0 || len(f.runs()) != 0 || len(channelMessages(t, f, "m/dotfiles/typing-spinner")) != 1 {
@@ -123,7 +123,7 @@ func TestDelegationDeliversToLiveSessionWithoutStartingAnother(t *testing.T) {
 	if len(f.runs()) != 0 {
 		t.Fatalf("a live reply launched a harness: %+v", f.runs())
 	}
-	del, err := f.store.DelegationOf(ctx, source.ID)
+	del, err := f.store.DelegationByDelivery(ctx, res.Delegation.Delivery)
 	must(t, err)
 	if del.State != bus.DelegationAcknowledged {
 		t.Fatalf("state = %q", del.State)
@@ -204,7 +204,7 @@ func TestDelegationReportsBlockerInCommanderChannel(t *testing.T) {
 			if acks := delegationNotices(t, f, "delegation-ack", source.ID); len(acks) != 0 {
 				t.Fatalf("blocked delivery got an acknowledgment: %+v", acks)
 			}
-			del, err := f.store.DelegationOf(context.Background(), source.ID)
+			del, err := f.store.DelegationByDelivery(context.Background(), res.Delegation.Delivery)
 			must(t, err)
 			if del.State != bus.DelegationBlocked {
 				t.Fatalf("state = %q", del.State)
@@ -225,7 +225,7 @@ func TestCompetingDispatchersRunDelegatedDeliveryOnce(t *testing.T) {
 	source, res := delegateTo(t, f, "Ask the captain for an update.", "captain-typing-spinner")
 	again, err := f.store.Delegate(context.Background(), bus.DelegateInput{Sender: "aviral/commander", Recipient: "aviral/captain-typing-spinner", Source: source.ID, Channel: "m/dotfiles/typing-spinner", Mission: "dotfiles/typing-spinner"})
 	must(t, err)
-	if !again.Duplicate || again.Delegation.Delivery != res.Delegation.Delivery {
+	if !again[0].Duplicate || again[0].Delegation.Delivery != res.Delegation.Delivery {
 		t.Fatalf("retry = %+v", again)
 	}
 	var wg sync.WaitGroup

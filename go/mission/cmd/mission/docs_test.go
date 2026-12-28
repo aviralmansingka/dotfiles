@@ -243,3 +243,20 @@ func TestHelpListsTheBoardCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestCodysAskCommandsAreNamedTheSameEverywhere(t *testing.T) {
+	for _, file := range []string{skillPath, "pi/.pi/agent/extensions/interactive-subagents/agents/mission-commander.md", "go/mission/README.md"} {
+		doc := strings.Join(strings.Fields(readRepoFile(t, file)), " ")
+		for _, command := range []string{"mission --as commander start REPO/SLUG --source MESSAGE", "mission --as commander delegate --source MESSAGE", "--running"} {
+			if !strings.Contains(doc, command) {
+				t.Errorf("%s does not name %q", file, command)
+			}
+		}
+		if !regexp.MustCompile(`mission --as commander define REPO/SLUG --file brief\.md --source|--as commander --source MESSAGE`).MatchString(doc) {
+			t.Errorf("%s does not say how Cody records the request a mission came from", file)
+		}
+	}
+	if who := mission.Who("start"); who != "general" {
+		t.Errorf("start belongs to %s, want the general", who)
+	}
+}

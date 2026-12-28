@@ -108,8 +108,8 @@ agent sessions do not leave the machine.
 ## Commands
 
 The human is the general. Cody is the commander and may define or edit missions
-and retry steps. He may start one ready mission only on the general's explicit
-request with `mission --as commander start REPO/SLUG --source MESSAGE`; he may
+and retry steps. He may start a ready mission only on the general's own
+message with `mission --as commander start REPO/SLUG --source MESSAGE`; he may
 not stop, resume, reopen, accept, or cancel. An agent profile is never the general. `--as` and `MISSION_ACTOR` select a rank by
 convention; they do not authenticate a human. See the skill for the full rank table.
 
@@ -122,6 +122,8 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
 - `mission define REPO/SLUG --file brief.md` makes the mission or edits unmerged
   steps, checks, and checkpoints. Merged and running steps are frozen;
   a hand edit to mission.md is refused as `brief_changed`.
+  With `--as commander --source MESSAGE` it records the general's message as the
+  mission's request. A second `--source` adds the general's answer to Cody's question.
 - `mission propose REPO/SLUG --file brief.md --title TITLE --note WHY` posts the change
   and its diff in the mission's edit thread instead of applying it. `--edit N` revises
   one, and `--output brief.md` writes the current brief to start from.
@@ -131,6 +133,11 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   The commander uses `mission --as commander start REPO/SLUG --source MESSAGE`:
   it verifies the general's request, resolves the mission or linked ticket, asks
   when ambiguous, never substitutes a host, and reports the result in the chat that asked.
+  A mission defined from that message starts without its name or a start verb, once,
+  unless the message says not to start; Cody reports those himself in one message.
+- `mission --as commander delegate --source MESSAGE` passes one message to one or more
+  clones: repeat `--to` or `--mission`, or use `--running` for the captains of the
+  running missions in the chat's project, or `--project NAME` for another. Each gets it once, and one receipt names them all.
 - `mission dispatch` also watches the captains its machine seated in Rex. A captain
   sends a heartbeat every 30 seconds while its Pi answers. After 2 minutes without one it is
   seated again, once, in the same sortie with the same Pi session; live troopers are
@@ -928,6 +935,15 @@ selects a step, and a tap on `‹` or a swipe right goes back to the board. Abov
 selected message; Comms leaves them to a long press. Tap `➤` to send, or hold it for Send later: in 30 min, in 1 h or
 tomorrow at 9:00. The draft grows to four rows, and the newest message
 stays above the composer while writing or when the keyboard shrinks the terminal.
+
+Every popup takes taps: a row picks it, a key hint in its foot does what the key does, `➤`
+finishes a prompt, a drag scrolls and a tap outside closes. Holding an empty spot opens
+the screen's `space` menu.
+
+The terminal app opens the on-screen keyboard, not holotable. In the Rex app, turn on
+Settings > Keyboard > Open Keyboard Manually so that taps leave it down. Inside Rex,
+holotable then asks the attached app to show the keyboard when a tap starts text and to hide it
+when the text is done. Over plain SSH in another app, only that app decides.
 
 New mentions of the acting actor emit BEL and an OSC 9 desktop notification. Old
 mentions at startup and self-mentions do not notify. Both signals default to on.

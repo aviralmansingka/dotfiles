@@ -15,6 +15,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"mission.local/prototype/internal/adapters/rex"
 	"mission.local/prototype/internal/adapters/unfurl"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/spend"
@@ -233,8 +234,8 @@ func cmdHolotable(a Args, parseErr error) int {
 		rates = holotable.DemoRates
 	}
 	opts = append(opts, holotable.WithClones(s, rates))
-	if os.Getenv("REX_BLOCK") != "" {
-		opts = append(opts, holotable.WithCommandRunner(newHolotableRuns(statePath(a), busProfile(a))))
+	if block := os.Getenv("REX_BLOCK"); block != "" {
+		opts = append(opts, holotable.WithKeyboard(&rexKeyboard{rex: rex.CLI{}, block: block, session: os.Getenv("REX_SESSION")}), holotable.WithCommandRunner(newHolotableRuns(statePath(a), busProfile(a))))
 	}
 	if !a.Has("no-unfurl") && !unfurl.Off(os.Getenv) {
 		opts = append(opts, holotable.WithUnfurler(unfurl.New(s, s)))
