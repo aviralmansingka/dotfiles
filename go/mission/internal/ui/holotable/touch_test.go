@@ -265,7 +265,7 @@ func TestActionSheetOpensAttachments(t *testing.T) {
 		t.Fatal("no sheet on the message with files")
 	}
 	touch(t, m, tapSteps(cellOf(t, m, "Open attachment"))...)
-	if m.actions != nil || m.picking == nil || !strings.HasPrefix(m.flash, "open:") {
-		t.Fatalf("Open attachment did not ask which file: sheet %v, flash %q", m.actions != nil, m.flash)
+	if m.actions == nil || m.actions.title != "Open which file?" || m.actions.items[1].label != "s01.tape" {
+		t.Fatalf("Open attachment did not ask which file:\n%s", frameText(m))
 	}
 }
