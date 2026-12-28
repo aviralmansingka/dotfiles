@@ -16,6 +16,7 @@
     "dotfiles"
     "vault"
   ];
+  fleet.mission.linearTeams = [ "MTEST" ];
 
   sops.defaultSopsFile = ../../secrets/homelab.yaml;
 
