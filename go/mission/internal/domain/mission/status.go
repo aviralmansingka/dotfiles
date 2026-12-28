@@ -81,7 +81,7 @@ func (m MissionStatus) Finished() bool {
 }
 
 func (m MissionStatus) Underway() bool {
-	return m == StatusRunning || m == StatusRetrying || m == StatusWaiting
+	return m == StatusRunning || m == StatusRetrying || m == StatusWaiting || m == StatusMerging
 }
 
 func (m MissionStatus) Completed() bool {

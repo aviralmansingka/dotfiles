@@ -137,7 +137,7 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   unless the message says not to start; Cody reports those himself in one message.
 - `mission --as commander delegate --source MESSAGE` passes one message to one or more
   clones: repeat `--to` or `--mission`, or use `--running` for the captains of the
-  running missions in the chat's project, or `--project NAME` for another. Each gets it once, and one receipt names them all.
+  running and merging missions in the chat's project, or `--project NAME` for another. Each gets it once, and one receipt names them all.
 - `mission dispatch` also watches the captains its machine seated in Rex. A captain
   sends a heartbeat every 30 seconds while its Pi answers. After 2 minutes without one it is
   seated again, once, in the same sortie with the same Pi session; live troopers are

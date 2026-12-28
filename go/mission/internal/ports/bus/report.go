@@ -162,7 +162,11 @@ func reportLinks(r Report, text string) string {
 		if about[e.Mission] == nil {
 			order = append(order, e.Mission)
 		}
-		about[e.Mission] = append(about[e.Mission], "#"+strconv.FormatInt(e.Message, 10))
+		link := "#" + strconv.FormatInt(e.Message, 10)
+		if e.Post.Channel != "m/"+e.Mission {
+			link += " in " + e.Post.Channel
+		}
+		about[e.Mission] = append(about[e.Mission], link)
 	}
 	for _, h := range order {
 		line := "m/" + h + " " + strings.Join(about[h], " ")
