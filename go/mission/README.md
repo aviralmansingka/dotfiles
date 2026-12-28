@@ -422,7 +422,7 @@ human can work the chat from Slack. It runs in the foreground until stopped.
 
 ```yaml
 # $XDG_CONFIG_HOME/mission/slack.yaml (default ~/.config/mission/slack.yaml)
-channels: {C0123: general, C0456: commander}   # Slack channel id: bus channel
+channels: {C0123: general, D0456: commander}   # Slack channel or DM id: bus channel
 users: {U0456: aviral}                          # Slack user id: bus actor
 ```
 
@@ -430,10 +430,11 @@ users: {U0456: aviral}                          # Slack user id: bus actor
   `connections:write`) and `MISSION_SLACK_BOT_TOKEN` (`xoxb-`). Bot scopes, all in
   `slack-app.yaml`: `chat:write`, `chat:write.customize`, `channels:history`,
   `channels:read`, `groups:history`, `groups:read`, `users:read`, `reactions:read`,
-  `reactions:write`, `files:read`, `files:write`; `assistant:write` (with the manifest's
-  `assistant_view`) for the working status; `channels:manage` only for the live test.
-  Subscribe the bot to `message.channels`, `message.groups`, `reaction_added` and
-  `reaction_removed` and invite it to each mapped channel. `MISSION_SLACK_DEBUG=1` logs
+  `reactions:write`, `files:read`, `files:write`; `im:history` for direct messages;
+  `channels:manage` only for the live test.
+  Subscribe the bot to `message.channels`, `message.groups`, `message.im`, `reaction_added`
+  and `reaction_removed` and invite it to each mapped channel. Leave the app's agent view
+  off: it turns each direct message into a thread. `MISSION_SLACK_DEBUG=1` logs
   what the sync skips.
 - A mapped Slack user posts as that bus actor, so mentions, inboxes and decision
   answers behave as if posted with `mission post`. An unmapped user posts as
@@ -455,7 +456,7 @@ users: {U0456: aviral}                          # Slack user id: bus actor
   origin, so nothing echoes.
 - While an agent types on the bus, or `mission dispatch` runs its turn, the Slack thread
   shows it at work: `assistant.threads.setStatus` "is thinking…" when the bot token has
-  `assistant:write`, else a 👀 from the app on the latest Slack message in the thread.
+  `chat:write`, else a 👀 from the app on the latest Slack message in the thread.
   The status clears when the agent replies, posts its failure, or stops typing for 5 s.
   If Slack refuses the status, the sync reports it once and uses 👀 from then on. An
   agent's own bus 👀 (dispatch's ack) is shown this way rather than as a lasting reaction.

@@ -3,11 +3,12 @@
 Tagging `@Cody` in a mapped Slack channel is the same as `@commander` in Holotable. If a live
 commander session holds the actor, it answers; otherwise the lab's `mission-dispatch-commander`
 hands it to Cody's `commander` tab in Rex, and opens that tab if it is closed. His reply goes into the same Slack thread, posted as
-the app. Slack DMs to the app are not bridged.
+the app.
 
-A channel mapped to `commander` is a conversation with Cody: your top-level posts reach him
+Your direct messages with Cody are mapped to `commander`, a conversation with him: your top-level
+posts reach him
 without a tag, and he answers at the top level from one session that remembers the channel. Each
-project's own chat is `comms/PROJECT` on the bus; it shows in that same Slack channel until you
+project's own chat is `comms/PROJECT` on the bus; it shows in that same Slack conversation until you
 map it to one of its own. In a
 thread there he stays out until you tag him; after that he answers every reply in that thread,
 and only there. Top-level answers show 👀 on your post but no "is thinking…" status.
@@ -20,14 +21,25 @@ trust with that, never a Slack Connect channel.
    open the existing app's **App Manifest**, paste `go/mission/slack-app.yaml`, save, and
    **Install/Reinstall to Workspace**. Copy the bot token (`xoxb-`) from **OAuth & Permissions**,
    and create an app-level token (`xapp-`) with `connections:write` under **Basic Information**.
-2. **Tokens (lab).** Run `openbao-hosts put-env host/homelab/mission-slack`, paste
-   `MISSION_SLACK_APP_TOKEN=xapp-…` and `MISSION_SLACK_BOT_TOKEN=xoxb-…` on two lines, then press
-   Ctrl-D. Expect one `wrote secret/host/homelab/mission-slack …` line, with no values in it.
+2. **Tokens (lab).** Run this on the lab. Paste the `xapp-` token, press Enter, paste the `xoxb-`
+   token, press Enter; nothing shows as you paste. `put-env` refuses typed input, so keep the pipe:
+
+   ```sh
+   (
+     read -rs app && read -rs bot &&
+       printf 'MISSION_SLACK_APP_TOKEN=%s\nMISSION_SLACK_BOT_TOKEN=%s\n' "$app" "$bot" |
+       openbao-hosts put-env host/homelab/mission-slack
+   )
+   ```
+
+   Expect one `wrote secret/host/homelab/mission-slack …` line, with no values in it.
 3. **Map and switch (Slack, then lab).** In `~/.config/mission/slack.yaml` on the lab, write
-   `channels: {C0123ABC: general, C0789GHI: commander}` and `users: {U0456DEF: avirus}`: your member ID (Slack profile,
+   `channels: {C0123ABC: general, D0789GHI: commander}` and `users: {U0456DEF: avirus}`: your member ID (Slack profile,
    **Copy member ID**) maps to your bus id, which is `$USER` on the lab. Cody becomes
-   `avirus/commander`; add `commander: <id>` to pick another. Run `/invite @Cody` in each mapped
-   channel, then `cd ~/dotfiles && git pull --ff-only && just switch`.
+   `avirus/commander`; add `commander: <id>` to pick another. The `D…` ID is your direct message
+   with Cody: open it under **Apps** in Slack and copy the channel ID from its details. Direct
+   messages from anyone else stay unmapped, so Cody ignores them. Run `/invite @Cody` in each
+   mapped channel, then `cd ~/dotfiles && git pull --ff-only && just switch`.
 4. **Check.** In a mapped channel, post `@Cody what's running?`. Expect "is thinking…" (or 👀) in
    the thread, then a threaded reply from Cody. On the lab, this shows your tag and
    `<you>/commander`'s answer:
