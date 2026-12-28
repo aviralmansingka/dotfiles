@@ -173,6 +173,8 @@ type Event struct {
 	Fingerprint string `yaml:"fingerprint,omitempty" json:"-"`
 	Verdict     string `yaml:"verdict,omitempty" json:"verdict,omitempty"`
 	Actor       string `yaml:"actor,omitempty" json:"actor,omitempty"`
+	Decision    string `yaml:"decision,omitempty" json:"decision,omitempty"`
+	Through     string `yaml:"through,omitempty" json:"through,omitempty"`
 }
 type Seat struct {
 	Mux     string `yaml:"mux,omitempty" json:"mux,omitempty"`
@@ -245,6 +247,7 @@ type State struct {
 	SpecHash    string                `yaml:"spec_hash" json:"spec_hash"`
 	Status      MissionStatus         `yaml:"status" json:"status"`
 	Stopped     MissionStatus         `yaml:"stopped_from,omitempty" json:"stopped_from,omitempty"`
+	Orders      []Order               `yaml:"orders,omitempty" json:"orders,omitempty"`
 	Question    string                `yaml:"question,omitempty" json:"question,omitempty"`
 	Sortie      int                   `yaml:"sortie,omitempty" json:"sortie,omitempty"`
 	Sorties     []Sortie              `yaml:"sorties,omitempty" json:"sorties,omitempty"`

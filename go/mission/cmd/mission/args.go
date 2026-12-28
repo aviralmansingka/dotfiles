@@ -115,7 +115,11 @@ func busOption(verb, key string) (value, isSwitch bool) {
 	case "complete", "fail":
 		return key == "brief", false
 	case "reopen", "import":
-		return key == "from", false
+		return key == "from" || verb == "reopen" && key == "source", false
+	case "accept", "retry", "stop", "resume", "unpark", "cancel":
+		return key == "source", false
+	case "answer":
+		return key == "source" || key == "pick", false
 	case "doctor":
 		return key == "wait", false
 	case "captain":

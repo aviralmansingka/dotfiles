@@ -109,8 +109,11 @@ agent sessions do not leave the machine.
 
 The human is the general. Cody is the commander and may define or edit missions
 and retry steps. He may start a ready mission only on the general's own
-message with `mission --as commander start REPO/SLUG --source MESSAGE`; he may
-not stop, resume, reopen, accept, or cancel. An agent profile is never the general. `--as` and `MISSION_ACTOR` select a rank by
+message with `mission --as commander start REPO/SLUG --source MESSAGE`. With
+`--source` he also carries out the general's word: `answer`, `accept`, `retry`,
+`stop`, `resume`, `reopen`, `unpark` and `cancel`. Without it he may do none of them,
+except retry a step that waits at no checkpoint. He never closes, imports or merges.
+An agent profile is never the general. `--as` and `MISSION_ACTOR` select a rank by
 convention; they do not authenticate a human. See the skill for the full rank table.
 
 A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
