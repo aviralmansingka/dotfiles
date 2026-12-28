@@ -50,7 +50,7 @@ func TestDelegateAcknowledgmentLeavesCompletedMissionUnchanged(t *testing.T) {
 	if len(acks) != 1 || acks[0].Author != "ana/commander" || acks[0].Labels["delegation.reply"] != strconv.FormatInt(reply.Message.ID, 10) || acks[0].Labels["delegation.delivery"] != strconv.FormatInt(res.Data.Delivery, 10) || !strings.Contains(acks[0].Text, "#"+strconv.FormatInt(reply.Message.ID, 10)) {
 		t.Fatalf("acks = %+v", acks)
 	}
-	del, err := d.store().(bus.Delegator).DelegationOf(ctx, source.ID)
+	del, err := d.store().(bus.Delegator).DelegationByDelivery(ctx, res.Data.Delivery)
 	must(t, err)
 	if del.State != bus.DelegationAcknowledged {
 		t.Fatalf("state = %q", del.State)

@@ -33,6 +33,10 @@ type delegateRun struct {
 		Question   int64    `json:"question"`
 		Candidates []string `json:"candidates"`
 		Next       string   `json:"next"`
+
+		Sent []struct {
+			Mission string `json:"mission"`
+		} `json:"sent"`
 	} `json:"data"`
 }
 

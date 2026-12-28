@@ -116,13 +116,13 @@ func TestDelegateRoutesCaptainByDefaultAndExplicitClone(t *testing.T) {
 		{"captain", "captain-typing-spinner"},
 	} {
 		src := say(t, s, bus.CommanderChannel, "Ask "+tc.to+" to check CI.")
-		got, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: src.ID, To: tc.to, Mission: "dotfiles/typing-spinner"})
+		got, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: src.ID, To: []string{tc.to}, Mission: []string{"dotfiles/typing-spinner"}})
 		if err != nil || got.Target != tc.want || got.Recipient != "ana/"+tc.want || got.Channel != "m/dotfiles/typing-spinner" {
 			t.Fatalf("%s = %+v, %v", tc.to, got, err)
 		}
 	}
 	src := say(t, s, bus.CommanderChannel, "Ask the captain of dotfiles/typing-spinner for an update.")
-	got, err = d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: src.ID, Mission: "dotfiles/typing-spinner"})
+	got, err = d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: src.ID, Mission: []string{"dotfiles/typing-spinner"}})
 	if err != nil || got.Target != "captain-typing-spinner" || got.Recipient != "ana/captain-typing-spinner" {
 		t.Fatalf("default captain = %+v, %v", got, err)
 	}
@@ -138,11 +138,11 @@ func TestDelegateAmbiguousTargetsAskAndSendNothing(t *testing.T) {
 	ctx := context.Background()
 
 	source := say(t, s, bus.CommanderChannel, "Ask the reboot captain.")
-	got, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, Mission: "reboot"})
+	got, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, Mission: []string{"reboot"}})
 	if codeOf(err) != "ambiguous_target" || got.State != "clarify" || got.Question == 0 || !strings.Contains(err.Error(), "dotfiles/reboot") || !strings.Contains(err.Error(), "ops/reboot") {
 		t.Fatalf("ambiguous = %+v, %v", got, err)
 	}
-	again, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, Mission: "reboot"})
+	again, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, Mission: []string{"reboot"}})
 	if codeOf(err) != "ambiguous_target" || again.Question != got.Question {
 		t.Fatalf("retry = %+v, %v", again, err)
 	}
@@ -167,10 +167,10 @@ func TestDelegateAmbiguousTargetsAskAndSendNothing(t *testing.T) {
 	if n, _ := s.QueueDispatch(ctx, source.ID); n != 0 {
 		t.Fatalf("queued %d jobs", n)
 	}
-	if _, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, To: "captain-reboot"}); codeOf(err) != "ambiguous_target" {
+	if _, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, To: []string{"captain-reboot"}}); codeOf(err) != "ambiguous_target" {
 		t.Fatalf("ambiguous clone name = %v", err)
 	}
-	if got, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, Mission: "dotfiles/reboot"}); err != nil || got.Target != "captain-reboot" || got.Channel != "m/dotfiles/reboot" {
+	if got, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, Mission: []string{"dotfiles/reboot"}}); err != nil || got.Target != "captain-reboot" || got.Channel != "m/dotfiles/reboot" {
 		t.Fatalf("explicit repo = %+v, %v", got, err)
 	}
 	prSource := say(t, s, bus.CommanderChannel, "Fix PR #1116.")
@@ -195,23 +195,23 @@ func TestDelegateForgedRecursiveAndReplay(t *testing.T) {
 		in   DelegateInput
 		want string
 	}{
-		{"clone sender", DelegateInput{Sender: "ana/captain-typing-spinner", Source: source.ID, Mission: "dotfiles/typing-spinner"}, "forbidden"},
-		{"agent source", DelegateInput{Sender: "ana/commander", Source: agent.ID, Mission: "dotfiles/typing-spinner"}, "forbidden"},
-		{"other commander", DelegateInput{Sender: "bo/commander", Source: source.ID, Mission: "dotfiles/typing-spinner"}, "forbidden"},
+		{"clone sender", DelegateInput{Sender: "ana/captain-typing-spinner", Source: source.ID, Mission: []string{"dotfiles/typing-spinner"}}, "forbidden"},
+		{"agent source", DelegateInput{Sender: "ana/commander", Source: agent.ID, Mission: []string{"dotfiles/typing-spinner"}}, "forbidden"},
+		{"other commander", DelegateInput{Sender: "bo/commander", Source: source.ID, Mission: []string{"dotfiles/typing-spinner"}}, "forbidden"},
 	} {
 		if _, err := d.Delegate(ctx, tc.in); codeOf(err) != tc.want {
 			t.Errorf("%s = %v, want %s", tc.name, err, tc.want)
 		}
 	}
-	if _, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, To: "trooper-typing-spinner-9"}); codeOf(err) != "not_found" {
+	if _, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, To: []string{"trooper-typing-spinner-9"}}); codeOf(err) != "not_found" {
 		t.Fatalf("unknown trooper = %v", err)
 	}
-	first, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, Mission: "dotfiles/typing-spinner"})
+	first, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, Mission: []string{"dotfiles/typing-spinner"}})
 	if err != nil || first.Target != "captain-typing-spinner" || first.Duplicate {
 		t.Fatalf("first = %+v, %v", first, err)
 	}
 	before, _ := s.Read(ctx, bus.ReadFilter{Channel: "m/dotfiles/typing-spinner"})
-	replay, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, Mission: "dotfiles/typing-spinner"})
+	replay, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: source.ID, Mission: []string{"dotfiles/typing-spinner"}})
 	if err != nil || !replay.Duplicate || replay.Delivery != first.Delivery || replay.Receipt != first.Receipt {
 		t.Fatalf("replay = %+v, %v", replay, err)
 	}
@@ -219,7 +219,7 @@ func TestDelegateForgedRecursiveAndReplay(t *testing.T) {
 	if len(after) != len(before) {
 		t.Fatalf("replay delivered again: %d -> %d", len(before), len(after))
 	}
-	if _, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: first.Delivery, Mission: "dotfiles/typing-spinner"}); codeOf(err) != "forbidden" {
+	if _, err := d.Delegate(ctx, DelegateInput{Sender: "ana/commander", Source: first.Delivery, Mission: []string{"dotfiles/typing-spinner"}}); codeOf(err) != "forbidden" {
 		t.Fatalf("recursive = %v", err)
 	}
 	if n, _ := s.QueueDispatch(ctx, source.ID); n != 1 {

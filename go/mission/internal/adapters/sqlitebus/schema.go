@@ -455,6 +455,25 @@ ALTER TABLE dispatch_jobs ADD COLUMN report INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE dispatch_floor ADD COLUMN reports INTEGER NOT NULL DEFAULT 0;
 UPDATE dispatch_floor SET reports = (SELECT COALESCE(MAX(id), 0) FROM messages);
 `,
+	`
+CREATE TABLE delegations_to_many (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	sender     TEXT NOT NULL,
+	recipient  TEXT NOT NULL,
+	source     INTEGER NOT NULL REFERENCES messages(id),
+	delivery   INTEGER NOT NULL DEFAULT 0,
+	receipt    INTEGER NOT NULL DEFAULT 0,
+	mission    TEXT NOT NULL DEFAULT '',
+	channel    TEXT NOT NULL DEFAULT '',
+	state      TEXT NOT NULL DEFAULT 'posted',
+	created_at TEXT NOT NULL,
+	UNIQUE (source, recipient, channel)
+);
+INSERT INTO delegations_to_many SELECT id, sender, recipient, source, delivery, receipt, mission, channel, state, created_at FROM delegations;
+DROP TABLE delegations;
+ALTER TABLE delegations_to_many RENAME TO delegations;
+CREATE INDEX delegations_delivery ON delegations(delivery);
+`,
 }
 
 const schemaVersionTable = `

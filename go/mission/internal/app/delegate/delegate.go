@@ -15,12 +15,14 @@ import (
 )
 
 type DelegateInput struct {
-	Sender  string `json:"sender"`
-	Source  int64  `json:"source"`
-	To      string `json:"to,omitempty"`
-	Mission string `json:"mission,omitempty"`
-	PR      string `json:"pr,omitempty"`
-	Text    string `json:"text,omitempty"`
+	Sender  string
+	Source  int64
+	To      []string
+	Mission []string
+	PR      string
+	Text    string
+	Running bool
+	Project string
 }
 
 type DelegateOutcome struct {
@@ -36,12 +38,15 @@ type DelegateOutcome struct {
 	Candidates []string `json:"candidates,omitempty"`
 	Question   int64    `json:"question,omitempty"`
 	Next       string   `json:"next,omitempty"`
+
+	Sent []DelegateOutcome `json:"sent,omitempty"`
 }
 
 type Delegator struct {
 	Ledger      *ledger.Ledger
 	Store       bus.Store
 	Delegations bus.Delegator
+	Projects    func() ([]mission.Project, error)
 }
 
 type ambiguousError struct {
@@ -63,56 +68,126 @@ func (d *Delegator) Delegate(ctx context.Context, in DelegateInput) (DelegateOut
 	if in.Source <= 0 {
 		return DelegateOutcome{}, mission.Problem("usage", "delegate needs the general's request: --source MESSAGE")
 	}
-	got, err := d.Store.Read(ctx, bus.ReadFilter{After: in.Source - 1, Before: in.Source + 1, Limit: 1})
+	source, err := readMessage(ctx, d.Store, in.Source)
 	if err != nil {
 		return DelegateOutcome{}, err
 	}
-	var source bus.Message
-	for _, m := range got {
-		if m.ID == in.Source {
-			source = m
-		}
-	}
-	if source.ID == 0 {
-		return DelegateOutcome{}, mission.Problem("not_found", "message #%d does not exist", in.Source)
-	}
 	if err := bus.CheckDelegationSource(source, in.Sender); err != nil {
 		return DelegateOutcome{}, ledger.BusError(err)
-	}
-	if existing, err := d.Delegations.DelegationOf(ctx, in.Source); err == nil {
-		res, err := d.Delegations.Delegate(ctx, bus.DelegateInput{Sender: existing.Sender, Recipient: existing.Recipient, Source: existing.Source, Channel: existing.Channel, Mission: existing.Mission})
-		if err != nil {
-			return DelegateOutcome{}, ledger.BusError(err)
-		}
-		return outcomeFrom(res), nil
-	} else if !bus.DelegationNotFound(err) {
-		return DelegateOutcome{}, err
 	}
 	records, err := d.Ledger.Records.List()
 	if err != nil {
 		return DelegateOutcome{}, err
 	}
 	user, _, _ := strings.Cut(in.Sender, "/")
-	profile, record, err := resolveDelegateTarget(records, in, user)
-	var ambiguous *ambiguousError
-	if errors.As(err, &ambiguous) {
-		qid, qerr := d.clarify(ctx, in.Source, in.Sender, ambiguous)
-		if qerr != nil {
-			return DelegateOutcome{}, ledger.BusError(qerr)
-		}
-		out := DelegateOutcome{Source: in.Source, State: "clarify", Candidates: ambiguous.candidates, Question: qid}
-		return out, mission.Problem("ambiguous_target", "%v for request #%d; asked in the request's chat and sent nothing", ambiguous, in.Source)
-	}
+	targets, unclear, err := d.targets(records, in, user, source.Channel)
 	if err != nil {
 		return DelegateOutcome{}, err
 	}
-	recipient := user + "/" + profile
-	res, err := d.Delegations.Delegate(ctx, bus.DelegateInput{Sender: in.Sender, Recipient: recipient, Source: in.Source, Channel: "m/" + record.Handle, Mission: record.Handle, Note: in.Text})
+	if len(unclear) > 0 {
+		qid, err := d.clarify(ctx, source, in.Sender, unclear)
+		if err != nil {
+			return DelegateOutcome{}, ledger.BusError(err)
+		}
+		out := DelegateOutcome{Source: in.Source, State: "clarify", Question: qid}
+		var what []string
+		for _, u := range unclear {
+			out.Candidates = append(out.Candidates, u.candidates...)
+			what = append(what, u.Error())
+		}
+		return out, mission.Problem("ambiguous_target", "%s for request #%d; asked in %s and sent nothing", strings.Join(what, "; "), in.Source, source.Channel)
+	}
+	var send []bus.DelegateInput
+	for _, t := range targets {
+		send = append(send, bus.DelegateInput{Sender: in.Sender, Recipient: user + "/" + t.profile, Source: in.Source, Channel: "m/" + t.record.Handle, Mission: t.record.Handle, Note: in.Text})
+	}
+	results, err := d.Delegations.Delegate(ctx, send...)
 	if err != nil {
 		return DelegateOutcome{}, ledger.BusError(err)
 	}
-	out := outcomeFrom(res)
-	out.Recipient = recipient
+	if len(results) == 1 {
+		return outcomeFrom(results[0]), nil
+	}
+	out := DelegateOutcome{Source: in.Source, Duplicate: true, State: bus.DelegationPosted}
+	for _, res := range results {
+		one := outcomeFrom(res)
+		out.Duplicate = out.Duplicate && one.Duplicate
+		out.Receipt = max(out.Receipt, one.Receipt)
+		out.Sent = append(out.Sent, one)
+	}
+	return out, nil
+}
+
+type target struct {
+	profile string
+	record  mission.Record
+}
+
+func (d *Delegator) targets(records []mission.Record, in DelegateInput, user, chat string) ([]target, []*ambiguousError, error) {
+	if in.Running {
+		if len(in.To) > 0 || len(in.Mission) > 0 || in.PR != "" {
+			return nil, nil, mission.Problem("usage", "--running already names the captains; drop --to, --mission and --pr")
+		}
+		out, err := d.running(records, in.Project, chat)
+		return out, nil, err
+	}
+	if len(in.To) > 0 && len(in.Mission) > 1 {
+		return nil, nil, mission.Problem("usage", "name the clones in full with --to, or one mission with --mission")
+	}
+	asks := []targetRef{}
+	for _, to := range in.To {
+		ref := targetRef{To: to, PR: in.PR}
+		if len(in.Mission) > 0 {
+			ref.Mission = in.Mission[0]
+		}
+		asks = append(asks, ref)
+	}
+	if len(in.To) == 0 {
+		for _, m := range in.Mission {
+			asks = append(asks, targetRef{Mission: m})
+		}
+	}
+	if len(asks) == 0 {
+		asks = append(asks, targetRef{PR: in.PR})
+	}
+	var out []target
+	var unclear []*ambiguousError
+	for _, ask := range asks {
+		profile, r, err := resolveDelegateTarget(records, ask, user)
+		var ambiguous *ambiguousError
+		switch {
+		case errors.As(err, &ambiguous):
+			unclear = append(unclear, ambiguous)
+		case err != nil:
+			return nil, nil, err
+		default:
+			out = append(out, target{profile, r})
+		}
+	}
+	return out, unclear, nil
+}
+
+func (d *Delegator) running(records []mission.Record, project, chat string) ([]target, error) {
+	projects, err := d.Projects()
+	if err != nil {
+		return nil, err
+	}
+	if project == "" {
+		p, ok := bus.ChatProject(projects, chat)
+		if !ok {
+			return nil, mission.Problem("usage", "the %s channel has no project of its own; add --project NAME, from mission project list", chat)
+		}
+		project = p.Name
+	}
+	var out []target
+	for _, r := range records {
+		if r.State.Status.Underway() && strings.EqualFold(mission.ProjectName(projects, r.Mission.Repo, r.Facets()), project) {
+			out = append(out, target{ledger.CaptainName(r), r})
+		}
+	}
+	if len(out) == 0 {
+		return nil, mission.Problem("not_found", "no mission of %s is running", project)
+	}
 	return out, nil
 }
 
@@ -134,19 +209,20 @@ func outcomeFrom(res bus.DelegationResult) DelegateOutcome {
 	return out
 }
 
-func (d *Delegator) clarify(ctx context.Context, source int64, sender string, ambiguous *ambiguousError) (int64, error) {
-	text := fmt.Sprintf("Which mission do you mean for request #%d: %s? Nothing was sent.", source, strings.Join(ambiguous.candidates, ", "))
-	request, err := requested(ctx, d.Store, source)
-	if err != nil {
-		return 0, err
+func (d *Delegator) clarify(ctx context.Context, source bus.Message, sender string, unclear []*ambiguousError) (int64, error) {
+	var names, choices []string
+	for _, u := range unclear {
+		names = append(names, u.what)
+		choices = append(choices, strings.Join(u.candidates, ", "))
 	}
+	text := fmt.Sprintf("Which mission do you mean for request #%d: %s? Nothing was sent.", source.ID, strings.Join(choices, "; or "))
 	p, err := d.Store.Post(ctx, bus.PostInput{
-		Channel:        request.Channel,
+		Channel:        source.Channel,
 		Author:         sender,
 		Text:           text,
 		Labels:         map[string]string{"kind": "delegation-clarify"},
 		Reserved:       true,
-		IdempotencyKey: "delegation/" + strconv.FormatInt(source, 10) + "/clarify",
+		IdempotencyKey: "delegation/" + strconv.FormatInt(source.ID, 10) + "/clarify/" + strings.Join(names, ","),
 	})
 	if err != nil {
 		return 0, err
@@ -154,7 +230,9 @@ func (d *Delegator) clarify(ctx context.Context, source int64, sender string, am
 	return p.Message.ID, nil
 }
 
-func resolveDelegateTarget(records []mission.Record, in DelegateInput, user string) (string, mission.Record, error) {
+type targetRef struct{ To, Mission, PR string }
+
+func resolveDelegateTarget(records []mission.Record, in targetRef, user string) (string, mission.Record, error) {
 	var chosen *mission.Record
 	if in.Mission != "" {
 		r, err := resolveMissionRef(records, in.Mission)
@@ -205,7 +283,7 @@ func resolveDelegateTarget(records []mission.Record, in DelegateInput, user stri
 		return profile, *chosen, nil
 	}
 	if chosen == nil {
-		return "", mission.Record{}, mission.Problem("usage", "delegate needs a clone, mission or PR: --to CLONE, --mission REPO/SLUG or --pr REF")
+		return "", mission.Record{}, mission.Problem("usage", "delegate needs a clone, mission or PR: --to CLONE, --mission REPO/SLUG, --pr REF or --running")
 	}
 	return ledger.CaptainName(*chosen), *chosen, nil
 }
