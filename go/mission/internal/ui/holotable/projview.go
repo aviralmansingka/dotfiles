@@ -164,7 +164,7 @@ func (m *Model) projectLines(w int) ([]string, []int, int, int) {
 		}
 		lines = append(lines, line)
 	}
-	lines = append(lines, "", fit(" "+muted.Render("n new project · x mark · enter open · space more"), w))
+	lines = append(lines, "", fit(" "+muted.Render(m.keyHint("n new project · x mark · enter open · space more")), w))
 	if n := len(m.markedPaths()); n > 0 {
 		lines = append(lines, fit(" "+m.pal.fg(m.pal.warn).Render(fmt.Sprintf("■ %d marked", n))+muted.Render(" · space A archives or restores · esc clears"), w))
 	}
