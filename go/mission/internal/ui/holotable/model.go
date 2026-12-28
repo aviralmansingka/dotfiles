@@ -74,6 +74,7 @@ const (
 	entryMissions
 	entryTickets
 	entryCommsMission
+	entryNotes
 )
 
 // sideRow is one sidebar line. Inbox, Tasks, channels and section
@@ -124,6 +125,8 @@ func (v view) Location() string {
 		return "missions"
 	case entryTickets:
 		return "tickets"
+	case entryNotes:
+		return "notes " + v.path
 	case entryChannel:
 		return "#" + v.path
 	}
@@ -452,6 +455,7 @@ type Model struct {
 	typedAt     time.Time
 	typedWhere  string
 	schedules   []bus.Schedule
+	notes       notesState
 	schedEdit   *schedEdit
 	snoozing    int64
 	snoozed     int
@@ -834,6 +838,13 @@ func (m *Model) loadItems(refresh bool) tea.Cmd {
 		m.items, m.loading, m.posts = nil, false, nil
 		return m.loadMissions()
 	}
+	if m.view.kind == entryNotes {
+		if !refresh {
+			m.mainCur = 0
+		}
+		m.showNotes()
+		return m.loadNotes()
+	}
 	if m.view.kind == entryScheduled {
 		if !refresh {
 			m.mainCur = 0
@@ -960,7 +971,7 @@ func (m *Model) loadThread() tea.Cmd {
 	if m.view.kind == entryTasks {
 		return m.loadDetail()
 	}
-	if !m.threadOpen || len(m.items) == 0 || m.view.kind == entryScheduled || m.view.kind == entryProjects || m.view.kind == entryMissions || m.view.kind == entryTickets {
+	if !m.threadOpen || len(m.items) == 0 || m.view.kind == entryScheduled || m.view.kind == entryNotes || m.view.kind == entryProjects || m.view.kind == entryMissions || m.view.kind == entryTickets {
 		return nil
 	}
 	m.threadID = m.items[m.mainCur].msg.ID
@@ -1075,6 +1086,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	if cmd, ok := m.updateSchedules(msg); ok {
 		return cmd
 	}
+	if cmd, ok := m.updateNotes(msg); ok {
+		return cmd
+	}
 	if cmd, ok := m.updateClones(msg); ok {
 		return cmd
 	}
@@ -1106,7 +1120,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case startMsg:
 		m.errs[srcLive] = v.err
 		m.head, m.rev = v.head, v.rev
-		return tea.Batch(m.loadSidebar(), m.loadTypers(), m.loadSchedules(), m.loadAsks(), m.watch(v.rev))
+		return tea.Batch(m.loadSidebar(), m.loadTypers(), m.loadSchedules(), m.loadNotes(), m.loadAsks(), m.watch(v.rev))
 	case heldQuitMsg:
 		m.quitting = true
 		m.flash = "sending your last message; quit again to drop it"
@@ -1314,7 +1328,7 @@ func (m *Model) applyLive(v liveMsg) tea.Cmd {
 	m.errs[srcLive] = nil
 	after := m.head
 	m.head, m.rev = max(m.head, v.head), max(m.rev, v.rev)
-	return tea.Batch(m.loadSidebar(), m.loadItems(true), m.readThread(true), m.loadTypers(), m.loadSchedules(), m.watch(m.rev), m.checkMentions(after, m.head), m.loadDecisions(), m.loadAsks())
+	return tea.Batch(m.loadSidebar(), m.loadItems(true), m.readThread(true), m.loadTypers(), m.loadSchedules(), m.loadNotes(), m.watch(m.rev), m.checkMentions(after, m.head), m.loadDecisions(), m.loadAsks())
 }
 
 // applyItems installs the main pane's rows. A fresh channel load selects the
@@ -1695,6 +1709,9 @@ func (m *Model) nearestRow(i int) int {
 
 // rowOf is the sidebar row of an entry, else of the open view, else the first.
 func (m *Model) rowOf(kind entryKind, path string) int {
+	if kind == entryNotes {
+		kind = entryChannel
+	}
 	for _, want := range []view{{kind, path}, m.view} {
 		for i, r := range m.side {
 			if r.selectable() && r.kind == want.kind && r.path == want.path {
@@ -1922,6 +1939,8 @@ func (m *Model) back() tea.Cmd {
 		return nil
 	case screenThread, screenTaskCard, screenCommsMission:
 		return m.toggleThread()
+	case screenNotes:
+		return m.goView(view{kind: entryChannel, path: m.view.path})
 	case screenEdits:
 		m.msn.edits = false
 		return nil
@@ -2089,6 +2108,9 @@ func (m *Model) open() tea.Cmd {
 		}
 		if len(m.items) == 0 {
 			return nil
+		}
+		if m.view.kind == entryNotes {
+			return m.openNote()
 		}
 		if m.view.kind == entryScheduled {
 			m.openMenu()

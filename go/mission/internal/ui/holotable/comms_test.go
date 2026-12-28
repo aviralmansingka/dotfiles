@@ -81,7 +81,7 @@ func commsFixture(t *testing.T) *commsWorld {
 
 func (w *commsWorld) open(t *testing.T, width, height int) *Model {
 	t.Helper()
-	m := open(t, w.store, "aviral", width, height, WithMissions(w.src), WithCheckpoints(w.gates))
+	m := open(t, w.store, "aviral", width, height, WithMissions(w.src), WithCheckpoints(w.gates), WithNotes(w.store.(bus.Memory)))
 	press(m, "g", "C")
 	m.focus = PaneMain
 	m.Update(nil)

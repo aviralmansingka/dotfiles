@@ -733,6 +733,7 @@ phone, a long press opens the same menu.
 | Thread | `i` write, `a` answer, `e` run its commands, `o` open the agent, `m` maximize |
 | Comms | `i` write to Cody, `a` answer what waits on you, `r` reply, `]` next chat with unread |
 | Mission in Comms | `i` write to the captain, `a` answer, `r` reply, `o` open the agent, `m` maximize |
+| Notes in Comms | none; `enter` opens the message a note came from, `space` removes it |
 | Inbox | `d` done, `s` snooze, `r` reply, `a` answer |
 | Tags | `r` reply |
 | Tasks | `h` `l` state |
@@ -752,7 +753,8 @@ phone, a long press opens the same menu.
   full under the newest message and as one line under older ones. A decision or checkpoint
   that waits on you shows its options on the card: tap one, then confirm. `enter` or a tap on a
   card opens the mission beside the chat, or over it on a phone, with its steps, what waits on
-  you and its channel, where you write to the captain.
+  you and its channel, where you write to the captain. `space` `n` lists what Cody remembers
+  for the project (`mission memory`), its own notes first and then those for every project.
 - Text of an agent's message animates in as it arrives, in every chat and thread.
   `MISSION_HOLOTABLE_MOTION=off` shows it at once.
 - Inbox lists unread entries first, with their reason. `enter` opens the entry's channel

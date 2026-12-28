@@ -47,6 +47,8 @@ func (m *Model) menu() (string, []sheetItem) {
 		return m.ticketMenu()
 	case screenProjects:
 		return m.projectMenu()
+	case screenNotes:
+		return m.noteMenu()
 	case screenComms, screenCommsMission:
 		return m.commsMenu(s)
 	}

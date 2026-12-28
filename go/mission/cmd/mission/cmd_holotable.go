@@ -232,7 +232,7 @@ func cmdHolotable(a Args, parseErr error) int {
 		}
 		rates = holotable.DemoRates
 	}
-	opts = append(opts, holotable.WithClones(s, rates))
+	opts = append(opts, holotable.WithClones(s, rates), holotable.WithNotes(s))
 	if os.Getenv("REX_BLOCK") != "" {
 		opts = append(opts, holotable.WithCommandRunner(newHolotableRuns(statePath(a), busProfile(a))))
 	}

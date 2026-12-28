@@ -122,7 +122,7 @@ func (m *Model) sheetWindow() (first, n int) {
 
 func (m *Model) phone() bool { return m.tier() == tierPhone }
 func (m *Model) barShown(thread bool) bool {
-	if !m.phone() || m.mode != ModeNormal || m.view.kind == entryTasks || m.view.kind == entryScheduled || m.onComms() {
+	if !m.phone() || m.mode != ModeNormal || m.view.kind == entryTasks || m.view.kind == entryScheduled || m.view.kind == entryNotes || m.onComms() {
 		return false
 	}
 	if thread {
