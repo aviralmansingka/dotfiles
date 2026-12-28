@@ -36,6 +36,12 @@ func TestLiveCaptainOverHTTP(t *testing.T) {
 	bustest.RunLiveCaptain(t, c, c)
 }
 
+func TestReportsOverHTTP(t *testing.T) {
+	lab := sqlite(t, filepath.Join(t.TempDir(), "bus.db"))
+	c := client(t, serve(t, lab, nil), "admin-token")
+	bustest.RunReports(t, c, c, c, lab)
+}
+
 func TestDelegationOverHTTP(t *testing.T) {
 	lab := sqlite(t, filepath.Join(t.TempDir(), "bus.db"))
 	remote := client(t, serve(t, lab, nil), "admin-token")

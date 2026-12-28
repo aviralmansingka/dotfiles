@@ -66,6 +66,9 @@ func buildSections(channels []bus.Channel, book ProjectBook) []section {
 	for _, ch := range channels {
 		row := sectionChannel{Path: ch.Path, Name: ch.Path, Unread: ch.Unread, Private: ch.Private, Archived: ch.ArchivedAt, Status: book.Status[ch.Path]}
 		repo, name, ok := missionParts(ch.Path)
+		if isComms(view{entryChannel, ch.Path}) {
+			continue
+		}
 		if !ok {
 			general.Channels = append(general.Channels, row)
 			continue

@@ -281,6 +281,9 @@ func (m *Model) moveTask(delta int) tea.Cmd {
 // setView switches the main pane's view. Moving into or out of the tasks
 // view closes the right pane, whose content differs between them.
 func (m *Model) setView(v view) {
+	if v != m.view && (isComms(v) || isComms(m.view)) && m.threadOpen {
+		m.threadOpen, m.thread, m.threadID, m.comms.mission = false, nil, 0, ""
+	}
 	if (v.kind == entryTasks) != (m.view.kind == entryTasks) && m.threadOpen {
 		m.threadOpen = false
 		m.thread, m.threadID, m.detail = nil, 0, taskDetail{}

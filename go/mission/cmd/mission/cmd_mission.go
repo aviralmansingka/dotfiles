@@ -159,9 +159,9 @@ func authorize(cmd string, a Args) error {
 	if isBusCommand(cmd) {
 		return nil
 	}
-	if cmd == "delegate" {
+	if cmd == "delegate" || cmd == "report" {
 		if role != mission.RoleCommander {
-			return mission.Problem("forbidden", "only the commander may delegate a request; you act as %s", role)
+			return mission.Problem("forbidden", "only the commander may %s; you act as %s", map[string]string{"delegate": "delegate a request", "report": "post a report"}[cmd], role)
 		}
 		return nil
 	}

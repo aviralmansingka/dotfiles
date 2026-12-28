@@ -1,6 +1,7 @@
 package holotable
 
 import (
+	"cmp"
 	"fmt"
 	"image/color"
 	"regexp"
@@ -62,7 +63,7 @@ func (m *Model) listRows() int {
 	if m.sheet() {
 		return max(1, m.height-1-len(m.threadPin)-dock)
 	}
-	return max(1, m.height-m.headH()-1-dock)
+	return max(1, m.height-m.headH()-1-len(m.threadPin)-dock)
 }
 
 // headH is the height of every pane's header box: the main pane's, which
@@ -89,7 +90,8 @@ func (m *Model) mainRows() int {
 	if m.view.kind == entryTickets && m.mode == ModeNormal {
 		return max(1, m.height-head)
 	}
-	return max(1, m.height-head-len(m.dock(m.mainLaid(), false)))
+	w, _ := m.dockCols()
+	return max(1, m.height-head-len(m.dock(w, false)))
 }
 
 // sideRows is the height of the sidebar's list: inside its border, under
@@ -110,7 +112,8 @@ func (m *Model) sync() {
 	sideW, _, threadW := m.columns()
 	mainW := m.mainLaid()
 	// The composers first: their rows set the lists' heights.
-	fitComposer(&m.composer, mainW-6-m.sendW(), m.draftRows(), &m.mainFit)
+	dockW, _ := m.dockCols()
+	fitComposer(&m.composer, dockW-6-m.sendW(), m.draftRows(), &m.mainFit)
 	fitComposer(&m.reply, threadW-m.threadEdge()-6-m.sendW(), m.draftRows(), &m.replyFit)
 
 	if m.view.kind == entryTasks {
@@ -149,7 +152,12 @@ func (m *Model) sync() {
 		m.threadVP.SetYOffset(m.detail.off)
 	} else {
 		var rootEnd int
-		lines, m.threadStarts, start, end, rootEnd = m.threadLines(tw)
+		if m.commsMission() != "" {
+			m.threadPin = m.missionPin(tw, m.height*3/5)
+			lines, m.threadStarts, start, end = m.missionTalk(tw)
+		} else {
+			lines, m.threadStarts, start, end, rootEnd = m.threadLines(tw)
+		}
 		if m.sheet() && len(m.thread) > 0 && rootEnd > 0 {
 			lines, start, end = m.pinRoot(lines, rootEnd, tw, start, end)
 		}
@@ -166,7 +174,7 @@ func (m *Model) sync() {
 		m.threadSelAt = start - m.threadVP.YOffset()
 	}
 
-	noteW := mainW
+	noteW := dockW
 	if m.acting != nil {
 		if m.covered() {
 			_, _, noteW = m.settled()
@@ -176,10 +184,12 @@ func (m *Model) sync() {
 	m.filter.SetWidth(max(1, noteW-9))
 	m.composer.Placeholder = m.placeholder()
 	m.reply.Placeholder = "Reply…"
-	if to := m.addressee(true); to != "" {
+	if to := m.addressee(true); m.commsMission() != "" {
+		m.reply.Placeholder = "Message " + cmp.Or(to, "the captain")
+	} else if to != "" {
 		m.reply.Placeholder = "Reply to " + to
 	}
-	if m.threadDecisionWaiting() {
+	if m.commsMission() == "" && m.threadDecisionWaiting() {
 		m.reply.Placeholder += " · a answers"
 	}
 
@@ -604,6 +614,8 @@ func (m *Model) selected(line string, w int, focused bool) string {
 // count stopped at the read limit.
 func (m *Model) unreadText(r sideRow) string {
 	switch {
+	case r.waiting > 0:
+		return fmt.Sprint(r.waiting)
 	case r.unread > 99:
 		return "99+"
 	case r.kind == entryChannel && m.unreadMore(r.path):
@@ -618,7 +630,10 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 	var lead, label string
 	switch r.kind {
 	case entryHeading:
-		return ""
+		return m.pal.fg(m.pal.faint).Render("     " + r.label)
+	case entryCommsMission:
+		c, _ := m.missionCardOf(r.path)
+		lead, label = "     "+m.cardMark(c)+" ", r.label
 	case entryGroup:
 		caret := "▾"
 		if r.folded {
@@ -665,7 +680,9 @@ func (m *Model) sideRowText(r sideRow, w int, selected bool) string {
 		style = style.Foreground(m.pal.bright)
 	}
 	badge := ""
-	if r.unread > 0 {
+	if r.waiting > 0 {
+		badge = m.pill(m.pal.decision, m.pal.pillText, true, fmt.Sprint(r.waiting))
+	} else if r.unread > 0 {
 		badge = m.roundPill(m.unreadText(r))
 	} else if r.kind == entryScheduled && r.count > 0 {
 		badge = m.pill(m.pal.solid, m.pal.text, true, fmt.Sprint(r.count))
@@ -761,6 +778,9 @@ func (m *Model) paneHead(w int) (string, string) {
 	case entryClones:
 		title, sub = "≋ Clones", clonesWindows[m.clones.window]+" · w range · h l turn · + - zoom · o open agent · ? keys"
 	default:
+		if m.onComms() {
+			return m.commsName(m.view.path) + m.pal.fg(m.pal.muted).Bold(false).Render(" · Cody"), m.commsSummary()
+		}
 		title = "# " + channelName(m.view.path)
 		if m.view.path != channelName(m.view.path) {
 			sub = m.view.path
@@ -786,6 +806,9 @@ func (m *Model) paneHead(w int) (string, string) {
 }
 
 func (m *Model) placeholder() string {
+	if m.onComms() {
+		return "Message Cody"
+	}
 	if to := m.addressee(false); m.opened && to != "" {
 		return "Message " + to
 	}
@@ -804,18 +827,28 @@ func (m *Model) mainPane(w, h int) []string {
 	}
 	list := window(m.mainContent, m.mainVP, w, m.mainRows(), strings.Repeat(" ", w))
 	m.arrivalPill(list, len(m.arrivedMain), w)
+	dw, inset := m.dockCols()
+	over := func(list []string, draw func([]string)) {
+		box := make([]string, len(list))
+		draw(box)
+		for i, row := range box {
+			if row != "" {
+				list[i] = fit(strings.Repeat(" ", inset)+row, w)
+			}
+		}
+	}
 	switch {
 	case m.mode == ModeJump:
-		m.listBox(list, w, m.jumpRows(), m.jump.sel)
+		over(list, func(l []string) { m.listBox(l, dw, m.jumpRows(), m.jump.sel) })
 		lines = append(lines, list...)
-		lines = append(lines, m.composerBox(w, m.filter.View(), true, "")...)
+		lines = append(lines, indent(m.composerBox(dw, m.filter.View(), true, ""), inset, w)...)
 	case m.mode == ModeFilter || m.mode == ModeLabel:
 		lines = append(lines, list...)
-		lines = append(lines, m.composerBox(w, m.filter.View(), true, "")...)
+		lines = append(lines, indent(m.composerBox(dw, m.filter.View(), true, ""), inset, w)...)
 	case m.view.kind != entryTasks && m.view.kind != entryClones && m.view.kind != entryTickets:
-		m.popup(list, w, false)
+		over(list, func(l []string) { m.popup(l, dw, false) })
 		lines = append(lines, list...)
-		lines = append(lines, m.dock(w, false)...)
+		lines = append(lines, indent(m.dock(dw, false), inset, w)...)
 	default:
 		lines = append(lines, list...)
 	}
@@ -830,7 +863,12 @@ func (m *Model) threadPane(w, h int) []string {
 	if m.threadMax {
 		hint = "m restore · "
 	}
-	lines := []string{m.hintedTitle("Thread", w, m.focus == PaneThread, hint)}
+	title := "Thread"
+	if m.commsMission() != "" {
+		name, state := m.missionTitle()
+		title = ansi.Truncate(name, max(1, w-lg.Width(state)-14), "…") + " " + state
+	}
+	lines := append([]string{m.hintedTitle(title, w, m.focus == PaneThread, hint)}, m.threadPin...)
 	list := window(m.threadText, m.threadVP, w, m.listRows(), strings.Repeat(" ", w))
 	m.arrivalPill(list, len(m.arrivedThread), w)
 	m.popup(list, w, true)
@@ -893,6 +931,8 @@ type look struct {
 	quote    string   // a quoted message, above the body
 	summary  string   // the thread summary line, under the body
 	mark     string
+	chat     bool
+	bare     bool
 }
 
 // gutter is the avatar column's width: a cell of margin, the role badge
@@ -907,6 +947,9 @@ func gutter(int) int { return pillW + 2 }
 // summary. A grouped message has no avatar or header; selected, its time
 // shows in the gutter.
 func (m *Model) message(msg bus.Message, w int, l look) []string {
+	if l.chat {
+		return m.chatMessage(msg, w, l)
+	}
 	g := gutter(w)
 	textW := max(1, w-g-1)
 	blank := strings.Repeat(" ", g)
@@ -925,6 +968,9 @@ func (m *Model) message(msg bus.Message, w int, l look) []string {
 	// The labels follow the text two cells on, and wrap tag by tag, one
 	// cell apart, so none is cut where the pane is narrow.
 	tags := m.labels(msg)
+	if l.bare {
+		tags = nil
+	}
 	if l.mark != "" {
 		tags = append(tags, l.mark)
 	}
@@ -1141,6 +1187,9 @@ func (m *Model) mainLines(w int) ([]string, []int, int, int) {
 		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Loading…"), w)}, nil, 0, 1
 	case len(m.items) == 0 && m.view.kind == entryScheduled:
 		return []string{fit(" "+m.pal.fg(m.pal.muted).Render("Nothing scheduled. In a channel: /later 30m TEXT"), w)}, nil, 0, 1
+	}
+	if m.onComms() {
+		return m.commsLines(w)
 	}
 	inChannel := m.view.kind == entryChannel
 	items := m.items
@@ -1423,6 +1472,8 @@ func cardLabel(msg bus.Message, k string) bool {
 		return k == "kind" || k == "mission.event"
 	case "verdict":
 		return k == "kind" || k == "verdict"
+	case bus.KindReport:
+		return strings.HasPrefix(k, bus.LabelReport)
 	case "decision", "answer":
 		return strings.HasPrefix(k, bus.ReservedLabelPrefix) || k == "run"
 	}
@@ -1505,7 +1556,7 @@ func (m *Model) highlight(msg bus.Message, text string, base lg.Style) string {
 }
 
 func (m *Model) crewChannel(channel string) string {
-	if m.view.kind == entryChannel && m.view.path == channel {
+	if m.view.kind == entryChannel && m.view.path == channel || channel == "m/"+m.commsMission() {
 		return channel
 	}
 	return ""

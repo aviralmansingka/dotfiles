@@ -44,6 +44,7 @@ func finishedSidebar(t *testing.T, w int, opts ...Option) *Model {
 
 func sandboxRows(m *Model) string {
 	labels := sideLabels(m)
+	labels = labels[slices.Index(labels, "Channels"):]
 	return strings.Join(labels[slices.Index(labels, "sandbox"):], "|")
 }
 
