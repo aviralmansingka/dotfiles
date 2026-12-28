@@ -61,6 +61,10 @@ Crew:
   mission ask --list REPO/SLUG
   mission delegate --source MESSAGE [--to CLONE | --mission REPO/SLUG | --pr REF] [--text TEXT]
       As the commander, send the general's request to one clone and link both messages
+  mission answer DECISION [TEXT] [--pick N]... --source MESSAGE --as commander
+      Answer a decision with the general's own words; the first answer counts
+  mission --as commander accept|retry|stop|resume|reopen|unpark|cancel REPO/SLUG ... --source MESSAGE
+      Carry out the general's word: MESSAGE is theirs, newer than what it decides, and acts once per mission
 A STEP is S01, REPO/SLUG S01, or REPO/SLUG/S01 ($MISSION_HANDLE fills REPO/SLUG).
 
 Setup and demo:
@@ -254,7 +258,12 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 	if e := authorize(cmd, a); e != nil {
 		return nil, e
 	}
+	if _, ok := delegatedAction(cmd, a); ok {
+		return cmdSteer(cmd, a, s)
+	}
 	switch cmd {
+	case "answer":
+		return cmdAnswer(a, s)
 	case "list":
 		return s.views().Missions()
 	case "define":

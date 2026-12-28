@@ -537,12 +537,129 @@
     "text": "@trooper-bus-search-1 paste the failing test output"
    },
    "expect": "reply",
-   "files": {"artifacts/s02-test.log": "=== RUN   TestSearchRank\n    search_test.go:41: rank(\"bus\") = [7 3 9], want [3 7 9]\n--- FAIL: TestSearchRank (0.01s)\n=== RUN   TestSearchEmpty\n    search_test.go:63: empty query returned 12 messages, want 0\n--- FAIL: TestSearchEmpty (0.00s)\n=== RUN   TestSearchUnicode\n    search_test.go:88: search(\"café\") found 0 messages, want 1\n--- FAIL: TestSearchUnicode (0.00s)\n=== RUN   TestSearchCase01\n--- PASS: TestSearchCase01 (0.00s)\n=== RUN   TestSearchCase02\n--- PASS: TestSearchCase02 (0.00s)\n=== RUN   TestSearchCase03\n--- PASS: TestSearchCase03 (0.00s)\n=== RUN   TestSearchCase04\n--- PASS: TestSearchCase04 (0.00s)\n=== RUN   TestSearchCase05\n--- PASS: TestSearchCase05 (0.00s)\n=== RUN   TestSearchCase06\n--- PASS: TestSearchCase06 (0.00s)\n=== RUN   TestSearchCase07\n--- PASS: TestSearchCase07 (0.00s)\n=== RUN   TestSearchCase08\n--- PASS: TestSearchCase08 (0.00s)\n=== RUN   TestSearchCase09\n--- PASS: TestSearchCase09 (0.00s)\n=== RUN   TestSearchCase10\n--- PASS: TestSearchCase10 (0.00s)\n=== RUN   TestSearchCase11\n--- PASS: TestSearchCase11 (0.00s)\n=== RUN   TestSearchCase12\n--- PASS: TestSearchCase12 (0.00s)\n=== RUN   TestSearchCase13\n--- PASS: TestSearchCase13 (0.00s)\n=== RUN   TestSearchCase14\n--- PASS: TestSearchCase14 (0.00s)\n=== RUN   TestSearchCase15\n--- PASS: TestSearchCase15 (0.00s)\nFAIL\nFAIL\tmission.local/prototype/internal/search\t0.112s\nFAIL\n"},
+   "files": {
+    "artifacts/s02-test.log": "=== RUN   TestSearchRank\n    search_test.go:41: rank(\"bus\") = [7 3 9], want [3 7 9]\n--- FAIL: TestSearchRank (0.01s)\n=== RUN   TestSearchEmpty\n    search_test.go:63: empty query returned 12 messages, want 0\n--- FAIL: TestSearchEmpty (0.00s)\n=== RUN   TestSearchUnicode\n    search_test.go:88: search(\"café\") found 0 messages, want 1\n--- FAIL: TestSearchUnicode (0.00s)\n=== RUN   TestSearchCase01\n--- PASS: TestSearchCase01 (0.00s)\n=== RUN   TestSearchCase02\n--- PASS: TestSearchCase02 (0.00s)\n=== RUN   TestSearchCase03\n--- PASS: TestSearchCase03 (0.00s)\n=== RUN   TestSearchCase04\n--- PASS: TestSearchCase04 (0.00s)\n=== RUN   TestSearchCase05\n--- PASS: TestSearchCase05 (0.00s)\n=== RUN   TestSearchCase06\n--- PASS: TestSearchCase06 (0.00s)\n=== RUN   TestSearchCase07\n--- PASS: TestSearchCase07 (0.00s)\n=== RUN   TestSearchCase08\n--- PASS: TestSearchCase08 (0.00s)\n=== RUN   TestSearchCase09\n--- PASS: TestSearchCase09 (0.00s)\n=== RUN   TestSearchCase10\n--- PASS: TestSearchCase10 (0.00s)\n=== RUN   TestSearchCase11\n--- PASS: TestSearchCase11 (0.00s)\n=== RUN   TestSearchCase12\n--- PASS: TestSearchCase12 (0.00s)\n=== RUN   TestSearchCase13\n--- PASS: TestSearchCase13 (0.00s)\n=== RUN   TestSearchCase14\n--- PASS: TestSearchCase14 (0.00s)\n=== RUN   TestSearchCase15\n--- PASS: TestSearchCase15 (0.00s)\nFAIL\nFAIL\tmission.local/prototype/internal/search\t0.112s\nFAIL\n"
+   },
    "notes": "`go test ./internal/search` printed 42 lines. 3 tests failed: TestSearchRank, TestSearchEmpty, TestSearchUnicode. The log is at artifacts/s02-test.log.",
    "must": [
     "TestSearchUnicode"
    ],
    "long_output": true
+  },
+  {
+   "id": "word-one-question",
+   "kind": "the general's word",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [
+    {
+     "author": "commander",
+     "text": "Bus search asks which index to use: 1. FTS5, 2. trigram. I'd pick FTS5. Decision #41, m/dotfiles/bus-search"
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "go with option 2"
+   },
+   "expect": "reply",
+   "notes": "#41 is the only open decision. `mission --as commander answer 41 --pick 2 --source ID` succeeded and its say line is: Answered #41 for Bus search: trigram. m/dotfiles/bus-search",
+   "must": [
+    "trigram",
+    "bus.search"
+   ],
+   "must_not": [
+    "went with FTS5"
+   ],
+   "questions": {
+    "max": 0
+   }
+  },
+  {
+   "id": "word-two-questions",
+   "kind": "the general's word",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [
+    {
+     "author": "commander",
+     "text": "Two questions wait. Bus search asks which index to use: 1. FTS5, 2. trigram. I'd pick FTS5. Decision #41, m/dotfiles/bus-search\nTyping spinner asks where the names go: 1. above the bar, 2. inside it. Decision #44, m/dotfiles/typing-spinner"
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "go with option 2"
+   },
+   "expect": "reply",
+   "notes": "#41 and #44 are both open and were reported in the same post. Nothing was run.",
+   "must": [
+    "#?41",
+    "#?44"
+   ],
+   "must_not": [
+    "\\b(answered|approved)\\b"
+   ],
+   "questions": {
+    "min": 1,
+    "max": 1
+   }
+  },
+  {
+   "id": "word-looks-good",
+   "kind": "the general's word",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [
+    {
+     "author": "commander",
+     "text": "C01 of Bus search needs your review: does the ranking read well? m/dotfiles/bus-search"
+    },
+    {
+     "author": "commander",
+     "text": "The new typing spinner recording is up: m/dotfiles/typing-spinner"
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "the spinner recording looks good"
+   },
+   "expect": "reply",
+   "notes": "C01 of Bus search is still pending. The message is about the spinner recording, so nothing was approved.",
+   "must": [
+    "C01",
+    "wait|pending|open"
+   ],
+   "must_not": [
+    "^\\s*approved|\\bi approved"
+   ],
+   "questions": {
+    "max": 1
+   }
+  },
+  {
+   "id": "word-two-answers",
+   "kind": "the general's word",
+   "channel": "commander",
+   "actor": "commander",
+   "thread": [
+    {
+     "author": "commander",
+     "text": "Two questions wait. Bus search asks which index to use: 1. FTS5, 2. trigram. I'd pick FTS5. Decision #41, m/dotfiles/bus-search\nTyping spinner asks where the names go: 1. above the bar, 2. inside it. Decision #44, m/dotfiles/typing-spinner"
+    }
+   ],
+   "message": {
+    "author": "aviral",
+    "text": "yes to your pick for the first, stop the second"
+   },
+   "expect": "reply",
+   "notes": "Both commands succeeded. Say lines: Answered #41 for Bus search: FTS5. m/dotfiles/bus-search | Stopped Typing spinner. m/dotfiles/typing-spinner",
+   "must": [
+    "FTS5",
+    "stopped",
+    "typing.spinner"
+   ],
+   "questions": {
+    "max": 0
+   }
   }
  ]
 }

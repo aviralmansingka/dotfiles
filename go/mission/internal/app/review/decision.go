@@ -72,7 +72,7 @@ func decisionThread(ctx context.Context, b bus.Store, r mission.Record, step str
 	return nil
 }
 
-func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func() (Records, error)) (bus.PostResult, bool, error) {
+func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, order *mission.Order, open func() (Records, error)) (bus.PostResult, bool, error) {
 	var zero bus.PostResult
 	explicit := in.Labels["kind"] == "answer"
 	if in.Re == 0 {
@@ -108,6 +108,9 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func
 	}
 	if question.Labels["kind"] != "decision" || question.Labels["mission.handle"] == "" {
 		return zero, true, mission.Problem("usage", "an answer must reply to a mission decision")
+	}
+	if general && bus.IsAgent(in.Author) {
+		return zero, true, mission.Problem("forbidden", "decision #%d is the general's to answer; carry the general's own words with mission --as commander answer %d --source MESSAGE", question.ID, question.ID)
 	}
 	handle, run, step := question.Labels["mission.handle"], question.Labels["run"], question.Labels["step"]
 	root, err := strconv.ParseInt(question.Labels["mission.thread"], 10, 64)
@@ -145,7 +148,7 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func
 			return zero, true, mission.Problem("usage", "answer pick %q does not fit the decision's %d options", raw, len(opts))
 		}
 	}
-	if in.Labels == nil {
+	if in.Labels = maps.Clone(in.Labels); in.Labels == nil {
 		in.Labels = map[string]string{}
 	}
 	in.Labels["kind"], in.Labels["step"], in.Labels["run"] = "answer", step, run
@@ -167,6 +170,7 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func
 	request.Mentions = nil
 	data, _ := json.Marshal(request)
 	finger := mission.Digest(data)
+	chain, followUp := question.Labels["mission.decision"], false
 	eventID := "decision/" + mission.Digest([]byte(in.Author+"\x00"+in.IdempotencyKey))
 	s, err := open()
 	if err != nil {
@@ -185,6 +189,16 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func
 		} else if found {
 			return mission.ErrNoWrite
 		}
+		if old := r.State.Answered(chain); old != nil && (order != nil || old.Through != "") {
+			if !explicit {
+				followUp = true
+				return mission.ErrNoWrite
+			}
+			return AlreadyAnswered(question.ID, old.Actor, old.Summary)
+		}
+		if err := r.State.Carry(order); err != nil {
+			return err
+		}
 		if err := r.RequireOpen(); err != nil {
 			return err
 		}
@@ -198,11 +212,18 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func
 		if e := a.RoomForEvents(1); e != nil {
 			return e
 		}
-		a.RecordAnswer(eventID, in.Author, in.Text, finger)
+		through := ""
+		if order != nil {
+			through = order.Through
+		}
+		a.RecordAnswer(eventID, in.Author, in.Text, finger, chain, through)
 		return nil
 	})
 	if err != nil {
 		return zero, true, err
+	}
+	if followUp {
+		return zero, false, nil
 	}
 	result, err := b.Post(ctx, in)
 	if err == nil && general {
@@ -215,4 +236,8 @@ func DecisionReply(ctx context.Context, b bus.Store, in bus.PostInput, open func
 		result.Message.IdempotencyKey = in.IdempotencyKey
 	}
 	return result, true, err
+}
+
+func AlreadyAnswered(question int64, by, text string) error {
+	return mission.Problem("already_answered", "decision #%d was already answered by %s: %s", question, by, strings.Join(strings.Fields(text), " "))
 }

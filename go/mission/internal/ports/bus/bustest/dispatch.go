@@ -163,3 +163,35 @@ func RunThreadReplies(t *testing.T, s bus.Store, q bus.DispatchQueue) {
 	wakes("an untagged reply after the captain was tagged", reply("and now?"), "ana/captain-x", "ana/trooper-x-1")
 	wakes("a reply that tags the trooper", reply("@trooper-1 go on", "ana/trooper-x-1"), "ana/trooper-x-1")
 }
+
+func RunCommanderReport(t *testing.T, s bus.Store, q bus.DispatchQueue) {
+	ctx := context.Background()
+	for _, a := range []string{"ana/commander", "ana/captain-y"} {
+		noErr(t, s.RegisterActor(ctx, a, ""))
+	}
+	floor := ok(q.DispatchFloor(ctx)).get(t)
+	wakes := func(name string, m bus.Message, want ...string) {
+		t.Helper()
+		ok(q.QueueDispatch(ctx, floor)).get(t)
+		ok(q.QueueDispatch(ctx, floor)).get(t)
+		var got []string
+		for _, j := range ok(q.DispatchJobs(ctx)).get(t) {
+			if j.Message == m.ID {
+				got = append(got, j.Actor)
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s woke %v, want %v", name, got, want)
+		}
+	}
+	report := post(t, s, bus.PostInput{Channel: "commander", Author: "ana/commander", Text: "C01 needs your review"})
+	wakes("Cody's report", report)
+	wakes("an untagged reply under it", post(t, s, bus.PostInput{Re: report.ID, Author: "ana", Text: "approve it"}), "ana/commander")
+	wakes("an agent's reply under it", post(t, s, bus.PostInput{Re: report.ID, Author: "ana/captain-y", Text: "done"}))
+	mine := post(t, s, bus.PostInput{Channel: "commander", Author: "ana", Text: "a note to myself"})
+	ok(q.QueueDispatch(ctx, floor)).get(t)
+	wakes("an untagged reply under a person's post", post(t, s, bus.PostInput{Re: mine.ID, Author: "ana", Text: "and another"}))
+	other := post(t, s, bus.PostInput{Channel: "commander", Author: "ana/captain-y", Text: "S01 is green"})
+	wakes("an untagged reply under a captain's post", post(t, s, bus.PostInput{Re: other.ID, Author: "ana", Text: "good"}), "ana/captain-y")
+}

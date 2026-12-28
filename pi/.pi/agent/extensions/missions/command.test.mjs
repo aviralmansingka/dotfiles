@@ -44,6 +44,19 @@ test("recognizes explicit and implicit step targets and checkpoints", () => {
   });
 });
 
+test("reads the general's word carried by the commander", () => {
+  assert.deepEqual(missionCommand('mission --as commander answer 41 "use dev" --pick 2 --pick 3 --source 57'), {
+    action: "answer", as: "commander", message_id: 41, text: "use dev", picks: ["2", "3"], source: 57,
+  });
+  for (const action of ["accept", "retry", "stop", "resume", "reopen", "unpark", "cancel"]) {
+    assert.deepEqual(missionCommand(`mission --as commander ${action} kit/board --source 57`), {
+      action, as: "commander", handle: "kit/board", source: 57,
+    });
+  }
+  assert.equal(missionCommand("mission retry kit/board"), undefined);
+  assert.equal(missionCommand("mission answer kit/board --source 57"), undefined);
+});
+
 test("preserves progress values and repeated evidence", () => {
   assert.deepEqual(missionCommand(`mission progress kit/board S02 --attempt run-7 --status ready \\
     --event-id report-7 --summary 'A & B; checks | passed' --evidence a --evidence=b`), {

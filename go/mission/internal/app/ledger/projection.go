@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
@@ -28,6 +29,7 @@ type ledgerSnapshot struct {
 	status            mission.MissionStatus
 	pullRequest       mission.PullRequest
 	sortie, decisions int
+	orders            int
 	steps             map[string]mission.StepState
 	checkpoints       map[string]mission.CheckState
 	attempts          map[string]bool
@@ -35,7 +37,7 @@ type ledgerSnapshot struct {
 }
 
 func snapshotLedger(r mission.Record) ledgerSnapshot {
-	s := ledgerSnapshot{status: r.State.Status, sortie: r.State.Sortie, decisions: len(r.State.Decisions), steps: maps.Clone(r.State.Steps), checkpoints: maps.Clone(r.State.Checkpoints), attempts: map[string]bool{}, events: map[string]bool{}}
+	s := ledgerSnapshot{status: r.State.Status, sortie: r.State.Sortie, decisions: len(r.State.Decisions), orders: len(r.State.Orders), steps: maps.Clone(r.State.Steps), checkpoints: maps.Clone(r.State.Checkpoints), attempts: map[string]bool{}, events: map[string]bool{}}
 	if r.State.PullRequest != nil {
 		s.pullRequest = *r.State.PullRequest
 	}
@@ -48,6 +50,20 @@ func snapshotLedger(r mission.Record) ledgerSnapshot {
 	return s
 }
 
+func (s ledgerSnapshot) voice(r mission.Record) string {
+	if len(r.State.Orders) <= s.orders {
+		return ""
+	}
+	return " by " + r.State.Orders[len(r.State.Orders)-1].Voice()
+}
+
+func (s ledgerSnapshot) voiced(r mission.Record, text string) string {
+	if voice := s.voice(r); voice != "" {
+		return strings.TrimSpace(voice) + ": " + text
+	}
+	return text
+}
+
 func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 	var posts []ledgerPost
 	add := func(step, attempt, event, key, text string) {
@@ -57,7 +73,7 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 		if !s.attempts[a.ID] {
 			add(a.Step, a.ID, "claimed", a.ID+"/claimed", a.Agent+" claimed "+a.Step)
 			if s.steps[a.Step].Attempt != "" {
-				add(a.Step, a.ID, "retried", a.ID+"/retried", a.RetryNote)
+				add(a.Step, a.ID, "retried", a.ID+"/retried", s.voiced(r, a.RetryNote))
 			}
 		}
 		for _, ev := range a.Events {
@@ -123,7 +139,7 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 		}
 	}
 	if name != "" {
-		text := r.Handle + " " + name
+		text := r.Handle + " " + name + s.voice(r)
 		if name == "parked" && r.State.Parked != nil {
 			text = r.Handle + " parked · waits for " + r.State.Parked.Target
 			if r.State.Parked.Note != "" {
@@ -131,7 +147,7 @@ func (s ledgerSnapshot) posts(r mission.Record) []ledgerPost {
 			}
 		}
 		if name == "unparked" && r.State.UnparkNote != "" {
-			text = r.State.UnparkNote
+			text = s.voiced(r, r.State.UnparkNote)
 		}
 		add("", "", name, fmt.Sprintf("%d/mission/%s", r.State.Revision+1, name), text)
 		if name == "unparked" {

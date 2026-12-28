@@ -15,6 +15,7 @@ import (
 	"mission.local/prototype/internal/adapters/statefs"
 	"mission.local/prototype/internal/app/claims"
 	"mission.local/prototype/internal/app/define"
+	"mission.local/prototype/internal/app/delegate"
 	"mission.local/prototype/internal/app/demo"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/missionstore"
@@ -197,6 +198,10 @@ func (s *app) runs() *runs.Runs {
 	return &runs.Runs{Ledger: s.ledger(), Claims: s.claims(), Reports: s.reports(), Worktree: s.worktree(),
 		Completer: s.verifier(), Seats: s.seats(), Files: s.Store, Beats: s.Beats, Host: s.Git, Procs: s.Procs,
 		Terminal: s.Terminal, BeatEvery: s.BeatEvery}
+}
+
+func (s *app) steerer(store bus.Store) *delegate.Steerer {
+	return &delegate.Steerer{Ledger: s.ledger(), Store: store, Sorties: *s.sorties(), Runs: *s.runs(), Review: s.review(), Projects: s.projects}
 }
 
 func (s *app) opener() *runs.Opener {

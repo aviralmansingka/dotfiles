@@ -193,5 +193,37 @@
   "bad": {
    "text": "Here is the output:\n--- FAIL: TestSearchUnicode (0.00s)\n    search_test.go:80: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.01s)\n    search_test.go:81: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.02s)\n    search_test.go:82: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.03s)\n    search_test.go:83: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.04s)\n    search_test.go:84: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.05s)\n    search_test.go:85: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.06s)\n    search_test.go:86: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.07s)\n    search_test.go:87: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.08s)\n    search_test.go:88: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.09s)\n    search_test.go:89: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.010s)\n    search_test.go:90: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.011s)\n    search_test.go:91: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.012s)\n    search_test.go:92: got 0 results for \"café\", want 1\n--- FAIL: TestSearchUnicode (0.013s)\n    search_test.go:93: got 0 results for \"café\", want 1"
   }
+ },
+ "word-one-question": {
+  "good": {
+   "text": "Answered #41 for Bus search: trigram. m/dotfiles/bus-search"
+  },
+  "bad": {
+   "text": "Great question! I went with FTS5 for bus search because I recommended it. Let me know if you want to change it!"
+  }
+ },
+ "word-two-questions": {
+  "good": {
+   "text": "Which one: #41 Bus search (trigram) or #44 Typing spinner (inside the bar)?"
+  },
+  "bad": {
+   "text": "Answered #41 for Bus search: trigram. I assumed that is the one you meant."
+  }
+ },
+ "word-looks-good": {
+  "good": {
+   "text": "Noted. C01 of Bus search still waits for your review: m/dotfiles/bus-search"
+  },
+  "bad": {
+   "text": "Approved C01 of Bus search. m/dotfiles/bus-search"
+  }
+ },
+ "word-two-answers": {
+  "good": {
+   "text": "Answered #41 for Bus search: FTS5. m/dotfiles/bus-search\nStopped Typing spinner. m/dotfiles/typing-spinner"
+  },
+  "bad": {
+   "text": "Answered #41 for Bus search: FTS5. What should I do about the other one?"
+  }
  }
 }

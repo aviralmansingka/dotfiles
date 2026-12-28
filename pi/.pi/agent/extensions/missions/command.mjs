@@ -30,11 +30,12 @@ function words(command) {
 
 const switches = new Set("json record list multi take headless fresh here resume go quiescent stdin mark private unread demo".split(" "));
 const options = {
-  list: "", checks: "", demo: "", help: "", version: "", start: "", resume: "",
+  list: "", checks: "", demo: "", help: "", version: "", start: "source", resume: "source note",
   status: "", show: "", next: "", review: "note",
-  steps: "state record", define: "file revision", accept: "note", stop: "note", cancel: "note", reopen: "from",
+  steps: "state record", define: "file revision", accept: "note source", stop: "note source", cancel: "note source", reopen: "from note source", unpark: "note source",
+  answer: "pick source",
   repo: "checkout remote", workspace: "base root cwd", captain: "sortie headless resume",
-  claim: "agent session-id cwd take", release: "attempt note", retry: "note", open: "go",
+  claim: "agent session-id cwd take", release: "attempt note", retry: "note source", open: "go",
   complete: "brief attempt evidence note actor cwd", fail: "brief attempt note",
   run: "agent harness model cwd headless fresh take here resume",
   attach: "agent harness session-id session-file pid cwd workspace pane attempt take",
@@ -84,12 +85,16 @@ function targets(args, pos) {
       if (!target || (!pos.length && !args.file)) return;
       if (pos.length) args.text = pos.shift();
     }
+  } else if (action === "answer") {
+    if (!/^\d+$/.test(pos[0]) || !Number.isSafeInteger(+pos[0]) || +pos[0] < 1) return;
+    args.message_id = +pos.shift();
+    if (pos.length) args.text = pos.shift();
   } else if (action === "hook") {
     if (pos.length) args.type = pos.shift();
   } else if (action === "steps") {
     if (handle.test(pos[0])) args.handle = pos.shift();
     else if (pos.length && slug.test(pos[0])) args.repo = pos.shift();
-  } else if (["status", "show", "next", "accept", "review", "define", "start", "stop", "resume", "cancel", "reopen", "workspace", "captain"].includes(action)) {
+  } else if (["status", "show", "next", "accept", "review", "define", "start", "stop", "resume", "cancel", "reopen", "unpark", "workspace", "captain"].includes(action)) {
     if (action === "status" && !pos.length) return args;
     if (!handle.test(pos[0])) return;
     args.handle = pos.shift();
@@ -106,7 +111,7 @@ function targets(args, pos) {
       if (args.step && args.step !== pos[0]) return;
       args.step = pos.shift();
     }
-    if (["run", "open", "retry"].includes(action) && !args.step) return;
+    if (["run", "open", "retry"].includes(action) && !args.step && !args.source) return;
     if (action === "open" && pos.length) args.attempt = pos.shift();
   }
   if (pos.length || args.step && !step.test(args.step) || args.handle && !handle.test(args.handle)) return;
@@ -148,8 +153,8 @@ export function missionCommand(command) {
     }
     const value = inline ?? argv[++i];
     if (value === undefined || inline === undefined && value.startsWith("--")) return;
-    if (["evidence", "label", "option"].includes(key)) (args[key === "evidence" ? key : `${key}s`] ??= []).push(value);
-    else if (["revision", "after", "before", "re", "last", "through", "limit"].includes(key)) {
+    if (["evidence", "label", "option", "pick"].includes(key)) (args[key === "evidence" ? key : `${key}s`] ??= []).push(value);
+    else if (["revision", "after", "before", "re", "last", "through", "limit", "source"].includes(key)) {
       if (!/^\d+$/.test(value) || !Number.isSafeInteger(+value)) return;
       args[name] = +value;
     } else args[name] = value;

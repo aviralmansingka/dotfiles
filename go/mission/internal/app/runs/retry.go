@@ -22,6 +22,9 @@ func (s *Runs) Retry(h, step, actor, note string) (mission.Claim, error) {
 		if e := r.RequireResumed(); e != nil {
 			return e
 		}
+		if e := r.State.Carry(s.Order); e != nil {
+			return e
+		}
 		i, e := r.Mission.StepIndex(step)
 		if e != nil {
 			return e

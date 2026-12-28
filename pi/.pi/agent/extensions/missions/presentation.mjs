@@ -203,6 +203,7 @@ function summarize(args, data) {
   const attempt = object(data.attempt) ? data.attempt : focused(state, args.step);
   const revision = data.revision ?? state?.revision;
   if (clean(data.usage)) return outcome("◆", "CLI help", /mission steps\b/.test(data.usage) && "steps available");
+  if (args.source && clean(data.say)) return outcome(data.duplicate ? "○" : "✓", data.duplicate && "already done", data.say);
   switch (action) {
     case "steps": case "status": case "list": case "show": case "next": return boards(args, data);
     case "define": case "create": case "edit":

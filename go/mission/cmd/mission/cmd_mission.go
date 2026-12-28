@@ -145,6 +145,9 @@ func authorize(cmd string, a Args) error {
 		}
 		return nil
 	}
+	if action, ok := delegatedAction(cmd, a); ok {
+		return mission.Allow(profile, action)
+	}
 	action := mission.Action(cmd)
 	switch cmd {
 	case "run", "attach", "workspace", "release", "heartbeat":
