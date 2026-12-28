@@ -217,6 +217,7 @@ func (m *Model) updateMissions(msg tea.Msg) (tea.Cmd, bool) {
 			if m.jump != nil && m.jump.missions {
 				m.refreshJump()
 			}
+			m.recard()
 			m.rebuildSide()
 		}
 		return nil, true

@@ -18,7 +18,7 @@ func (k *fakeKeyboard) take() []bool {
 	return got
 }
 
-func tapOn(t *testing.T, m *Model, text string) {
+func tapText(t *testing.T, m *Model, text string) {
 	t.Helper()
 	touch(t, m, tapSteps(cellOf(t, m, text))...)
 	if m.width >= minWidth {
@@ -36,21 +36,21 @@ func TestKeyboardFollowsTypingOnAPhone(t *testing.T) {
 		}
 	}
 	want("starting")
-	tapOn(t, m, "React")
-	tapOn(t, m, "thumbs up")
-	tapOn(t, m, "More")
+	tapText(t, m, "React")
+	tapText(t, m, "thumbs up")
+	tapText(t, m, "More")
 	touch(t, m, tapSteps(1, 1)...)
-	tapOn(t, m, "≡")
-	tapOn(t, m, "Inbox")
+	tapText(t, m, "≡")
+	tapText(t, m, "Inbox")
 	want("menus, a reaction and the drawer")
-	tapOn(t, m, "≡")
-	tapOn(t, m, "aviral")
+	tapText(t, m, "≡")
+	tapText(t, m, "aviral")
 	want("the list of profiles")
 	touch(t, m, tapSteps(10, m.height-2)...)
 	want("its input", true)
 	touch(t, m, tapSteps(1, 5)...)
 	want("a tap outside", false)
-	tapOn(t, m, "⌕")
+	tapText(t, m, "⌕")
 	want("find", true)
 	touch(t, m, tapSteps(cellOf(t, m, "#commander"))...)
 	want("picking a place", false)
@@ -75,13 +75,13 @@ func TestKeyboardStaysPutOnADesktop(t *testing.T) {
 
 func TestFindByTap(t *testing.T) {
 	m := seeded(t, 50, 30, WithProjects(NewDemoProjects()))
-	tapOn(t, m, "⌕")
+	tapText(t, m, "⌕")
 	x, y := cellOf(t, m, "Inbox")
 	touch(t, m, tapSteps(x, y)...)
 	if m.mode != ModeNormal || m.view.kind != entryInbox {
 		t.Fatalf("a tap on Inbox opened %s:\n%s", m.Location(), frameText(m))
 	}
-	tapOn(t, m, "⌕")
+	tapText(t, m, "⌕")
 	first := cellText(m, "Inbox")
 	touch(t, m, swipeUp(10, 20, 9)...)
 	if m.mode != ModeJump || m.jump.sel != 9 || !first || cellText(m, "│ Inbox") {
@@ -107,8 +107,8 @@ func TestDeleteByTapAsksFirst(t *testing.T) {
 	m, s, mine, _ := reviseFixture(t, 50, 30)
 	ask := func() {
 		selectRoot(t, m, mine.ID)
-		tapOn(t, m, "More")
-		tapOn(t, m, "D Delete")
+		tapText(t, m, "More")
+		tapText(t, m, "D Delete")
 		wantFrame(t, m, "Delete message", "Delete it", "Keep it")
 	}
 	gone := func() bool {
@@ -123,12 +123,12 @@ func TestDeleteByTapAsksFirst(t *testing.T) {
 	touch(t, m, tapSteps(1, 1)...)
 	press(m, "y")
 	ask()
-	tapOn(t, m, "Keep it")
+	tapText(t, m, "Keep it")
 	if gone() {
 		t.Fatal("the message went without a yes")
 	}
 	ask()
-	tapOn(t, m, "Delete it")
+	tapText(t, m, "Delete it")
 	if !gone() {
 		t.Fatal("Delete it kept the message")
 	}
@@ -141,29 +141,29 @@ func TestRunCommandsByTap(t *testing.T) {
 	m := open(t, s, "aviral", 50, 30, WithCommandRunner(runner))
 	press(m, "e")
 	wantFrame(t, m, "run 3", "A run all", "q close", "a all", "n none")
-	tapOn(t, m, "2  go")
-	tapOn(t, m, "3  git")
-	tapOn(t, m, "run 1")
+	tapText(t, m, "2  go")
+	tapText(t, m, "3  git")
+	tapText(t, m, "run 1")
 	if m.runPick != nil || len(runner.runs) != 1 || !slices.Equal(runner.runs[0].Scripts, []string{"go build ./..."}) {
 		t.Fatalf("ran %+v:\n%s", runner.runs, frameText(m))
 	}
 	press(m, "e")
-	tapOn(t, m, "A run all")
-	tapOn(t, m, "esc back out")
+	tapText(t, m, "A run all")
+	tapText(t, m, "esc back out")
 	if m.runPick == nil || m.runPick.confirm != nil || len(runner.runs) != 1 {
 		t.Fatalf("back out:\n%s", frameText(m))
 	}
-	tapOn(t, m, "4  mis")
+	tapText(t, m, "4  mis")
 	if m.runPick.input == nil || !m.typingText() {
 		t.Fatal("a tap on a placeholder row did not edit it")
 	}
-	tapOn(t, m, "esc cancel")
+	tapText(t, m, "esc cancel")
 	touch(t, m, tapSteps(0, 0)...)
 	if m.runPick != nil {
 		t.Fatal("a tap outside left the commands open")
 	}
 	press(m, "e")
-	tapOn(t, m, "y yank")
+	tapText(t, m, "y yank")
 	if !strings.HasPrefix(m.flash, "yanked go build") {
 		t.Fatalf("yank: %q", m.flash)
 	}
@@ -176,18 +176,18 @@ func TestDecisionsByTap(t *testing.T) {
 	askDecision(t, s, root.ID, "decision-10", "S04", "@aviral What should it be called?", nil)
 	m := open(t, s, "aviral", 50, 30)
 	press(m, "gd")
-	tapOn(t, m, "Context")
+	tapText(t, m, "Context")
 	if m.decisions.tab != tabContext {
 		t.Fatal("a tap on Context did not show it")
 	}
-	tapOn(t, m, "Question")
-	tapOn(t, m, "l next")
-	tapOn(t, m, "go test")
-	tapOn(t, m, "tapes")
-	tapOn(t, m, "enter send")
-	tapOn(t, m, "A sidecar file")
-	tapOn(t, m, "Labels on the post")
-	tapOn(t, m, "enter send")
+	tapText(t, m, "Question")
+	tapText(t, m, "l next")
+	tapText(t, m, "go test")
+	tapText(t, m, "tapes")
+	tapText(t, m, "enter send")
+	tapText(t, m, "A sidecar file")
+	tapText(t, m, "Labels on the post")
+	tapText(t, m, "enter send")
 	got := answers(t, s)
 	if len(got) != 2 || got[0].Labels[bus.LabelPick] != "1,2" && got[0].Labels[bus.LabelPick] != "1 2" || got[1].Labels[bus.LabelPick] != "1" {
 		t.Fatalf("answers %+v:\n%s", got, frameText(m))
@@ -195,7 +195,7 @@ func TestDecisionsByTap(t *testing.T) {
 	if m.decisions == nil || m.typingText() {
 		t.Fatalf("an open question started typing by itself:\n%s", frameText(m))
 	}
-	tapOn(t, m, "❯")
+	tapText(t, m, "❯")
 	if !m.typingText() {
 		t.Fatal("a tap on the prompt did not start typing")
 	}
@@ -225,29 +225,29 @@ func TestDecisionsMoveByStripAndSwipe(t *testing.T) {
 
 func TestProjectsByTap(t *testing.T) {
 	m := projectsPage(t, 50)
-	tapOn(t, m, "≡")
+	tapText(t, m, "≡")
 	touch(t, m, tapSteps(m.width-1, 20)...)
 	press(m, "n")
 	if !m.typingText() {
 		t.Fatal("the name takes text")
 	}
-	tapOn(t, m, "Repo")
+	tapText(t, m, "Repo")
 	if m.projForm.repo != 1 || m.typingText() {
 		t.Fatalf("a tap on Repo:\n%s", frameText(m))
 	}
-	tapOn(t, m, "Takes")
-	tapOn(t, m, "Takes")
-	tapOn(t, m, "Name")
+	tapText(t, m, "Takes")
+	tapText(t, m, "Takes")
+	tapText(t, m, "Name")
 	press(m, "Field")
 	touch(t, m, tapSteps(0, 0)...)
 	if m.projForm == nil {
 		t.Fatal("a tap outside threw the typed name away")
 	}
-	tapOn(t, m, "enter create")
+	tapText(t, m, "enter create")
 	wantFrame(t, m, "◆ Field")
 	press(m, " I")
-	tapOn(t, m, "Billing")
-	tapOn(t, m, "import 1")
+	tapText(t, m, "Billing")
+	tapText(t, m, "import 1")
 	if m.projImport != nil || !strings.Contains(m.flash, "Billing") || strings.Contains(m.flash, "SOC2") {
 		t.Fatalf("import: %q\n%s", m.flash, frameText(m))
 	}
@@ -257,12 +257,12 @@ func TestProjectsByTap(t *testing.T) {
 	if m.archiving == nil {
 		t.Fatalf("row %d:\n%s", selected, frameText(m))
 	}
-	tapOn(t, m, "any key")
+	tapText(t, m, "any key")
 	if m.archiving != nil || !strings.Contains(m.flash, "kept") {
 		t.Fatalf("keep: %q\n%s", m.flash, frameText(m))
 	}
 	press(m, " A")
-	tapOn(t, m, "archive  ")
+	tapText(t, m, "archive  ")
 	if m.archiving != nil || strings.Contains(m.flash, "kept") {
 		t.Fatalf("archive: %q\n%s", m.flash, frameText(m))
 	}
@@ -271,8 +271,8 @@ func TestProjectsByTap(t *testing.T) {
 func TestPromptsByTap(t *testing.T) {
 	m := seeded(t, 50, 30)
 	label := func() {
-		tapOn(t, m, "More")
-		tapOn(t, m, "L Label…")
+		tapText(t, m, "More")
+		tapText(t, m, "L Label…")
 		if m.mode != ModeLabel {
 			t.Fatalf("Label… is mode %s", m.mode)
 		}
@@ -288,7 +288,7 @@ func TestPromptsByTap(t *testing.T) {
 	if m.mode != ModeLabel || !strings.Contains(m.flash, "tap again") {
 		t.Fatalf("one tap outside dropped the typed label: %q", m.flash)
 	}
-	tapOn(t, m, "➤")
+	tapText(t, m, "➤")
 	if msg, _ := m.selectedMsg(); m.mode != ModeNormal || msg.Labels["blocked"] == "" && !strings.Contains(frameText(m), "blocked") {
 		t.Fatalf("➤ did not save the label %+v:\n%s", msg.Labels, frameText(m))
 	}
@@ -296,9 +296,9 @@ func TestPromptsByTap(t *testing.T) {
 
 func TestAThreadOnAPhoneShowsItsPrompt(t *testing.T) {
 	m := seeded(t, 50, 30)
-	tapOn(t, m, "Thread")
-	tapOn(t, m, "More")
-	tapOn(t, m, "L Label…")
+	tapText(t, m, "Thread")
+	tapText(t, m, "More")
+	tapText(t, m, "L Label…")
 	wantFrame(t, m, "│ ╭─", "label ")
 	press(m, strings.Repeat("x", 60)+"end")
 	assertFrame(t, m, 50, 30)
@@ -307,7 +307,7 @@ func TestAThreadOnAPhoneShowsItsPrompt(t *testing.T) {
 		press(m, "backspace")
 	}
 	press(m, "blocked")
-	tapOn(t, m, "➤")
+	tapText(t, m, "➤")
 	if m.mode != ModeNormal || !m.threadOpen {
 		t.Fatalf("mode %s, thread open %v", m.mode, m.threadOpen)
 	}

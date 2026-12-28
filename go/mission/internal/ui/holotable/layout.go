@@ -143,13 +143,18 @@ func (m *Model) rest(open float64) (side, main, thread int) {
 }
 
 func (m *Model) threadEdge() int {
-	if _, mainW, _ := m.columns(); mainW == 0 {
+	if _, mainW, _ := m.columns(); mainW == 0 || m.sheet() && m.onComms() {
 		return 0
 	}
 	return 1
 }
 
-func (m *Model) stripW() int { return max(3, m.width/10) }
+func (m *Model) stripW() int {
+	if m.onComms() {
+		return 0
+	}
+	return max(3, m.width/10)
+}
 
 func (m *Model) covered() bool {
 	_, mainW, _ := m.settled()

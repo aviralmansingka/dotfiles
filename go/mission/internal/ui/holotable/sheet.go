@@ -2,6 +2,9 @@ package holotable
 
 import (
 	"strings"
+
+	lg "charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func (m *Model) pinRoot(lines []string, rootEnd, w, start, end int) ([]string, int, int) {
@@ -36,6 +39,10 @@ func (m *Model) sheetHead(w int) string {
 	}
 	if m.flash != "" {
 		return fit(head+m.pal.fg(m.pal.grey2).Render(m.flash), w)
+	}
+	if m.commsMission() != "" {
+		title, state := m.missionTitle()
+		return right(ansi.Truncate(head+title, max(1, w-lg.Width(state)-2), "…"), state+" ", w)
 	}
 	ch := m.view.path
 	if len(m.thread) > 0 {

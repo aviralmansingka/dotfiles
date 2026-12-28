@@ -237,10 +237,10 @@ func (m *Model) tapAt(x, y int) tea.Cmd {
 
 func (m *Model) rowID(h hit) (id int64, shown bool) {
 	switch {
-	case h.row < 0 || m.view.kind == entryTasks:
+	case h.row < 0 || m.view.kind == entryTasks || h.zone == zoneMain && h.row < len(m.items) && m.items[h.row].card != "":
 	case h.zone == zoneMain && h.row < len(m.items):
 		id = m.items[h.row].msg.ID
-		return id, m.expanded(id, m.focus == PaneMain && h.row == m.mainCur)
+		return id, m.expanded(id, m.onComms() || m.focus == PaneMain && h.row == m.mainCur)
 	case h.zone == zoneThread && h.row < len(m.thread):
 		id = m.thread[h.row].ID
 		return id, m.expanded(id, m.focus == PaneThread && h.row == m.threadCur)
@@ -316,6 +316,10 @@ func (m *Model) longPress(h hit) tea.Cmd {
 	if h.row >= 0 {
 		cmd = m.selectHit(h)
 	}
+	if h.zone == zoneThread && m.commsMission() != "" {
+		title, items := m.messageMenu()
+		return tea.Batch(cmd, m.choose(title, items...))
+	}
 	m.openMenu()
 	return cmd
 }
@@ -331,7 +335,7 @@ func (m *Model) swipe(g gesture) tea.Cmd {
 		if !right {
 			m.focus = PaneMain
 		}
-	case right && m.threadOpen && (from == zoneThread || from == zoneBack || from == zoneThreadDock):
+	case right && m.threadOpen && (from == zoneThread || from == zonePin || from == zoneBack || from == zoneThreadDock):
 		m.navFrom, m.navigating = m.here(), true
 		return m.toggleThread()
 	case right && m.drawer() && g.x <= edgeCols:
@@ -348,7 +352,7 @@ func (m *Model) dragPane(x, y int) (Pane, bool) {
 	switch m.hitAt(x, y).zone {
 	case zoneMain:
 		return PaneMain, m.view.kind != entryTasks
-	case zoneThread:
+	case zoneThread, zonePin:
 		return PaneThread, m.view.kind != entryTasks
 	}
 	return 0, false
