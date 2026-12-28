@@ -90,3 +90,16 @@ func TestAnEmptyMemorySaysHowToFillIt(t *testing.T) {
 		t.Fatal("an empty list has a menu")
 	}
 }
+
+func TestARemovedNoteIsGoneBeforeTheListReloads(t *testing.T) {
+	w := commsFixture(t)
+	w.keep(t)
+	m := w.open(t, 48, 60)
+	press(m, " ", "n")
+	wantOn(t, m, "Squash every merge.")
+	gone := m.notesFor(m.view.path)[1]
+	m.Update(noteGoneMsg{note: gone})
+	if screen := screenText(m); !strings.Contains(screen, "removed") || strings.Contains(screen, gone.Text) {
+		t.Fatalf("the screen says removed and still shows the note:\n%s", screen)
+	}
+}
