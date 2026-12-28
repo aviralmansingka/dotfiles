@@ -165,9 +165,9 @@ export default function missions(pi: ExtensionAPI, options: any = {}) {
       actor: Type.Optional(Type.String()),
       evidence: Type.Optional(Type.Array(Type.String())), event_id: Type.Optional(Type.String({ description: "Reuse the same ID and text when you retry a post, reply, or progress report." })),
     }),
-    async execute(id, p, _signal, _update, ctx) {
+    async execute(id, p, signal, _update, ctx) {
       try {
-        const result = await bridge.action(ctx, p, id);
+        const result = await bridge.action(ctx, p, id, signal);
         if (!["post", "reply", "react"].includes(p.action)) await badge(ctx);
         return { content: [{ type: "text", text: JSON.stringify(result) }], details: result };
       } catch (e: any) { return { content: [{ type: "text", text: e.message }], isError: true }; }

@@ -810,6 +810,18 @@ test("the Pi bridge passes a remote bus and its token to the CLI and drops other
   assert.equal(seen.MISSION_RUN,undefined);
 });
 
+test("the Pi bridge puts no time limit on commands that wait for a step or its checks", async () => {
+  const seen={},stop=new AbortController();
+  const bridge=new MissionBridge({env:{MISSION_STATE:"/fixture-state"},run:async (binary,args,options)=>{ seen[args[3]]=options; return JSON.stringify({ok:true,data:{}}); }});
+  await bridge.action({},{action:"run",handle:"dotfiles/x",step:"S01"},"tool-1",stop.signal);
+  assert.equal(seen.run.signal,stop.signal);
+  await bridge.action({},{action:"steps",handle:"dotfiles/x"});
+  await bridge.action({},{action:"retry",handle:"dotfiles/x",step:"S01",note:"Again"});
+  for (const verb of ["complete","fail","verify"]) await bridge.call([verb,"dotfiles/x","S01"]);
+  for (const verb of ["run","complete","fail","verify"]) assert.equal(seen[verb].timeout,0,verb);
+  for (const verb of ["steps","retry"]) assert.ok(!("timeout" in seen[verb]),verb);
+});
+
 test("the Pi bridge hands start to the CLI and never seats another owner", async () => {
   const calls=[];
   const env={MISSION_STATE:"/fixture-state",REX_BLOCK:"block:general"};

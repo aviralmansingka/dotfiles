@@ -26,6 +26,7 @@ import (
 	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/app/ship"
 	"mission.local/prototype/internal/app/sortie"
+	"mission.local/prototype/internal/app/steer"
 	"mission.local/prototype/internal/app/verify"
 	"mission.local/prototype/internal/app/views"
 	"mission.local/prototype/internal/app/watch"
@@ -219,6 +220,10 @@ func (s *app) runs() *runs.Runs {
 	return &runs.Runs{Ledger: s.ledger(), Claims: s.claims(), Reports: s.reports(), Worktree: s.worktree(),
 		Completer: s.verifier(), Seats: s.seats(), Files: s.Store, Beats: s.Beats, Host: s.Git, Procs: s.Procs,
 		Terminal: s.Terminal, BeatEvery: s.BeatEvery}
+}
+
+func (s *app) steerer(store bus.Store) *steer.Steerer {
+	return &steer.Steerer{Ledger: s.ledger(), Store: store, Sorties: *s.sorties(), Runs: *s.runs(), Review: s.review(), Projects: s.projects}
 }
 
 func (s *app) opener() *runs.Opener {

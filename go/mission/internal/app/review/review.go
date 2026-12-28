@@ -42,6 +42,7 @@ type Request struct {
 	Note     string
 	Actor    string
 	Revision int
+	Order    *mission.Order
 }
 
 type Outcome struct {
@@ -107,6 +108,9 @@ func (s *Review) decide(req Request) (Outcome, error) {
 			return e
 		}
 		if e := r.RequireOpen(); e != nil {
+			return e
+		}
+		if e := r.State.Carry(req.Order); e != nil {
 			return e
 		}
 		note, actor := strings.TrimSpace(req.Note), strings.TrimSpace(req.Actor)

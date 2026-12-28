@@ -195,9 +195,9 @@ func (a *Attempt) RecordPost(id, author, text, verdict, finger string, evidence 
 	a.Updated = now
 }
 
-func (a *Attempt) RecordAnswer(id, author, text, finger string) {
+func (a *Attempt) RecordAnswer(id, author, text, finger, decision, through string) {
 	now := Now()
-	a.Events = append(a.Events, Event{ID: id, Type: "decision", At: now, Tool: "mission", Actor: author, Summary: text, Fingerprint: finger})
+	a.Events = append(a.Events, Event{ID: id, Type: "decision", At: now, Tool: "mission", Actor: author, Summary: text, Fingerprint: finger, Decision: decision, Through: through})
 	a.Updated = now
 }
 

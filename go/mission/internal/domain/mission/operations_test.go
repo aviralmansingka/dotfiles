@@ -529,7 +529,7 @@ func TestRecordPostAndAnswer(t *testing.T) {
 	if want := []string{"post-1 evidence", "post-1/1 verdict", "post-2 evidence"}; !slices.Equal(ids, want) {
 		t.Fatalf("events %v, want %v", ids, want)
 	}
-	a.RecordAnswer("decision/1", "general", "yes", "h")
+	a.RecordAnswer("decision/1", "general", "yes", "h", "", "")
 	if found, conflict := r.State.Replayed("decision/1", a.ID, "h"); !found || conflict {
 		t.Fatal("answer not replayed")
 	}

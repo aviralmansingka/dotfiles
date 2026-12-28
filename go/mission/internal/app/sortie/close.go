@@ -62,6 +62,9 @@ func (s *Sorties) end(h, note string, end func(*mission.Record, string, func(str
 			out = closedView(*r, true)
 			return mission.ErrNoWrite
 		}
+		if e := r.State.Carry(s.Order); e != nil {
+			return e
+		}
 		if e := end(r, note, func(run string) string { return s.Claims.Heartbeat(*r, run) }); e != nil {
 			return e
 		}

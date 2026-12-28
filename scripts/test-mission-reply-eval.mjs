@@ -30,7 +30,7 @@ const run = async (args, env = {}) => {
 test("the suite covers every required kind with 20-40 cases and good and bad replies", () => {
   assert.ok(cases.length >= 20 && cases.length <= 40, `${cases.length} cases`);
   for (const kind of ["direct question", "status ask", "do X", "vague request", "not for me", "several agents tagged",
-    "explain in detail", "error or blocker", "long history", "thank-you", "long output", "plain ask", "standing rule"])
+    "explain in detail", "error or blocker", "long history", "thank-you", "long output", "plain ask", "standing rule", "the general's word"])
     assert.ok(cases.some(c => c.kind === kind), kind);
   for (const c of cases) assert.ok(c.id in candidates && candidates[c.id].bad, c.id);
 });
