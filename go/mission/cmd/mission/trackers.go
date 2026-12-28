@@ -181,7 +181,7 @@ func (s *app) refresh(ctx context.Context, b bus.Links, full bool) (trackerPass,
 	if err := b.SetSyncCursor(ctx, trackerSystem, trackerTried, out.Next.Format(time.RFC3339Nano)); err != nil {
 		return out, err
 	}
-	errs := []error{s.syncTrackers(ctx, b, full, &out), s.settleParked(ctx)}
+	errs := []error{s.syncTrackers(ctx, b, full, &out), s.settle(ctx)}
 	return out, errors.Join(errs...)
 }
 
@@ -219,7 +219,7 @@ func (s *app) syncTrackers(ctx context.Context, b bus.Links, full bool, out *tra
 	return errors.Join(errs...)
 }
 
-func (s *app) settleParked(ctx context.Context) error {
+func (s *app) settle(ctx context.Context) error {
 	return (&settle.Settler{Ledger: s.ledger(), Reads: s.pullsReader()}).Pass(ctx)
 }
 
@@ -229,10 +229,23 @@ func (s *app) pullsReader() pulls.Reader {
 	}
 	r := github.Reads{BaseURL: os.Getenv("MISSION_GITHUB_API_URL")}
 	if gh, err := githubIssuer(); err == nil && gh != nil {
-		r.Token = func(ctx context.Context, repo string) (string, error) {
-			g, err := gh.Issue(ctx, grant.Request{Actor: "mission-sync", Repos: []string{repo},
-				Permissions: map[string]string{"issues": "read", "metadata": "read", "pull_requests": "read"}, Until: time.Now().Add(30 * time.Minute)})
-			return g.Env["GITHUB_TOKEN"], err
+		reading := func(names ...string) func(context.Context, string) (string, error) {
+			permissions := map[string]string{}
+			for _, name := range names {
+				permissions[name] = "read"
+			}
+			return func(ctx context.Context, repo string) (string, error) {
+				g, err := gh.Issue(ctx, grant.Request{Actor: "mission-sync", Repos: []string{repo}, Permissions: permissions, Until: time.Now().Add(30 * time.Minute)})
+				return g.Env["GITHUB_TOKEN"], err
+			}
+		}
+		checks := reading("metadata", "checks", "statuses")
+		r.Token = reading("issues", "metadata", "pull_requests")
+		r.Checks = func(ctx context.Context, repo string) (string, error) {
+			if key, err := checks(ctx, repo); err == nil {
+				return key, nil
+			}
+			return r.Token(ctx, repo)
 		}
 	}
 	return r
@@ -268,7 +281,7 @@ func (s *app) refreshIfOlder(ctx context.Context, b bus.Links, age time.Duration
 		if e != nil {
 			return e
 		}
-		due = slices.ContainsFunc(records, func(r mission.Record) bool { return r.State.Status == mission.StatusParked })
+		due = slices.ContainsFunc(records, func(r mission.Record) bool { return r.State.Status == mission.StatusParked || r.AwaitsMerge() })
 	}
 	if !due {
 		return nil

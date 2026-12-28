@@ -11,7 +11,7 @@ import (
 
 type Parking struct{ *Sorties }
 
-func (s Parking) Park(h, target, note, actor string) (ledger.RecordView, error) {
+func (s Parking) Park(h, target, note, every, actor string) (ledger.RecordView, error) {
 	r, e := s.Ledger.Load(h)
 	if e != nil {
 		return ledger.RecordView{}, e
@@ -24,7 +24,12 @@ func (s Parking) Park(h, target, note, actor string) (ledger.RecordView, error) 
 	if e != nil {
 		return ledger.RecordView{}, e
 	}
-	rec, e := s.move(h, actor, mission.Move{Event: "park", Target: target, Note: ledger.TrimNote(note)}, nil)
+	if every != "" {
+		if _, e = mission.ParseCheckEvery(every); e != nil {
+			return ledger.RecordView{}, e
+		}
+	}
+	rec, e := s.move(h, actor, mission.Move{Event: "park", Target: target, Note: ledger.TrimNote(note), Every: every}, nil)
 	return ledger.View(rec), e
 }
 

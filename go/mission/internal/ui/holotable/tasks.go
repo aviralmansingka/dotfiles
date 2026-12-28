@@ -61,6 +61,7 @@ type Task struct {
 	Claim     *TaskClaim
 	Blocked   *TaskHold
 	Result    string
+	NextCheck time.Time
 	Reason    string
 	CreatedAt time.Time
 	// Thread is the step's thread root on the bus, 0 when it has none.

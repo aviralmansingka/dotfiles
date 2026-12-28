@@ -18,6 +18,7 @@ type Evidence interface {
 }
 
 type Shipper interface {
+	Lands(mission.Record) bool
 	Shipped(mission.Record) mission.Record
 }
 
@@ -168,6 +169,7 @@ func (s *Review) decide(req Request) (Outcome, error) {
 				retire = merged
 			}
 		}
+		r.Lands = s.Shipper != nil && s.Shipper.Lands(*r)
 		return r.Decide(id, req.Decision, actor, note)
 	})
 	if e != nil {

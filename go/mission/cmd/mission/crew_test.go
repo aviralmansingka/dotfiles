@@ -460,7 +460,7 @@ func TestStartSeatsPiCaptain(t *testing.T) {
 				t.Fatalf("captain brief lacks %q:\n%s", want, text)
 			}
 		}
-		for _, gone := range []string{"gh pr", "pull request", "#699"} {
+		for _, gone := range []string{"gh pr", "#699"} {
 			if strings.Contains(strings.ToLower(text), gone) {
 				t.Fatalf("captain brief still mentions %q:\n%s", gone, text)
 			}

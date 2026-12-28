@@ -257,13 +257,13 @@ func TestAStoppedMissionStaysStoppedUntilResumed(t *testing.T) {
 }
 
 type blockingReads struct {
-	inner   pulls.Reader
+	pulls.Reader
 	ready   chan struct{}
 	release chan struct{}
 }
 
 func (b blockingReads) Read(ctx context.Context, repo string, number int) (pulls.Item, error) {
-	item, err := b.inner.Read(ctx, repo, number)
+	item, err := b.Reader.Read(ctx, repo, number)
 	b.ready <- struct{}{}
 	<-b.release
 	return item, err
@@ -279,7 +279,7 @@ func TestTwoPassesAtOnceWriteOneEvent(t *testing.T) {
 	s2, e := openApp(t, s.Store.Root())
 	must(t, e)
 	ready, release := make(chan struct{}, 2), make(chan struct{})
-	reads := blockingReads{inner: s.pullsReader(), ready: ready, release: release}
+	reads := blockingReads{Reader: s.pullsReader(), ready: ready, release: release}
 	s.Pulls, s2.Pulls = reads, reads
 	start := make(chan struct{})
 	var wg sync.WaitGroup

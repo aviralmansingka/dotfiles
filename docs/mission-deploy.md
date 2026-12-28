@@ -163,11 +163,11 @@ Agents reach GitHub as an App, never as you. Each turn gets an installation toke
 hour and covers only the repos its channel maps to; the App's private key stays in the dispatcher.
 
 1. On the Mac, signed in to GitHub as yourself, open this link. It fills in the registration with
-   the permissions agents need (Contents, Issues and Pull requests read and write, Metadata read)
+   the permissions agents need (Contents, Issues and Pull requests read and write, Checks, Commit statuses and Metadata read)
    and no webhook. Change the name if GitHub says it is taken, then press **Create GitHub App**.
 
    ```
-   https://github.com/settings/apps/new?name=mission-agents&description=Mission%20agent%20turns&url=https%3A%2F%2Fgithub.com%2Faviralmansingka%2Fdotfiles&public=false&webhook_active=false&contents=write&issues=write&pull_requests=write&metadata=read
+   https://github.com/settings/apps/new?name=mission-agents&description=Mission%20agent%20turns&url=https%3A%2F%2Fgithub.com%2Faviralmansingka%2Fdotfiles&public=false&webhook_active=false&contents=write&issues=write&pull_requests=write&checks=read&statuses=read&metadata=read
    ```
 
 2. On the App's **General** page, note the **App ID**. Under **Private keys**, press **Generate a

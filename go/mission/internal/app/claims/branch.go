@@ -116,7 +116,8 @@ func (s *Worktree) Sync(r mission.Record, a mission.Attempt) (bool, error) {
 }
 
 func (s *Worktree) Squash(r mission.Record, a mission.Attempt, tip, message string) error {
-	return s.Branches.SquashStep(a.Cwd, a.Branch, r.State.Runtime.Branch, r.State.Steps[a.Step].Base, tip, r.AttemptDefinition(a).Title, message)
+	base := r.State.Runtime.PullRequestBase()
+	return s.Branches.SquashStep(a.Cwd, a.Branch, r.State.Runtime.Branch, r.State.Steps[a.Step].Base, tip, r.AttemptDefinition(a).Title, message, "refs/remotes/origin/"+base, "refs/heads/"+base)
 }
 
 func Retire(b Branches, r mission.Record, a mission.Attempt) error {

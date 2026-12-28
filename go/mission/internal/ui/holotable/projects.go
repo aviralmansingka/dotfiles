@@ -234,6 +234,8 @@ func missionStatusGlyph(status string) string {
 		return "◆"
 	case mission.StatusParked:
 		return parkedIcon
+	case mission.StatusMerging:
+		return mergingIcon
 	case mission.StatusSucceeded:
 		return "✓"
 	case mission.StatusFailed, mission.StatusCanceled:
@@ -246,7 +248,7 @@ func missionStatusGlyph(status string) string {
 
 func (m *Model) statusColor(status string) lg.Style {
 	switch mission.MissionStatus(status) {
-	case mission.StatusRunning, mission.StatusRetrying, mission.StatusSucceeded:
+	case mission.StatusRunning, mission.StatusRetrying, mission.StatusMerging, mission.StatusSucceeded:
 		return m.pal.fg(m.pal.accent)
 	case mission.StatusWaiting:
 		return m.pal.fg(m.pal.decision)

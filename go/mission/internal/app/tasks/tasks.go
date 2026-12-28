@@ -61,6 +61,7 @@ type Task struct {
 	Claim     *Claim
 	Blocked   *Hold
 	Result    string
+	NextCheck time.Time
 	Reason    string
 	CreatedAt time.Time
 	Thread    int64
@@ -259,7 +260,10 @@ func (s *Source) task(r mission.Record, row views.StepRow) Task {
 		if r.State.Parked != nil && r.State.Parked.Target != "" {
 			target = r.State.Parked.Target
 		}
-		t.State, t.Reason = Waiting, "parked · waits for "+target
+		t.State, t.Reason, t.NextCheck = Waiting, "parked · waits for "+target, r.State.NextCheck()
+	}
+	if r.State.Status == mission.StatusMerging && i == len(r.Mission.Steps)-1 {
+		t.State, t.Reason, t.NextCheck = Waiting, "merging · "+r.MergeWait(), r.State.NextCheck()
 	}
 	if last != nil && mission.Active(*last) {
 		t.Run = last.ID
