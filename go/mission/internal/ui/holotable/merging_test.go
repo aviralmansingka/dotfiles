@@ -121,3 +121,17 @@ func seesWrapped(t *testing.T, m *Model, want string) {
 		t.Fatalf("the screen lacks %q:\n%s", want, screenText(m))
 	}
 }
+
+func TestCommsSaysWhatAMergingMissionWaitsFor(t *testing.T) {
+	card := mergingCard("dotfiles/merging", string(mission.StatusMerging), "checks running")
+	if got, _ := cardNews(card); got != "checks running · #7" {
+		t.Fatalf("news: %q", got)
+	}
+	card.Merging, card.NextCheck = "", time.Date(2026, 12, 28, 9, 30, 0, 0, time.Local)
+	if got, _ := cardNews(card); got != "waits for the merge · #7 · next check 09:30" {
+		t.Fatalf("news: %q", got)
+	}
+	if got := cardState(card); got != "merging" {
+		t.Fatalf("state: %q", got)
+	}
+}

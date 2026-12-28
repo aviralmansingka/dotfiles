@@ -279,7 +279,9 @@ func (m *Model) later(name string, d *draft, thread bool, args string) tea.Cmd {
 	}
 	in.Text = body
 	if thread {
-		in.Re = m.threadRoot()
+		if in.Re = m.threadRoot(); in.Re == 0 {
+			in.Channel = m.threadChannel(0)
+		}
 	} else {
 		in.Channel = m.view.path
 	}
@@ -351,7 +353,7 @@ func (m *Model) scheduledRows(thread bool, w int) []string {
 	faint := m.pal.fg(m.pal.faint)
 	for _, s := range m.schedules {
 		mine := !thread && m.view.kind == entryChannel && s.Re == 0 && s.Channel == m.view.path ||
-			thread && m.threadOpen && s.Re != 0 && s.Re == m.threadRoot()
+			thread && m.threadOpen && (s.Re != 0 && s.Re == m.threadRoot() || s.Re == 0 && m.commsMission() != "" && s.Channel == "m/"+m.commsMission())
 		if mine {
 			repeat := ""
 			if s.EverySecs != 0 {

@@ -72,6 +72,12 @@ const dispatchHelp = `Cold wake (the same bus store):
       label check_every for one, and mission park --check-every for one wait;
       off turns it off, and 5m is the least. A check that finds nothing posts
       nothing.
+      When a mission finishes, fails for good, opens or fails to open its pull
+      request, reaches a checkpoint, asks for a decision, or loses its captain
+      for good, its project's commander reports it in #commander. Events of one
+      project within a minute become one report. If the commander's turns all
+      fail, or its tab stays silent for the config's timeout, the plain events
+      are posted instead.
       Each turn's token usage is read from the harness transcript and
       recorded, as are those of crew and commander tabs on this machine, every
       minute: see mission usage.
@@ -169,7 +175,7 @@ func cmdDispatch(a Args, parseErr error) int {
 			if d.Panes != nil {
 				go func() {
 					recoverMissions(ctx, s)
-					watchCaptains(ctx, s, cfg.CheckCaptainsEvery())
+					watchCaptains(ctx, s, cfg.CheckEvery.Every())
 				}()
 			}
 			go followUsage(ctx, s, store, func(err error) { fmt.Fprintln(os.Stderr, "mission dispatch:", err) })

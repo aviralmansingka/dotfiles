@@ -255,7 +255,12 @@ func (s *Ledger) project(r *mission.Record, posts []ledgerPost) {
 			}
 		}
 		if e == nil {
-			_, e = PostOnce(context.Background(), b, in)
+			var id int64
+			if id, e = PostOnce(context.Background(), b, in); e == nil {
+				if event, detail := reported(*r, p, posts); event != "" {
+					e = Report(context.Background(), s, b, *r, ReportedPost{ID: id, Author: in.Author, Event: event, Detail: detail})
+				}
+			}
 		}
 		if e != nil {
 			s.Log(*r, p.attempt, e)

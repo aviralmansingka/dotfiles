@@ -51,7 +51,17 @@ func (b *clockBeats) LastBeat(run string) (time.Time, bool, error) {
 
 type flakyBus struct {
 	*bustest.Fake
-	fail func(bus.PostInput) error
+	bus.Reporter
+	fail    func(bus.PostInput) error
+	reports []bus.ReportInput
+}
+
+func (f *flakyBus) QueueReport(_ context.Context, in bus.ReportInput) (bool, error) {
+	if slices.ContainsFunc(f.reports, func(r bus.ReportInput) bool { return r.Message == in.Message }) {
+		return false, nil
+	}
+	f.reports = append(f.reports, in)
+	return true, nil
 }
 
 func (f *flakyBus) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, error) {

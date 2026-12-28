@@ -129,6 +129,11 @@ func (s *Asks) Ask(h string, in AskInput) (AskReceipt, error) {
 	if err != nil {
 		return zero, ledger.BusError(err)
 	}
+	if forGeneral(in) {
+		if err := ledger.Report(context.Background(), s.Ledger, b, r, ledger.ReportedPost{ID: post.Message.ID, Author: in.Author, Event: bus.ReportQuestion, Detail: in.Text}); err != nil {
+			s.Ledger.Log(r, in.Attempt, err)
+		}
+	}
 	root := post.Message.Labels["mission.thread"]
 	profile := strings.TrimPrefix(in.Author, ledger.User()+"/")
 	if in.Author == ledger.User() {
@@ -158,6 +163,10 @@ func move(r *mission.Record, mv mission.Move, actor string) error {
 		r.State = st
 	}
 	return err
+}
+
+func forGeneral(in AskInput) bool {
+	return (in.To == "commander" || in.To == "general") && !bus.IsCommander(in.Author)
 }
 
 func askDecisionChain(ctx context.Context, b bus.Store, handle string, in AskInput) (string, error) {

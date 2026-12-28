@@ -539,17 +539,17 @@ func (m *Model) KittyCleanup() string {
 	return b.String()
 }
 
-func (m *Model) previewAt(lines []string, start, line, col int, msg bus.Message, paneW int) int {
+func (m *Model) previewAt(lines []string, start, line, col int, msg bus.Message, g, textW int) int {
 	isPic := func(i int) bool {
 		s := ansi.Strip(lines[i])
 		return strings.ContainsRune(s, '▀') || strings.ContainsRune(s, kittyPlaceholder)
 	}
 	ps := m.previewsOf(msg)
-	cx := col - gutter(paneW)
+	cx := col - g
 	if len(ps) == 0 || line < start || line >= len(lines) || cx < 0 || !isPic(line) {
 		return -1
 	}
-	per, tileW := tileLayout(len(ps), max(1, paneW-gutter(paneW)-1))
+	per, tileW := tileLayout(len(ps), textW)
 	k := cx / (tileW + 2)
 	if k >= per {
 		return -1
@@ -566,20 +566,13 @@ func (m *Model) previewAt(lines []string, start, line, col int, msg bus.Message,
 	return -1
 }
 
-func mainPaneW(m *Model) int { return m.mainLaid() }
-
-func threadPaneW(m *Model) int {
-	_, _, w := m.columns()
-	return max(0, w-m.threadEdge())
-}
-
-func (m *Model) fileHit(lines []string, start, line, col int, msg bus.Message, paneW int) tea.Cmd {
+func (m *Model) fileHit(lines []string, start, line, col int, msg bus.Message, g, textW int) tea.Cmd {
 	if i := chipAt(lines, start, line, col); i >= 0 {
 		if files := m.chipFiles(msg); i < len(files) {
 			return m.viewFile(files[i])
 		}
 	}
-	if i := m.previewAt(lines, start, line, col, msg, paneW); i >= 0 {
+	if i := m.previewAt(lines, start, line, col, msg, g, textW); i >= 0 {
 		return m.viewFile(m.previewsOf(msg)[i].file)
 	}
 	return nil

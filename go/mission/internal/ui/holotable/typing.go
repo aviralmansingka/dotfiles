@@ -55,6 +55,9 @@ func (m *Model) applyTypers(v typersMsg) tea.Cmd {
 }
 
 func (m *Model) threadChannel(root int64) string {
+	if h := m.commsMission(); h != "" {
+		return "m/" + h
+	}
 	for _, msg := range m.thread {
 		if msg.ID == root {
 			return msg.Channel
@@ -98,7 +101,7 @@ func (m *Model) sendTyping() tea.Cmd {
 func (m *Model) typingNames(thread bool) []string {
 	channel, root := m.view.path, int64(0)
 	if thread {
-		if !m.threadOpen || len(m.thread) == 0 {
+		if !m.threadOpen || len(m.thread) == 0 && m.commsMission() == "" {
 			return nil
 		}
 		root = m.threadRoot()
@@ -109,7 +112,11 @@ func (m *Model) typingNames(thread bool) []string {
 	var names []string
 	for _, t := range m.typers {
 		if t.Actor != m.actor && t.Channel == channel && t.Thread == root && t.Until.After(m.at) {
-			names = append(names, m.crewName(t.Actor, t.Channel))
+			name := m.crewName(t.Actor, t.Channel)
+			if !thread && m.onComms() {
+				name = chatName(t.Actor)
+			}
+			names = append(names, name)
 		}
 	}
 	return names
