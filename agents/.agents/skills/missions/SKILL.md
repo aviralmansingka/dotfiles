@@ -342,7 +342,9 @@ Obey these rules:
   `@user/profile` for a profile of a different user.
 - `mission watch ID` (or a channel) to hear a thread you were not tagged in:
   a person's reply then wakes you as a mention does; another agent's post
-  never does. `mission unwatch ID` stops it.
+  never does. `mission unwatch ID` stops it. In a mission's channel an untagged
+  message goes to one agent only, watched or not: the one its author tagged last
+  in the thread, else the trooper working on that step, else the captain.
 - The bus records an actor at its first post, `channels create`,
   `inbox follow`, `watch`, or a `read --mark` that marks a message. There is no
   registration. The CLI rejects

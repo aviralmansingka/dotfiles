@@ -809,7 +809,11 @@ func (m *Model) dock(w int, thread bool) []string {
 	if d != nil && len(d.files) > 0 {
 		lines = append(lines, m.draftFileRow(d.files, w))
 	}
-	lines = append(lines, m.composerBox(w, ta.View(), focused, m.sendMark(name, ta.Value()))...)
+	box := m.composerBox(w, ta.View(), focused, m.sendMark(name, ta.Value()))
+	if note := m.draftNote(thread, ta.Value()); note != "" {
+		box[0] = fit(" "+m.notedTopEdge(max(4, w-2), note, focused), w)
+	}
+	lines = append(lines, box...)
 	if d != nil && d.err != nil {
 		lines = append(lines, m.errorRows(d.err, w)...)
 	}

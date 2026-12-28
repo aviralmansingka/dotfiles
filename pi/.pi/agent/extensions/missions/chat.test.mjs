@@ -204,7 +204,7 @@ test("five clones tagged in one message each get it once", needsCLI, async t => 
   assert.deepEqual(replies.map(m => m.author).sort(), actors.map(a => `${USER}/${a}`).sort());
 });
 
-test("chatty clones in a followed thread wake only for people and mentions, so the thread stays bounded", needsCLI, async t => {
+test("chatty clones in a mission thread leave a person's untagged reply to one of them, so the thread stays bounded", needsCLI, async t => {
   const root = busRoot(t, "pi-mission-no-storm-");
   const actors = ["commander", "captain-demo", "trooper-demo-1"];
   const clones = [];
@@ -220,16 +220,15 @@ test("chatty clones in a followed thread wake only for people and mentions, so t
   for (const c of clones) assert.equal(c.delivered.length, 1, `${c.actor} woke ${c.delivered.length} times`);
 
   const followUp = (await human(root, "reply", String(post.id), "thanks, all")).data.message;
-  assert.ok(await until(() => clones.every(c => c.delivered.length === 2), 2000), "a person's reply in the thread wakes each follower");
+  const captain = clones.find(c => c.actor === "captain-demo");
+  assert.ok(await until(() => captain.delivered.length === 2, 2000), "a person's untagged reply in the thread wakes the captain");
   await Promise.all(clones.map(c => c.turn()));
   await sleep(2000);
   await Promise.all(clones.map(c => c.turn()));
   const messages = await thread();
-  assert.equal(messages.length, 2 * (1 + actors.length), `bounded thread: ${messages.length} messages`);
-  for (const c of clones) {
-    assert.equal(c.delivered.length, 2, `${c.actor} woke ${c.delivered.length} times`);
-    assert.match(c.delivered[1].content, new RegExp(`message_id=${followUp.id},`));
-  }
+  assert.equal(messages.length, 1 + actors.length + 2, `bounded thread: ${messages.length} messages`);
+  assert.match(captain.delivered[1].content, new RegExp(`message_id=${followUp.id},`));
+  for (const c of clones) assert.equal(c.delivered.length, c === captain ? 2 : 1, `${c.actor} woke ${c.delivered.length} times`);
 });
 
 test("a clone is mentionable as soon as its session starts, before it posts", needsCLI, async t => {
