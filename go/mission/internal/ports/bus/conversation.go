@@ -6,6 +6,8 @@ const CommanderChannel = "commander"
 
 const CommanderProfile = "commander"
 
+func CommanderChat(project string) string { return CommanderChannel }
+
 func CommanderOf(user string) string { return user + "/" + CommanderProfile }
 
 func IsCommander(actor string) bool {

@@ -16,6 +16,11 @@ func TestDispatchRecordsVerifiedDelegations(t *testing.T) {
 	bustest.RunDelegation(t, s, s, s)
 }
 
+func TestReportsAreQueuedAndFiledOnce(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "bus.db"))
+	bustest.RunReports(t, s, s, s, s)
+}
+
 func TestOldDispatchJobsKeepTheirOutcomeAsANote(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "bus.db")
 	ctx := context.Background()

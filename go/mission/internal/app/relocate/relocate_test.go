@@ -69,12 +69,14 @@ INSERT INTO sync_links VALUES ('github', 'o/r#1', 1, 'remote');
 INSERT INTO sync_cursors VALUES ('github', 'since', 'x');
 INSERT INTO unfurls VALUES ('https://a.example', '{}', '2026-12-01T00:00:00.000000000Z');
 INSERT INTO unfurl_hidden VALUES (1, 'ana', '2026-12-01T00:00:00.000000000Z');
-INSERT INTO dispatch_floor VALUES (1, 0);
+INSERT INTO dispatch_floor(id, message, reports) VALUES (1, 0, 1);
 INSERT INTO dispatch_jobs(id, actor, thread, message, state, not_before, lease_until, note, created_at)
 	VALUES (9, 'ana/captain', 0, 1, 'done', '2026-12-01T00:00:00.000000000Z', NULL, 'replied', '2026-12-01T00:00:00.000000000Z');
 INSERT INTO dispatch_sessions VALUES ('ana/captain', 0, 'pi', 's-1', 1, '2026-12-01T00:00:00.000000000Z', '');
 INSERT INTO delegations(id, sender, recipient, source, delivery, receipt, mission, channel, state, created_at)
 	VALUES (5, 'ana/commander', 'ana/captain', 1, 2, 3, 'dotfiles/demo', 'm/dotfiles/demo', 'acknowledged', '2026-12-01T00:00:00.000000000Z');
+INSERT INTO reports(id, commander, sender, message, event, project, mission, state, batch, posted, created_at)
+	VALUES (6, 'ana/commander', 'ana/captain', 1, 'succeeded', 'battlefront', 'dotfiles/demo', 'filed', 6, 2, '2026-12-01T00:00:00.000000000Z');
 INSERT INTO credentials VALUES ('linear', 'sealed', 3, '2026-12-01T00:00:00.000000000Z');
 INSERT INTO mission_repos VALUES ('dotfiles', 'repo-dotfiles', '{}', '');
 INSERT INTO mission_checkouts VALUES ('dotfiles', 'homelab', '/srv/dotfiles');

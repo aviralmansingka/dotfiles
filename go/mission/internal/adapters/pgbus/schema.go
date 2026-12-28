@@ -340,6 +340,30 @@ CREATE TABLE delegations (
 );
 CREATE INDEX delegations_delivery ON delegations(delivery);
 `,
+	`
+CREATE TABLE reports (
+	id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	commander    TEXT COLLATE "C" NOT NULL,
+	sender       TEXT COLLATE "C" NOT NULL,
+	message      BIGINT NOT NULL UNIQUE REFERENCES messages(id),
+	event        TEXT COLLATE "C" NOT NULL,
+	project      TEXT COLLATE "C" NOT NULL,
+	mission      TEXT COLLATE "C" NOT NULL,
+	title        TEXT COLLATE "C" NOT NULL DEFAULT '',
+	goal         TEXT COLLATE "C" NOT NULL DEFAULT '',
+	pull_request TEXT COLLATE "C" NOT NULL DEFAULT '',
+	detail       TEXT COLLATE "C" NOT NULL DEFAULT '',
+	state        TEXT COLLATE "C" NOT NULL DEFAULT 'waiting',
+	batch        BIGINT NOT NULL DEFAULT 0,
+	posted       BIGINT NOT NULL DEFAULT 0,
+	created_at   TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX reports_batch ON reports(batch);
+
+ALTER TABLE dispatch_jobs ADD COLUMN report BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE dispatch_floor ADD COLUMN reports BIGINT NOT NULL DEFAULT 0;
+UPDATE dispatch_floor SET reports = (SELECT COALESCE(MAX(id), 0) FROM messages);
+`,
 }
 
 const schemaVersionTable = `

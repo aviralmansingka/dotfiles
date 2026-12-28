@@ -26,6 +26,12 @@ func TestThreadRepliesOverHTTP(t *testing.T) {
 	bustest.RunThreadReplies(t, c, c)
 }
 
+func TestReportsOverHTTP(t *testing.T) {
+	lab := sqlite(t, filepath.Join(t.TempDir(), "bus.db"))
+	c := client(t, serve(t, lab, nil), "admin-token")
+	bustest.RunReports(t, c, c, c, lab)
+}
+
 func TestTheLabAndARemoteDispatcherNeverTakeOneJob(t *testing.T) {
 	lab := sqlite(t, filepath.Join(t.TempDir(), "bus.db"))
 	remote := client(t, serve(t, lab, nil), "admin-token")
