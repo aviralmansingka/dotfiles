@@ -126,6 +126,11 @@ func (s *Asks) Ask(h string, in AskInput) (AskReceipt, error) {
 	if err != nil {
 		return zero, ledger.BusError(err)
 	}
+	if forGeneral(in) {
+		if err := ledger.Report(context.Background(), s.Ledger, b, r, ledger.ReportedPost{ID: post.Message.ID, Author: in.Author, Event: bus.ReportQuestion, Detail: in.Text}); err != nil {
+			s.Ledger.Log(r, in.Attempt, err)
+		}
+	}
 	root := post.Message.Labels["mission.thread"]
 	profile := strings.TrimPrefix(in.Author, ledger.User()+"/")
 	if in.Author == ledger.User() {
@@ -133,6 +138,10 @@ func (s *Asks) Ask(h string, in AskInput) (AskReceipt, error) {
 	}
 	next := "mission --as " + ledger.ShellQuote(profile) + " wait --re " + root + " --after " + strconv.FormatInt(post.Message.ID, 10) + " --label " + ledger.ShellQuote("step="+in.Step) + " --label kind=answer --label " + ledger.ShellQuote("run="+in.Attempt) + " --label " + ledger.ShellQuote("mission.decision="+post.Message.Labels["mission.decision"])
 	return AskReceipt{Message: post.Message, Next: next}, nil
+}
+
+func forGeneral(in AskInput) bool {
+	return (in.To == "commander" || in.To == "general") && !bus.IsCommander(in.Author)
 }
 
 func askDecisionChain(ctx context.Context, b bus.Store, handle string, in AskInput) (string, error) {

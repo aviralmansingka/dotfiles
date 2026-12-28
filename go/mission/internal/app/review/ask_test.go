@@ -117,3 +117,38 @@ func TestAskDeliveredImportDoesNotNotifyCommander(t *testing.T) {
 		t.Fatalf("delivered import notified commander again: %+v", entries)
 	}
 }
+
+func TestOnlyAQuestionForTheGeneralIsReported(t *testing.T) {
+	for to, want := range map[string]int{"commander": 1, "general": 1, "captain": 0} {
+		t.Run(to, func(t *testing.T) {
+			s, h, claim := askFixture(t)
+			ctx := context.Background()
+			b, err := s.Bus()
+			must(t, err)
+			_, err = b.(bus.DispatchQueue).DispatchFloor(ctx)
+			must(t, err)
+			in := AskInput{Step: "S01", Attempt: claim.Attempt.ID, Author: "ask-test/trooper-test-mission-1", To: to, Text: "Which branch?", IdempotencyKey: "k-" + to}
+			var asked int64
+			for range 2 {
+				got, err := s.asks.Ask(h, in)
+				must(t, err)
+				asked = got.Message.ID
+			}
+			jobs, err := b.(bus.DispatchQueue).OpenDispatch(ctx)
+			must(t, err)
+			reports := 0
+			for _, j := range jobs {
+				if j.Report == 0 {
+					continue
+				}
+				reports++
+				if r, err := b.(bus.Reporter).OpenReport(ctx, j.Actor, j.Report); err != nil || len(r.Events) != 1 || r.Events[0].Event != bus.ReportQuestion || r.Events[0].Message != asked || r.Events[0].Detail != "Which branch?" {
+					t.Fatalf("report = %+v, %v", r, err)
+				}
+			}
+			if reports != want {
+				t.Fatalf("%d reports, want %d", reports, want)
+			}
+		})
+	}
+}

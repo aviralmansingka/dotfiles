@@ -141,3 +141,26 @@ func TestOnlyTheCommanderIsSentTheNotes(t *testing.T) {
 		t.Fatalf("a captain's chat turn carries the commander's memory:\n%s", brief)
 	}
 }
+
+func TestAReportFollowsItsProjectsNotes(t *testing.T) {
+	d := newMemoryDesk(t)
+	d.keep("Battlefront", bus.NoteRule, "Report in one line.")
+	d.keep("ops", bus.NoteRule, "Deploy at noon.")
+	letters := make(chan Letter, 1)
+	cody := &fakeCody{tab: Tab{Spool: filepath.Join(t.TempDir(), "spool"), Session: "/s/commander.jsonl"}}
+	cody.reads(t, letters)
+	d.cody = cody
+	d.event("Battlefront", "dotfiles/login", bus.ReportSucceeded)
+	d.minutePasses()
+	d.once()
+	tab := <-letters
+	d.cody = nil
+	d.event("Battlefront", "dotfiles/search", bus.ReportSucceeded)
+	d.minutePasses()
+	d.once()
+	for place, text := range map[string]string{"tab": tab.Memory, "headless": strings.Join(d.prompts(), "\n")} {
+		if !strings.Contains(text, "Report in one line.") || strings.Contains(text, "Deploy at noon.") {
+			t.Errorf("%s: the report's request has the wrong notes:\n%s", place, text)
+		}
+	}
+}

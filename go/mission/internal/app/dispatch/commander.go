@@ -23,6 +23,7 @@ type Letter struct {
 	Message bus.Message `json:"message"`
 	Context string      `json:"context,omitempty"`
 	Memory  string      `json:"memory,omitempty"`
+	Report  int64       `json:"report,omitempty"`
 }
 
 func post(file string, l Letter) error {

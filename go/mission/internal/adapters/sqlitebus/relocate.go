@@ -17,7 +17,7 @@ const movedTable = "moved_bus"
 var parentsFirst = []string{
 	"actors", "channels", "messages", "labels", "mentions", "inbox", "follows", "read_positions", "heartbeats",
 	"attachments", "changes", "reactions", "schedules", "slack_links", "slack_cursor", "typing", "sync_links",
-	"sync_cursors", "unfurls", "unfurl_hidden", "presence", "dispatch_floor", "dispatch_jobs", "dispatch_sessions", "delegations",
+	"sync_cursors", "unfurls", "unfurl_hidden", "presence", "dispatch_floor", "dispatch_jobs", "dispatch_sessions", "delegations", "reports",
 	"credentials", "missions", "mission_outbox", "mission_journal", "mission_repos", "mission_checkouts",
 	"mission_projects", "usage_turns", "thread_holders", "memory_notes",
 }

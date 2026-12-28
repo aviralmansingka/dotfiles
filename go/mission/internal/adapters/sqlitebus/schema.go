@@ -432,6 +432,30 @@ CREATE TABLE thread_holders (
 );
 `,
 	`
+CREATE TABLE reports (
+	id           INTEGER PRIMARY KEY AUTOINCREMENT,
+	commander    TEXT NOT NULL,
+	sender       TEXT NOT NULL,
+	message      INTEGER NOT NULL UNIQUE REFERENCES messages(id),
+	event        TEXT NOT NULL,
+	project      TEXT NOT NULL,
+	mission      TEXT NOT NULL,
+	title        TEXT NOT NULL DEFAULT '',
+	goal         TEXT NOT NULL DEFAULT '',
+	pull_request TEXT NOT NULL DEFAULT '',
+	detail       TEXT NOT NULL DEFAULT '',
+	state        TEXT NOT NULL DEFAULT 'waiting',
+	batch        INTEGER NOT NULL DEFAULT 0,
+	posted       INTEGER NOT NULL DEFAULT 0,
+	created_at   TEXT NOT NULL
+);
+CREATE INDEX reports_batch ON reports(batch);
+
+ALTER TABLE dispatch_jobs ADD COLUMN report INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE dispatch_floor ADD COLUMN reports INTEGER NOT NULL DEFAULT 0;
+UPDATE dispatch_floor SET reports = (SELECT COALESCE(MAX(id), 0) FROM messages);
+`,
+	`
 CREATE TABLE memory_notes (
 	id           INTEGER PRIMARY KEY AUTOINCREMENT,
 	owner        TEXT NOT NULL,

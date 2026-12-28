@@ -351,6 +351,30 @@ test("a commander tab hears its memory once, then again after a change, a compac
   assert.deepEqual(await hears(undefined), [], "an older dispatcher sends no memory");
 });
 
+test("a commander tab gets a report apart from the message it is about", needsCLI, async t => {
+  const root = busRoot(t, "pi-mission-report-"), spool = join(root, "spool");
+  mkdirSync(spool);
+  await exec(bin, ["--json", "actors", "register", "--as", "commander"], { env: busEnv(root) });
+  const tagged = (await human(root, "post", channel, "@commander which branch?")).data.message;
+  writeFileSync(join(spool, `${tagged.id}.json`), JSON.stringify({ message: tagged }));
+  writeFileSync(join(spool, `${tagged.id}-7.json`), JSON.stringify({ message: { ...tagged, channel: "commander" }, context: "Report 7 is due.", report: 7 }));
+  const cody = await clone(root, "commander", { hello: false, turns: false, env: { MISSION_SPOOL: spool } });
+  assert.ok(await until(() => cody.delivered.length === 2, 3000));
+  await sleep(700);
+  assert.equal(cody.delivered.length, 2, "each letter once");
+  const report = cody.delivered.find(m => m.content.includes("Report 7 is due."));
+  assert.match(report.content, /^Mission dispatch asks you for a report\./);
+  assert.doesNotMatch(report.content, /To answer in Holotable/);
+  const land = message => cody.events.message_end({ message: { role: "custom", ...message } }, cody.ctx);
+  await land(report);
+  assert.deepEqual(readdirSync(spool), [`${tagged.id}.taken`], "the message itself stays until it lands");
+  const inbox = async () => (await exec(bin, ["--json", "inbox", "--unread", "--as", "commander"], { env: busEnv(root), encoding: "utf8" }).then(r => JSON.parse(r.stdout).data.entries)).map(e => e.message.id);
+  assert.deepEqual(await inbox(), [tagged.id], "a report marks nothing read");
+  await land(cody.delivered.find(m => m !== report));
+  assert.deepEqual(await inbox(), []);
+  assert.deepEqual(readdirSync(spool), []);
+});
+
 test("a seated captain closes when quiet only once its mission has succeeded", async () => {
   const { MissionBridge } = await import("./core.mjs");
   let status = "parked";

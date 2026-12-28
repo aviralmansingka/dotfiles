@@ -1469,6 +1469,8 @@ func cardLabel(msg bus.Message, k string) bool {
 		return k == "kind" || k == "mission.event"
 	case "verdict":
 		return k == "kind" || k == "verdict"
+	case bus.KindReport:
+		return strings.HasPrefix(k, bus.LabelReport)
 	case "decision", "answer":
 		return strings.HasPrefix(k, bus.ReservedLabelPrefix) || k == "run"
 	}

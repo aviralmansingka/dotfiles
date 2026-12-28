@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"mission.local/prototype/internal/app/dispatch/policy"
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/grant"
 )
@@ -63,7 +64,7 @@ func TestDispatchHandsTheTurnTokensButNeverTheKeys(t *testing.T) {
 	t.Setenv("MISSION_BUS", "postgres://u:db-password@db.example/mission")
 	t.Setenv("MISSION_R2_SECRET_ACCESS_KEY", "r2-secret")
 	t.Setenv("GH_TOKEN", "ambient-token")
-	f.cfg.GitHub = GitHubPolicy{Repos: []string{"dotfiles", "vault"}}
+	f.cfg.GitHub = policy.GitHub{Repos: []string{"dotfiles", "vault"}}
 	gh := &fakeIssuer{env: map[string]string{"GH_TOKEN": "ghs_turn", "MISSION_GITHUB_REPOS": "ana/dotfiles,ana/vault"}, lifetime: time.Hour}
 	lin := &fakeIssuer{env: map[string]string{"LINEAR_API_KEY": "lin_oauth_turn"}, lifetime: 24 * time.Hour}
 	f.github, f.linear = gh, lin
@@ -98,7 +99,7 @@ func TestDispatchHandsTheTurnTokensButNeverTheKeys(t *testing.T) {
 }
 
 func TestDispatchPicksReposByChannel(t *testing.T) {
-	p := GitHubPolicy{Repos: []string{"dotfiles", "vault", "missions"}, Channels: map[string][]string{
+	p := policy.GitHub{Repos: []string{"dotfiles", "vault", "missions"}, Channels: map[string][]string{
 		"m/*":            {"missions"},
 		"m/notes-*":      {"vault", "missions"},
 		"m/notes-backup": {"vault"},
@@ -120,7 +121,7 @@ func TestDispatchPicksReposByChannel(t *testing.T) {
 func TestDispatchSkipsGitHubWhenTheChannelGetsNoRepos(t *testing.T) {
 	f := newDispatchFixture(t, "trooper-demo-1")
 	t.Setenv("GH_TOKEN", "")
-	f.cfg.GitHub = GitHubPolicy{Channels: map[string][]string{"m/*": {"missions"}}}
+	f.cfg.GitHub = policy.GitHub{Channels: map[string][]string{"m/*": {"missions"}}}
 	gh := &fakeIssuer{env: map[string]string{"GH_TOKEN": "ghs_turn"}, lifetime: time.Hour}
 	f.github = gh
 	f.say("general", "@trooper-demo-1 hi")
@@ -134,7 +135,7 @@ func TestDispatchSkipsGitHubWhenTheChannelGetsNoRepos(t *testing.T) {
 
 func TestDispatchFailsClearlyWhenATokenWouldExpireMidTurn(t *testing.T) {
 	f := newDispatchFixture(t, "trooper-demo-1")
-	f.cfg.GitHub = GitHubPolicy{Repos: []string{"dotfiles"}}
+	f.cfg.GitHub = policy.GitHub{Repos: []string{"dotfiles"}}
 	f.cfg.Tries = 1
 	f.github = &fakeIssuer{env: map[string]string{"GH_TOKEN": "ghs_turn"}, lifetime: time.Minute}
 	m := f.say("general", "@trooper-demo-1 hi")
@@ -217,7 +218,7 @@ func TestDispatchNeedsTheLinearTeamsAgentsMayUse(t *testing.T) {
 
 func TestLoginsForAnOpenPaneFollowTheChannelAndExpireWithTheFirstToken(t *testing.T) {
 	f := newDispatchFixture(t)
-	f.cfg.GitHub = GitHubPolicy{Repos: []string{"dotfiles"}, Channels: map[string][]string{"m/vault/*": {"vault"}}}
+	f.cfg.GitHub = policy.GitHub{Repos: []string{"dotfiles"}, Channels: map[string][]string{"m/vault/*": {"vault"}}}
 	f.cfg.Linear.Teams = []string{"MTEST"}
 	gh := &fakeIssuer{env: map[string]string{"GH_TOKEN": "ghs_pane"}, lifetime: time.Hour}
 	d := New(f.store, f.cfg, fakeHarnesses, nil, nil)

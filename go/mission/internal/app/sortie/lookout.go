@@ -112,9 +112,13 @@ func (s *Lookout) report(r mission.Record, revived, cause string) error {
 	if e = b.CreateChannel(ctx, channel, false, general); e != nil {
 		return e
 	}
-	_, e = ledger.PostOnce(ctx, b, bus.PostInput{Channel: channel, Author: author, Reserved: true, Mentions: []string{commander, general},
+	id, e := ledger.PostOnce(ctx, b, bus.PostInput{Channel: channel, Author: author, Reserved: true, Mentions: []string{commander, general},
 		Text:           fmt.Sprintf("@%s %s is lost and could not be revived: %s. No step moves until it is back. Bring it back with: mission open --actor %s", commander, captain, cause, captain),
 		IdempotencyKey: "captain-lost/" + r.Handle + "/" + revived,
 		Labels:         map[string]string{"kind": "event", "mission.event": "captain-lost", "mission.reason": bus.ReasonFailure}})
-	return e
+	if e != nil {
+		return e
+	}
+	return ledger.Report(ctx, s.Ledger, b, r, ledger.ReportedPost{ID: id, Author: author, Event: bus.ReportCaptainLost,
+		Detail: fmt.Sprintf("%s could not be revived: %s. Bring it back with `mission open --actor %s`.", captain, cause, captain)})
 }
