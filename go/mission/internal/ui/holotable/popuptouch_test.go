@@ -300,8 +300,13 @@ func TestAThreadOnAPhoneShowsItsPrompt(t *testing.T) {
 	tapOn(t, m, "More")
 	tapOn(t, m, "L Label…")
 	wantFrame(t, m, "│ ╭─", "label ")
-	press(m, "blocked")
+	press(m, strings.Repeat("x", 60)+"end")
 	assertFrame(t, m, 50, 30)
+	wantFrame(t, m, "xend")
+	for range 63 {
+		press(m, "backspace")
+	}
+	press(m, "blocked")
 	tapOn(t, m, "➤")
 	if m.mode != ModeNormal || !m.threadOpen {
 		t.Fatalf("mode %s, thread open %v", m.mode, m.threadOpen)

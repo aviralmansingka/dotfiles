@@ -167,13 +167,11 @@ func (m *Model) sync() {
 	}
 
 	noteW := mainW
-	if m.acting != nil {
-		if m.covered() {
-			_, _, noteW = m.settled()
-		}
-		noteW -= lg.Width(m.filter.Prompt)
+	if m.promptOnSheet() || m.acting != nil && m.covered() {
+		_, _, noteW = m.settled()
+		noteW -= m.threadEdge()
 	}
-	filterW := noteW - 9
+	filterW := noteW - lg.Width(m.filter.Prompt) - 7
 	if m.promptMark() != "" {
 		filterW -= sendCols
 	}
