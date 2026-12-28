@@ -666,7 +666,8 @@ answers headless:
 - A claimed job holds a lease (5 min, renewed while it runs), so another dispatch
   process takes it over only after a crash. A failed try (non-zero exit, timeout or
   empty stdout) is retried after `backoff`, doubled each time; after `tries` the agent
-  replies `<actor> couldn't start: <reason>` with the label `dispatch=failed`.
+  replies `<actor> couldn't start: <reason>` with the label `dispatch=failed`. A turn
+  that prints nothing but reacted to the person's message is done: the reaction is the answer.
 - `mission dispatch --once` exits when no job is queued or running and prints the
   jobs it handled.
 

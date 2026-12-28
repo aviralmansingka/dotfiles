@@ -48,6 +48,19 @@ cody() {
 	fi
 }
 
+react_only() {
+	mkdir -p "$root/quiet"
+	cat >"$root/quiet/pi" <<'PI'
+#!/bin/sh
+sleep 1.5
+id=$(MISSION_ACTOR= mission --json read comms/dotfiles --last 1 | jq -r '.data.messages[0].id')
+mission --json --as commander react "$id" thumbs_up >/dev/null
+PI
+	chmod +x "$root/quiet/pi"
+	printf 'cwd: %s\nactors:\n  "*": {harness: none}\n  commander: {harness: pi}\n' "$root/repo" >"$root/dispatch.yaml"
+	MISSION_ACTOR= MISSION_DISPATCH_CONFIG=$root/dispatch.yaml PATH=$root/quiet:$PATH timeout 60 mission dispatch >"$root/dispatch.log" 2>&1 || true
+}
+
 play() {
 	local scene question
 	question=$(as "" read "$chat" --label kind=decision | jq -r '.data.messages[0].id')
@@ -57,6 +70,8 @@ play() {
 			vague) cody "looks good" ;;
 			approve) cody "the phone layout, approve it" accept dotfiles/phone-layout ;;
 			send-back) cody "not yet on the spinner, the names are cut off" retry dotfiles/typing-spinner ;;
+			receipt) play answer vague ;;
+			thanks) react_only ;;
 			stop-resume)
 				cody "stop the nightly backup" stop dotfiles/nightly-backup
 				cody "carry on with the backup" resume dotfiles/nightly-backup

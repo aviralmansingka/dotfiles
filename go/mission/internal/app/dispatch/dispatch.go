@@ -498,7 +498,9 @@ func (d *Dispatcher) handle(ctx context.Context, j bus.DispatchJob) {
 		return
 	}
 	var posted bus.PostResult
-	if err == nil {
+	if err == nil && reply == "" {
+		posted.Message, err = brief.Wordless(ctx, d.context, j, ac.Harness)
+	} else if err == nil {
 		posted, err = d.post(ctx, j, *m, reply, nil, "dispatch-"+strconv.FormatInt(j.ID, 10))
 	}
 	if err != nil {
@@ -741,11 +743,7 @@ func (d *Dispatcher) exec(ctx context.Context, ac Actor, j bus.DispatchJob, chan
 		}
 		return "", session, fmt.Errorf("%s: %w", ac.Harness, err)
 	}
-	reply = strings.TrimSpace(stdout.String())
-	if reply == "" {
-		return "", session, fmt.Errorf("%s printed no reply", ac.Harness)
-	}
-	return reply, session, nil
+	return strings.TrimSpace(stdout.String()), session, nil
 }
 
 func env(j bus.DispatchJob, project string) []string {
