@@ -81,6 +81,9 @@ func assertCaptainLost(t *testing.T, d *lookoutDesk, cause string) {
 	if len(ms) != 1 || ms[0].Channel != "m/"+d.h || ms[0].Author != watchUser+"/captain-test-mission" || !slices.Equal(ms[0].Mentions, []string{watchUser, watchCommander}) || !strings.Contains(ms[0].Text, cause) {
 		t.Fatalf("want one post tagging the commander and the general with %q: %+v", cause, ms)
 	}
+	if r := d.bus.reports; len(r) != 1 || r[0].Event != bus.ReportCaptainLost || r[0].Message != ms[0].ID || r[0].Mission != d.h || !strings.Contains(r[0].Detail, cause) {
+		t.Fatalf("want one report of the lost captain with %q: %+v", cause, r)
+	}
 }
 
 func TestASilentCaptainIsRevivedOnceWithItsSession(t *testing.T) {

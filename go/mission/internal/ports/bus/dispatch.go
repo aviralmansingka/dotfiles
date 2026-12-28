@@ -15,6 +15,7 @@ type DispatchJob struct {
 	State   string `json:"state"`
 	Tries   int    `json:"tries"`
 	Note    string `json:"note,omitempty"`
+	Report  int64  `json:"report,omitempty"`
 }
 
 type DispatchSession struct {
