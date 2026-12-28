@@ -262,7 +262,7 @@ func (s *Source) task(r mission.Record, row views.StepRow) Task {
 		}
 		t.State, t.Reason, t.NextCheck = Waiting, "parked · waits for "+target, r.State.NextCheck()
 	}
-	if r.State.Status == mission.StatusMerging && i == len(r.Mission.Steps)-1 {
+	if r.State.Merging() && i == len(r.Mission.Steps)-1 {
 		t.State, t.Reason, t.NextCheck = Waiting, "merging · "+r.MergeWait(), r.State.NextCheck()
 	}
 	if last != nil && mission.Active(*last) {
@@ -307,7 +307,7 @@ func hold(r mission.Record, a mission.Attempt) *Hold {
 	if a.Status == mission.AttemptStopped {
 		return &Hold{Kind: HoldStopped, Reason: cmp.Or(lastEvent(a, "run-stopped").Summary, "the crew is stopped")}
 	}
-	if r.State.Question != "" {
+	if r.State.Question != "" && r.State.Merge == nil {
 		return &Hold{Kind: HoldNeedsInput, Reason: r.State.Question}
 	}
 	if n := len(a.Progress); n > 0 && a.Progress[n-1].Status.Stuck() {

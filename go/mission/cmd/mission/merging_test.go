@@ -101,6 +101,27 @@ func TestAMergingMissionWakesItsCaptainOncePerTrouble(t *testing.T) {
 	}
 }
 
+func TestAnUnansweredQuestionDoesNotHideThePullRequest(t *testing.T) {
+	s, gh, h := trackedFixture(t)
+	mergingMission(t, s, gh, h, 1307)
+	gh.ChangePull(1307, clean)
+	setState(t, s, h, func(r *mission.Record) { r.State.Status, r.State.Question = mission.StatusWaiting, "Please merge it" })
+	syncOnce(t, s)
+	no := false
+	gh.ChangePull(1307, func(p *githubfake.Pull) { p.Mergeable = &no })
+	syncOnce(t, s)
+	syncOnce(t, s)
+	r := load(t, s, h)
+	if got := missionEvents(t, s, h, "pull-request-trouble"); len(got) != 1 || r.State.Status != mission.StatusWaiting || r.MergeWait() != "conflicts with main" {
+		t.Fatalf("%s %q, posts %+v", r.State.Status, r.MergeWait(), got)
+	}
+	gh.MergePull(1307)
+	syncOnce(t, s)
+	if r = load(t, s, h); r.State.Status != mission.StatusSucceeded {
+		t.Fatalf("after the merge: %s", r.State.Status)
+	}
+}
+
 func TestUnknownAndRunningWakeNobody(t *testing.T) {
 	s, gh, h := trackedFixture(t)
 	mergingMission(t, s, gh, h, 1302)

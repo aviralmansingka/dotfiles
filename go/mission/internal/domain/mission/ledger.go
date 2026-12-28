@@ -285,7 +285,7 @@ func (r *Record) advance(force bool) error {
 		r.State.Status, r.State.Current = StatusWaiting, stepBefore(r.Mission, r.State.Pending)
 		return nil
 	}
-	if r.State.Question != "" {
+	if r.State.Question != "" && r.State.Merge == nil {
 		r.State.Status = StatusWaiting
 		return nil
 	}
@@ -296,8 +296,7 @@ func (r *Record) advance(force bool) error {
 	}
 	if de, ok := e.(*DomainError); ok && de.Code == "complete" {
 		if r.Lands || r.State.Merge != nil {
-			r.State.awaitMerge(Now())
-			r.State.Status = StatusMerging
+			r.State.Status = r.State.awaitMerge(Now())
 			return nil
 		}
 		r.State.succeed(force)
@@ -680,7 +679,7 @@ func (r *Record) Redefine(next Mission, hash string) error {
 	if r.State.Checkpoints[r.State.Pending].Status != CheckpointPending {
 		r.State.nextPending()
 	}
-	if r.State.Status == StatusWaiting && r.State.Pending == "" && r.State.Question == "" || r.State.Status == StatusMerging {
+	if r.State.Status == StatusWaiting && r.State.Pending == "" && r.State.Question == "" || r.State.Merging() && r.State.underway(next) == StatusRunning {
 		r.State.Status = r.State.underway(next)
 	}
 	if r.State.Active == "" {
