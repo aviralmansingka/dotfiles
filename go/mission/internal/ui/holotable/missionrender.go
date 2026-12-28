@@ -596,8 +596,8 @@ func (m *Model) phoneMissionHead(c MissionCard, back string, in int) []string {
 		head = append(head, m.titleStyle(true).Render(l))
 	}
 	head = append(head, m.progressBar(c, in))
-	if mission.MissionStatus(c.Status) == mission.StatusParked {
-		for _, row := range wrapWords(parkedIcon+" "+parkedNotice(c), in) {
+	if notice := waitNotice(c); notice != "" {
+		for _, row := range wrapWords(notice, in) {
 			head = append(head, m.pal.fg(m.pal.muted).Render(row))
 		}
 	}
