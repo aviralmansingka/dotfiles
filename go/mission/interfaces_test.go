@@ -17,11 +17,11 @@ import (
 const maxInterfaceEntries = 5
 
 var wideInterfaces = map[string]int{
-	"internal/ports/bus.Store":         40,
+	"internal/ports/bus.Store":         42,
 	"internal/ports/bus.DispatchQueue": 10,
-	"internal/app/dispatch.Bus":        54,
-	"internal/app/doctor.Bus":          41,
-	"internal/app/doctor.Remote":       44,
+	"internal/app/dispatch.Bus":        56,
+	"internal/app/doctor.Bus":          43,
+	"internal/app/doctor.Remote":       46,
 }
 
 var interfaceRoots = []string{"internal/domain", "internal/ports", "internal/app"}

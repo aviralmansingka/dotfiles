@@ -341,6 +341,12 @@ CREATE TABLE delegations (
 CREATE INDEX delegations_delivery ON delegations(delivery);
 `,
 	`
+CREATE TABLE thread_holders (
+	thread BIGINT PRIMARY KEY REFERENCES messages(id),
+	actor  TEXT COLLATE "C" NOT NULL REFERENCES actors(id)
+);
+`,
+	`
 CREATE TABLE memory_notes (
 	id           BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	owner        TEXT COLLATE "C" NOT NULL,

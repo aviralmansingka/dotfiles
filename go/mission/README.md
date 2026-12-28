@@ -329,13 +329,18 @@ channels are hidden from listings, not access-controlled. The agent loop is in t
 A Pi clone with `$MISSION_ACTOR` registers itself at session start, renews a 30 s
 presence lease every 10 s until shutdown, and holds
 `mission tags --unread --wait 25s --after CURSOR` while idle, so a mention or a
-person's reply in a followed thread starts its turn within a second. When no clone
+person's message that goes to it starts its turn within a second. When no clone
 holds the lease, the cold-wake dispatcher answers instead (see Cold wake). Another
 agent's reply, or its post in a followed channel, wakes an agent only when it
 @mentions that agent.
-An untagged reply in a step's thread goes to the trooper holding the step; the
-captain hears it once it is tagged or posts there itself. A reply that tags
-somebody wakes only whom it tags.
+In a mission's channel a person needs no tag. An untagged message from the
+captain's own user wakes exactly one agent: the agent that person tagged last in
+the thread, else the trooper working on the thread's step, else the captain. The
+captain of a finished mission answers without reopening it, and before the first
+start the commander answers. Nobody else's untagged message wakes an agent there,
+nor does a mirrored GitHub or Linear comment, and an agent's watch of such a
+channel or thread adds no wake. A message that tags somebody wakes only whom it
+tags. Holotable's composer names who gets the message.
 `scripts/mission-chat-latency ACTOR` posts a mention and times the clone's reply.
 
 `watch` follows a thread or a channel on purpose. Posting in a thread or

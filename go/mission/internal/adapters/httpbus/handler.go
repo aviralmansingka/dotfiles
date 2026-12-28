@@ -328,6 +328,18 @@ func methods() map[string]method {
 			}
 			return h.Backend.Watches(ctx, a.Actor)
 		}),
+		"hold": call(false, func(ctx context.Context, h *Handler, p string, a holdArgs) (any, error) {
+			if err := as(p, a.Actor); err != nil {
+				return nil, err
+			}
+			return nil, h.Backend.Hold(ctx, a.Actor, a.Thread, a.Holder)
+		}),
+		"addressee": call(false, func(ctx context.Context, h *Handler, p string, a addresseeArgs) (any, error) {
+			if err := as(p, a.Author); err != nil {
+				return nil, err
+			}
+			return h.Backend.Addressee(ctx, a.Author, a.Channel, a.Thread)
+		}),
 		"snooze": call(false, func(ctx context.Context, h *Handler, p string, a triageArgs) (any, error) {
 			if err := as(p, a.Actor); err != nil {
 				return nil, err

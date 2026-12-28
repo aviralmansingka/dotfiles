@@ -79,6 +79,7 @@ INSERT INTO credentials VALUES ('linear', 'sealed', 3, '2026-12-01T00:00:00.0000
 INSERT INTO mission_repos VALUES ('dotfiles', 'repo-dotfiles', '{}', '');
 INSERT INTO mission_checkouts VALUES ('dotfiles', 'homelab', '/srv/dotfiles');
 INSERT INTO mission_projects VALUES ('battlefront', 'dotfiles', '');
+INSERT INTO thread_holders VALUES (1, 'ana/captain');
 INSERT INTO usage_turns VALUES ('pi/s-1/1', 'ana/captain', '', '2026-12-01T00:00:00.000000000Z', '2026-12-01T00:01:00.000000000Z', '{}');
 INSERT INTO memory_notes(owner, project, kind, text, source, author, created_at) VALUES ('ana', 'battlefront', 'rule', 'Record every PR.', 1, 'ana/commander', '2026-12-01T00:00:00.000000000Z');
 INSERT INTO labels SELECT 1, 'blocked', 'true' WHERE NOT EXISTS (SELECT 1 FROM labels);
