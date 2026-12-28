@@ -47,6 +47,7 @@ type jumpList struct {
 	all      []jumpTarget
 	shown    []jumpTarget
 	sel      int
+	typing   bool
 }
 
 // fuzzyScore ranks how well query matches s as a case-insensitive
@@ -249,6 +250,7 @@ func (m *Model) closeJump() {
 // move, enter picks, esc closes.
 func (m *Model) jumpKey(msg tea.KeyPressMsg) tea.Cmd {
 	j := m.jump
+	j.typing = true
 	switch msg.String() {
 	case "ctrl+c":
 		return tea.Quit

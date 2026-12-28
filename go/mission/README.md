@@ -936,6 +936,15 @@ selected message; Comms leaves them to a long press. Tap `➤` to send, or hold 
 tomorrow at 9:00. The draft grows to four rows, and the newest message
 stays above the composer while writing or when the keyboard shrinks the terminal.
 
+Every popup takes taps: a row picks it, a key hint in its foot does what the key does, `➤`
+finishes a prompt, a drag scrolls and a tap outside closes. Holding an empty spot opens
+the screen's `space` menu.
+
+The terminal app opens the on-screen keyboard, not holotable. In the Rex app, turn on
+Settings > Keyboard > Open Keyboard Manually so that taps leave it down. Inside Rex,
+holotable then asks the attached app to show the keyboard when a tap starts text and to hide it
+when the text is done. Over plain SSH in another app, only that app decides.
+
 New mentions of the acting actor emit BEL and an OSC 9 desktop notification. Old
 mentions at startup and self-mentions do not notify. Both signals default to on.
 Change them independently in `$MISSION_HOLOTABLE_STATE`, or

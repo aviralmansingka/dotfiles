@@ -316,7 +316,8 @@ func (m *Model) projFormBox() string {
 		}
 		body = append(body, fit("          "+muted.Render(hint), in))
 	}
-	body = append(body, "", fit(m.projFormStatus(p), in), "", fit(m.keyHints(m.projFormHints()...), in))
+	body = append(body, "", fit(m.projFormStatus(p), in), "")
+	body = append(body, m.hintRows(in, true, "  ", m.projFormHints()...)...)
 	return m.box(w, len(body)+2, "New project", strings.Join(body, "\n"), true)
 }
 
@@ -454,6 +455,29 @@ func (m *Model) importing() []mission.Project {
 	return out
 }
 
+func (m *Model) allNoneHints() []string {
+	if m.drawer() {
+		return []string{"a", "all", "n", "none"}
+	}
+	return []string{"a/n", "all/none"}
+}
+
+func (m *Model) projImportHints() []string {
+	p := m.projImport
+	if len(p.list) > 0 && !p.busy {
+		if next := m.importing(); len(next) > 0 {
+			hints := append([]string{"enter", fmt.Sprintf("import %d", len(next)), "space", "mark"}, m.allNoneHints()...)
+			return append(hints, "esc", "close")
+		}
+	}
+	return []string{"esc", "close"}
+}
+
+func (m *Model) importWindow() (from, room int) {
+	room = max(1, m.height-10)
+	return max(0, min(m.projImport.cur-room/2, len(m.projImport.list)-room)), room
+}
+
 func (m *Model) projImportBox() string {
 	p := m.projImport
 	w := min(m.width-2, 84)
@@ -472,8 +496,7 @@ func (m *Model) projImportBox() string {
 		nameW = max(nameW, lg.Width(t.Name))
 	}
 	nameW = min(nameW, max(12, in/2))
-	room := max(1, m.height-10)
-	from := max(0, min(p.cur-room/2, len(p.list)-room))
+	from, room := m.importWindow()
 	for i := from; i < min(len(p.list), from+room); i++ {
 		t := p.list[i]
 		cursor, mark, name := "  ", muted.Render("[ ] "), text.Render(fit(t.Name, nameW))
@@ -491,11 +514,9 @@ func (m *Model) projImportBox() string {
 	if len(p.list) > room {
 		body = append(body, faint.Render(fmt.Sprintf("%d of %d", p.cur+1, len(p.list))))
 	}
-	hints := []string{"esc", "close"}
 	if len(p.list) > 0 && !p.busy {
 		status := ""
 		if next := m.importing(); len(next) > 0 {
-			hints = []string{"enter", fmt.Sprintf("import %d", len(next)), "space", "mark", "a/n", "all/none", "esc", "close"}
 			status = "adds " + next[0].Name
 			if len(next) > 1 {
 				status += fmt.Sprintf(" and %d more", len(next)-1)
@@ -512,7 +533,7 @@ func (m *Model) projImportBox() string {
 	if p.note != "" {
 		body = append(body, "", fit(m.pal.fg(m.pal.alert).Render(p.note), in))
 	}
-	body = append(body, "", fit(m.keyHints(hints...), in))
+	body = append(append(body, ""), m.hintRows(in, true, "  ", m.projImportHints()...)...)
 	return m.box(w, len(body)+2, "Import from Linear", strings.Join(body, "\n"), true)
 }
 

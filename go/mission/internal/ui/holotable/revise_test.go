@@ -190,8 +190,8 @@ func TestActionSheetEditsAndDeletesOwnMessages(t *testing.T) {
 			drain(m, it.act())
 		}
 	}
-	if m.confirmDel != mine.ID {
-		t.Fatalf("sheet Delete did not ask: %d", m.confirmDel)
+	if m.actions == nil || m.actions.title != fmt.Sprintf("Delete message %d?", mine.ID) {
+		t.Fatalf("sheet Delete did not ask:\n%s", frameText(m))
 	}
 }
 

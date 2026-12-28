@@ -1,0 +1,41 @@
+# Phone popups by touch alone at 50x30: run commands, a decision, find, the
+# delete question and help. From the repo root:
+#   scripts/holo-drive go/mission/tapes/drive/phone-popups.drive
+size 50x30
+env MISSION_HOLOTABLE_MOTION=off
+
+run "$(git rev-parse --show-toplevel)/go/mission/tapes/drive/fixtures/decision-mission.sh" decisions
+run mission ask sandbox/decisions S01 --as captain-decisions --text "Where should options live?" --option Labels --option "JSON body" --recommend 2 >/dev/null
+run mission ask sandbox/decisions S01 --as captain-decisions --text "Which checks gate the merge?" --option "go test" --option tapes --multi >/dev/null
+run mission post general "Welcome to the bridge." --as commander
+run mission post general $'Run these first:\n\n```bash\ngo build ./...\n```\n```bash\ngit push --force-with-lease\n```' --as captain-demo
+
+start holotable
+wait /≡.*Run these first/
+
+# Holding a message opens its menu; the commands list works by tap.
+press 12 13
+sleep 0.8
+release 12 13
+wait /Run commands…/
+capture popups-menu
+key e
+wait /Run commands.*enter run 2.*A run all/
+capture popups-run
+click 1 1
+sleep 0.3
+expect-not /enter run 2/
+
+# Find opens a place by tap.
+click 46 2
+wait /⌕ find:.*/
+click 6 21
+wait /≡ .*@ Inbox/
+
+# A tap outside the help closes it, and a drag scrolls it.
+key ?
+wait /Keys/
+capture popups-help
+click 2 2
+sleep 0.3
+expect-not /Keys/

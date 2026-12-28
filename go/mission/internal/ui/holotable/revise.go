@@ -123,6 +123,13 @@ func (m *Model) startDelete() {
 	if !ok {
 		return
 	}
+	if m.drawer() {
+		m.choose(fmt.Sprintf("Delete message %d?", msg.ID),
+			sheetItem{"y", "Delete it", func() tea.Cmd { return m.deleteMessage(msg.ID) }},
+			sheetItem{"n", "Keep it", func() tea.Cmd { return nil }})
+		m.actions.sel = 1
+		return
+	}
 	m.confirmDel = msg.ID
 	m.flash = fmt.Sprintf("delete message %d? y/n", msg.ID)
 }
@@ -134,6 +141,10 @@ func (m *Model) confirmKey(msg tea.KeyPressMsg) tea.Cmd {
 		m.flash = fmt.Sprintf("message %d kept", id)
 		return nil
 	}
+	return m.deleteMessage(id)
+}
+
+func (m *Model) deleteMessage(id int64) tea.Cmd {
 	ctx, s, actor := m.ctx, m.store, m.actor
 	return func() tea.Msg {
 		_, err := s.Delete(ctx, actor, id)
