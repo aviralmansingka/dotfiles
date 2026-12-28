@@ -23,7 +23,7 @@ Enter
 Sleep 2s
 Type "gm"
 Sleep 2s
-Wait+Screen@30s /next check/
+Wait+Screen@30s /parked/
 Sleep 2s
 Wait+Screen@120s /0\/3/
 Sleep 5s
