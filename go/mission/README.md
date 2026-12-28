@@ -109,8 +109,11 @@ agent sessions do not leave the machine.
 
 The human is the general. Cody is the commander and may define or edit missions
 and retry steps. He may start a ready mission only on the general's own
-message with `mission --as commander start REPO/SLUG --source MESSAGE`; he may
-not stop, resume, reopen, accept, or cancel. An agent profile is never the general. `--as` and `MISSION_ACTOR` select a rank by
+message with `mission --as commander start REPO/SLUG --source MESSAGE`. With
+`--source` he also carries out the general's word: `answer`, `accept`, `retry`,
+`stop`, `resume`, `reopen`, `unpark` and `cancel`. Without it he may do none of them,
+except retry a step that waits at no checkpoint. He never closes, imports or merges.
+An agent profile is never the general. `--as` and `MISSION_ACTOR` select a rank by
 convention; they do not authenticate a human. See the skill for the full rank table.
 
 A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
@@ -137,7 +140,7 @@ A STEP is `S01` (with `$MISSION_HANDLE`), `REPO/SLUG S01`, or `REPO/SLUG/S01`.
   unless the message says not to start; Cody reports those himself in one message.
 - `mission --as commander delegate --source MESSAGE` passes one message to one or more
   clones: repeat `--to` or `--mission`, or use `--running` for the captains of the
-  running missions in the chat's project, or `--project NAME` for another. Each gets it once, and one receipt names them all.
+  running and merging missions in the chat's project, or `--project NAME` for another. Each gets it once, and one receipt names them all.
 - `mission dispatch` also watches the captains its machine seated in Rex. A captain
   sends a heartbeat every 30 seconds while its Pi answers. After 2 minutes without one it is
   seated again, once, in the same sortie with the same Pi session; live troopers are

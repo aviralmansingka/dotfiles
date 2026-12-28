@@ -29,7 +29,7 @@ type decisionBus struct {
 }
 
 func (b decisionBus) Post(ctx context.Context, in bus.PostInput) (bus.PostResult, error) {
-	result, handled, err := review.DecisionReply(ctx, b.Store, in, func() (review.Records, error) {
+	result, handled, err := review.DecisionReply(ctx, b.Store, in, nil, func() (review.Records, error) {
 		return openLedger(statePath(b.Args), "mission "+b.Args.At(0))
 	})
 	if handled || err != nil {

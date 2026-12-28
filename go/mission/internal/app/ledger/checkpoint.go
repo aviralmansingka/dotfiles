@@ -125,7 +125,7 @@ func checkpointResolution(r mission.Record, before ledgerSnapshot, cp mission.Ch
 	}
 	for _, a := range r.State.Attempts {
 		if !before.attempts[a.ID] && a.Step == cp.After && a.RetryNote != "" {
-			return fmt.Sprintf("%s sent back: %s is retried: %s", cp.ID, cp.After, a.RetryNote)
+			return fmt.Sprintf("%s sent back%s: %s is retried: %s", cp.ID, before.voice(r), cp.After, a.RetryNote)
 		}
 	}
 	return fmt.Sprintf("%s closed: it is now %s", cp.ID, strings.ReplaceAll(string(r.State.Checkpoints[cp.ID].Status), "_", " "))

@@ -60,7 +60,7 @@ func (d *RequestDefiner) Define(ctx context.Context, in DefineInput) (any, error
 	return ledger.View(r), nil
 }
 
-func readMessage(ctx context.Context, store bus.Store, id int64) (bus.Message, error) {
+func ReadMessage(ctx context.Context, store bus.Store, id int64) (bus.Message, error) {
 	got, err := store.Read(ctx, bus.ReadFilter{After: id - 1, Before: id + 1, Limit: 1})
 	if err != nil {
 		return bus.Message{}, err
@@ -74,7 +74,7 @@ func readMessage(ctx context.Context, store bus.Store, id int64) (bus.Message, e
 func readRequest(ctx context.Context, store bus.Store, ids []int64, sender string) ([]bus.Message, error) {
 	var out []bus.Message
 	for i, id := range ids {
-		m, err := readMessage(ctx, store, id)
+		m, err := ReadMessage(ctx, store, id)
 		if err != nil {
 			return nil, err
 		}
@@ -85,7 +85,7 @@ func readRequest(ctx context.Context, store bus.Store, ids []int64, sender strin
 		if err := checkStartSource(source, sender); err != nil {
 			return nil, err
 		}
-		if strings.TrimSpace(ownWords(m.Text)) == "" {
+		if strings.TrimSpace(OwnWords(m.Text)) == "" {
 			return nil, mission.Problem("forbidden", "message #%d only quotes other text", id)
 		}
 		if i > 0 {
@@ -121,7 +121,7 @@ func answers(ctx context.Context, store bus.Store, ask, answer bus.Message, send
 			case m.Author == ask.Author:
 				asked = asked && m.Re == 0 && inThread(answer)
 				interrupted = interrupted || m.Re == 0
-			case m.Author == sender && strings.Contains(ownWords(m.Text), "?"):
+			case m.Author == sender && strings.Contains(OwnWords(m.Text), "?"):
 				about := m.Re != 0 || !interrupted || namesMessage(m.Text, ask.ID)
 				if about && m.ID == answer.Re {
 					return true, nil
@@ -138,7 +138,7 @@ func namesMessage(text string, id int64) bool {
 
 var fencedText = regexp.MustCompile("(?s)```.*?(?:```|$)")
 
-func ownWords(text string) string {
+func OwnWords(text string) string {
 	lines := strings.Split(fencedText.ReplaceAllString(text, ""), "\n")
 	return strings.Join(slices.DeleteFunc(lines, func(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), ">") }), "\n")
 }
@@ -153,7 +153,7 @@ var (
 
 func holdsStart(request []bus.Message) (int64, bool) {
 	for _, m := range slices.Backward(request) {
-		text := strings.ToLower(ownWords(m.Text))
+		text := strings.ToLower(OwnWords(m.Text))
 		switch {
 		case negatedStart.MatchString(text):
 			return m.ID, true

@@ -56,7 +56,7 @@ func (s *CommanderStarter) Start(ctx context.Context, in StartInput) (StartOutco
 	if err := mission.Allow(bus.DelegationProfile(in.Sender), "start_delegated"); err != nil {
 		return StartOutcome{}, err
 	}
-	source, err := readMessage(ctx, s.Store, in.Source)
+	source, err := ReadMessage(ctx, s.Store, in.Source)
 	if err != nil {
 		return StartOutcome{}, err
 	}
@@ -107,7 +107,7 @@ func (s *CommanderStarter) startNamed(ctx context.Context, in StartInput, source
 		return StartOutcome{}, mission.Problem("not_a_start_request", "message #%d is not an explicit start request for a mission, and the mission was not defined from it", source.ID)
 	}
 	chosen, err := resolveStartRef(records, ask.Ref)
-	var ambiguous *ambiguousError
+	var ambiguous *AmbiguousError
 	if errors.As(err, &ambiguous) {
 		return s.clarify(ctx, in.Source, in.Sender, ambiguous)
 	}
@@ -219,9 +219,9 @@ func checkStartSource(m bus.Message, sender string) error {
 	return nil
 }
 
-func (s *CommanderStarter) clarify(ctx context.Context, source int64, sender string, ambiguous *ambiguousError) (StartOutcome, error) {
+func (s *CommanderStarter) clarify(ctx context.Context, source int64, sender string, ambiguous *AmbiguousError) (StartOutcome, error) {
 	text := fmt.Sprintf("Which mission should I start for request #%d: %s? Nothing was started.", source, strings.Join(ambiguous.candidates, ", "))
-	request, err := readMessage(ctx, s.Store, source)
+	request, err := ReadMessage(ctx, s.Store, source)
 	if err != nil {
 		return StartOutcome{}, err
 	}
@@ -242,7 +242,7 @@ func (s *CommanderStarter) clarify(ctx context.Context, source int64, sender str
 }
 
 func (s *CommanderStarter) reported(ctx context.Context, source int64) (bus.Message, bool, error) {
-	request, err := readMessage(ctx, s.Store, source)
+	request, err := ReadMessage(ctx, s.Store, source)
 	if err != nil {
 		return bus.Message{}, false, err
 	}
@@ -286,7 +286,7 @@ func (s *CommanderStarter) waitStarted(ctx context.Context, handle string, reque
 }
 
 func (s *CommanderStarter) report(ctx context.Context, sender string, out StartOutcome) (StartOutcome, error) {
-	request, err := readMessage(ctx, s.Store, out.Source)
+	request, err := ReadMessage(ctx, s.Store, out.Source)
 	if err != nil {
 		return out, err
 	}
@@ -558,7 +558,7 @@ func oneStartMatch(ref string, matches []mission.Record) (mission.Record, error)
 	if len(matches) > 1 {
 		candidates := handles(matches)
 		slices.Sort(candidates)
-		return mission.Record{}, &ambiguousError{what: ref, candidates: candidates}
+		return mission.Record{}, &AmbiguousError{what: ref, candidates: candidates}
 	}
 	return matches[0], nil
 }

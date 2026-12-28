@@ -41,6 +41,7 @@ type Runs struct {
 	Procs     proc.Starter
 	Terminal  bool
 	BeatEvery time.Duration
+	Order     *mission.Order
 }
 
 func runAgent(s *Runs, handle, agent, cwd string, argv []string) (mission.Record, error) {
