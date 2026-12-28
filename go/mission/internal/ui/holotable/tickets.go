@@ -194,7 +194,7 @@ func (m *Model) ticketsSub() string {
 	if m.tickets.filter != "" {
 		sub += fmt.Sprintf(" of %d · ⌕ %s", len(m.tickets.list), m.tickets.filter)
 	}
-	return sub + " · view only · d " + strings.ToLower(m.finishedTicketsLabel())
+	return sub + " · view only" + m.keyHint(" · d "+strings.ToLower(m.finishedTicketsLabel()))
 }
 
 func (m *Model) ticketMark(t mission.TrackerTicket) string {

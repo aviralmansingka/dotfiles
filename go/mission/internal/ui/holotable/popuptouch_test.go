@@ -22,7 +22,7 @@ func tapText(t *testing.T, m *Model, text string) {
 	t.Helper()
 	touch(t, m, tapSteps(cellOf(t, m, text))...)
 	if m.width >= minWidth {
-		assertFrame(t, m, m.width, m.height)
+		assertFrame(t, m, m.width, m.rows)
 	}
 }
 
@@ -46,7 +46,7 @@ func TestKeyboardFollowsTypingOnAPhone(t *testing.T) {
 	tapText(t, m, "≡")
 	tapText(t, m, "aviral")
 	want("the list of profiles")
-	touch(t, m, tapSteps(10, m.height-2)...)
+	touch(t, m, tapSteps(10, m.rows-2)...)
 	want("its input", true)
 	touch(t, m, tapSteps(1, 5)...)
 	want("a tap outside", false)
@@ -54,13 +54,13 @@ func TestKeyboardFollowsTypingOnAPhone(t *testing.T) {
 	want("find", true)
 	touch(t, m, tapSteps(cellOf(t, m, "#commander"))...)
 	want("picking a place", false)
-	touch(t, m, tapSteps(10, m.height-2)...)
+	touch(t, m, tapSteps(10, m.rows-2)...)
 	want("the composer", true)
-	touch(t, m, tapSteps(10, m.height-2)...)
+	touch(t, m, tapSteps(10, m.rows-2)...)
 	want("the composer again, in case the keyboard was put away", true)
 	press(m, "hi")
 	want("typing")
-	touch(t, m, tapSteps(m.width-3, m.height-2)...)
+	touch(t, m, tapSteps(m.width-3, m.rows-2)...)
 	want("send", false)
 }
 
@@ -296,7 +296,7 @@ func TestPromptsByTap(t *testing.T) {
 
 func TestAThreadOnAPhoneShowsItsPrompt(t *testing.T) {
 	m := seeded(t, 50, 30)
-	tapText(t, m, "Thread")
+	tapText(t, m, "holotable shell")
 	tapText(t, m, "More")
 	tapText(t, m, "L Label…")
 	wantFrame(t, m, "│ ╭─", "label ")
@@ -316,7 +316,7 @@ func TestAThreadOnAPhoneShowsItsPrompt(t *testing.T) {
 
 func TestCompletionByTap(t *testing.T) {
 	m := seeded(t, 50, 30)
-	touch(t, m, tapSteps(10, m.height-2)...)
+	touch(t, m, tapSteps(10, m.rows-2)...)
 	press(m, "@")
 	if m.comp == nil || len(m.comp.cands) < 2 {
 		t.Fatalf("no completions:\n%s", frameText(m))

@@ -10,7 +10,7 @@ run mission reply 2 "First reply: looks good." --as commander
 run mission reply 2 "Second reply: can you check?" --as captain-demo
 
 start holotable
-wait /≡.*# general.*Review thread for S01.*Reply +· +React +· +Thread +· +More.*Message #general +➤/
+wait /≡.*# general.*Review thread for S01.*Reply +React +More.*Message #general +➤/
 capture touch-start
 
 # One tap on a message opens its thread.
@@ -70,11 +70,12 @@ drag 1 18 12 18 1500
 sleep 0.3
 expect-not /Channels/
 
-# The action bar's Thread opens the selected message's thread.
-click 31 27
-wait /‹ #general · 2 replies.*Second reply/
-key Escape
+# The React button opens the reactions of the selected message; a tap outside closes them.
+click 30 27
+wait /thumbs up.*heart.*eyes/
+click 2 8
 wait /Welcome to the bridge/
+expect-not /thumbs up/
 
 # A tap on the composer writes; a tap on ➤ sends.
 click 10 29
