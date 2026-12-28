@@ -9,7 +9,7 @@ key g m
 wait /Tracker edits flow back/
 key l
 key Enter
-wait /RUNS ON/
+wait /m to change/
 key j
 wait /S03 · Revert refused edits with a comment/
 run curl -fsS -X POST -G "$JOURNEY_CONTROL/replace" --data-urlencode key=S03 --data-urlencode "old=The revert comment says why." --data-urlencode "new=The revert comment names the refused field."

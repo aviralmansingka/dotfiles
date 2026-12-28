@@ -585,3 +585,24 @@ func TestWaitReturnsANewVersionWhenOnlyTheHeartbeatAges(t *testing.T) {
 		t.Fatal("the stale attempt is still working")
 	}
 }
+
+func TestAStepSaysWhatItsAgentIsDoing(t *testing.T) {
+	edit := mission.Event{Type: "tool-start", Tool: "edit", Summary: "Editing redefine.go"}
+	for name, tc := range map[string]struct {
+		events []mission.Event
+		want   string
+	}{
+		"nothing yet":     {nil, ""},
+		"the latest tool": {[]mission.Event{{Type: "tool-start", Tool: "read", Summary: "Reading notes.md"}, edit, {Type: "tool-end", Tool: "edit"}}, "Editing redefine.go"},
+		"an older hook":   {[]mission.Event{{Type: "tool-start", Tool: "bash", Summary: "Tool call call_1"}}, "Using bash"},
+		"settled":         {[]mission.Event{edit, {Type: "agent-settled"}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newLab(t)
+			h := l.runningStep(t, "doing", func(r *mission.Record, a *mission.Attempt) { a.Events = tc.events })
+			if got := cards(t, l)[h].Steps[0].Doing; got != tc.want {
+				t.Fatalf("doing %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

@@ -7,6 +7,21 @@ const outcome = (mark, ...parts) => ({ mark, text: join(...parts) });
 const id = value => Number.isSafeInteger(value) && value > 0 ? `#${value}` : "";
 const unknown = () => outcome("○", "unrecognized result · expand for details");
 
+const subcommands = new Set(["bun", "cargo", "docker", "gh", "git", "go", "just", "make", "mission", "nix", "npm", "pnpm", "rex", "uv"]);
+const word = value => /^[a-z][a-z0-9:_-]{0,23}$/i.test(value ?? "") ? value : "";
+const fileVerbs = { read: "Reading", edit: "Editing", write: "Writing" };
+
+export function doing(tool, args) {
+  const name = clean(tool), file = typeof args?.path === "string" && safeLine(args.path).split("/").filter(Boolean).at(-1);
+  if (Object.hasOwn(fileVerbs, name) && file) return `${fileVerbs[name]} ${file}`.slice(0, 80);
+  if (name === "bash" && typeof args?.command === "string") {
+    const [first, second] = args.command.trim().replace(/^cd\s+[^\s;&|]+\s*&&\s*/, "").split(/\s+/);
+    if (word(first)) return `Running ${[first, subcommands.has(first) && word(second)].filter(Boolean).join(" ")}`;
+    return "Running a command";
+  }
+  return `Using ${name || "a tool"}`;
+}
+
 export function parseJSON(text) {
   try { return JSON.parse(text); } catch { return undefined; }
 }

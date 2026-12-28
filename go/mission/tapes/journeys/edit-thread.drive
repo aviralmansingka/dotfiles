@@ -11,7 +11,7 @@ key g m
 wait /Tracker edits flow back/
 key l
 key Enter
-wait /RUNS ON/
+wait /m to change/
 key e
 wait /No edits yet/
 key e
@@ -59,7 +59,7 @@ run MISSION_ACTOR= mission tracker sync --once
 run curl -fsS "$JOURNEY_CONTROL/body?key=S03"
 expect-run /The issue body is restored and the comment says why/
 key Escape
-wait /RUNS ON/
+wait /m to change/
 size 50x44
 sleep 0.5
 key e
