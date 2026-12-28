@@ -1,7 +1,6 @@
 package holotable
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -135,18 +134,16 @@ func TestHelpListsOnlyTheKeysOfItsScreen(t *testing.T) {
 }
 
 func TestKeysOfOtherScreensDoNothing(t *testing.T) {
-	t.Parallel()
+	pinNow(t, time.Now())
 	letters := strings.Split("abcdefhilmnopqrstuvwxyzABCDEFHIJKLMNOPQRSTUVWXYZ1234567890+-[].", "")
-	leases := regexp.MustCompile(`\d+:\d\d left`)
-	still := func(m *Model) string { return leases.ReplaceAllString(screenText(m), "lease") }
 	for s := range screensToVisit(t, 140, 45) {
 		m := screensToVisit(t, 140, 45)[s]
-		before := still(m)
+		before := screenText(m)
 		for _, k := range letters {
 			if resolve(s, keyMsgs(k)[0]) != actNone {
 				continue
 			}
-			if quit := press(m, k); quit || m.mode != ModeNormal || m.actions != nil || still(m) != before {
+			if quit := press(m, k); quit || m.mode != ModeNormal || m.actions != nil || screenText(m) != before {
 				t.Fatalf("%s: %q is not one of its keys but did something:\n%s", screenNames[s], k, screenText(m))
 			}
 		}
