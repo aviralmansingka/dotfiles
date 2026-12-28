@@ -346,6 +346,8 @@ func (m *Model) swipe(g gesture) tea.Cmd {
 		m.closeTicket()
 	case right && from == zoneMain && m.view.kind == entryNotes:
 		return m.back()
+	case right && from == zoneMain && m.screen() == screenClonesDay && m.clones.window != 0:
+		return m.back()
 	}
 	return nil
 }

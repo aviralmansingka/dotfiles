@@ -102,6 +102,7 @@ func (m *Model) sideRows() int { return max(0, m.height-m.headH()-1) }
 // the current state, and scrolls each so its cursor is visible. Update calls
 // it after every message, so scroll state never changes during View.
 func (m *Model) sync() {
+	m.height = m.rows - m.footRows()
 	m.at = now()
 	if !m.maxable() {
 		m.threadMax = false
@@ -261,6 +262,10 @@ func window(content []string, vp viewport.Model, w, h int, blank string) []strin
 
 // Render draws the whole frame: exactly width columns by height rows.
 func (m *Model) Render() string {
+	return strings.Join(append([]string{m.upper()}, m.foot()...), "\n")
+}
+
+func (m *Model) upper() string {
 	if m.width < minWidth || m.height < minHeight {
 		msg := fmt.Sprintf("holotable needs %dx%d; this terminal is %dx%d", minWidth, minHeight, m.width, m.height)
 		return lg.Place(max(1, m.width), max(1, m.height), lg.Center, lg.Center, fit(msg, max(1, m.width)))
@@ -773,7 +778,7 @@ func (m *Model) paneHead(w int) (string, string) {
 	case entryNotes:
 		return m.commsName(m.view.path) + m.pal.fg(m.pal.muted).Bold(false).Render(" · memory"), m.notesHint()
 	case entryScheduled:
-		title, sub = "⏲ Scheduled", "enter cancels, edits or repeats one"
+		title, sub = "⏲ Scheduled", m.keyHint("enter cancels, edits or repeats one")
 	case entryTickets:
 		if _, ok := m.openTicket(); ok {
 			return "▤ " + m.tickets.open, m.ticketsSub()
@@ -782,7 +787,7 @@ func (m *Model) paneHead(w int) (string, string) {
 	case entryProjects:
 		return "▣ Projects", m.projectsSub()
 	case entryClones:
-		title, sub = "≋ Clones", clonesWindows[m.clones.window]+" · w range · h l turn · + - zoom · o open agent · ? keys"
+		title, sub = "≋ Clones", clonesWindows[m.clones.window]+m.keyHint(" · w range · h l turn · + - zoom · o open agent · ? keys")
 	default:
 		if m.onComms() {
 			return m.commsName(m.view.path) + m.pal.fg(m.pal.muted).Bold(false).Render(" · Cody"), m.commsSummary()

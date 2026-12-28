@@ -59,6 +59,28 @@ func TestAProjectsChatOpensWhatCodyRemembers(t *testing.T) {
 	}
 }
 
+func TestNotesHaveTheirButtonsOnAPhone(t *testing.T) {
+	w := commsFixture(t)
+	source := w.keep(t)
+	m := w.open(t, 48, 60)
+	press(m, " ", "n")
+	if got := buttonsShown(m); got != "Open message* · Chat · More" {
+		t.Fatalf("a note from a message has %q:\n%s", got, frameText(m))
+	}
+	tapText(t, m, "Open message")
+	if msg, ok := m.selectedMsg(); !m.onComms() || !ok || msg.ID != source {
+		t.Fatalf("the button opened %+v, want message %d", msg, source)
+	}
+	press(m, " ", "n", "j")
+	if got := buttonsShown(m); got != "Chat · More" {
+		t.Fatalf("a note added by hand has %q", got)
+	}
+	tapText(t, m, "Chat")
+	if !m.onComms() {
+		t.Fatalf("Chat went to %+v", m.view)
+	}
+}
+
 func TestAnEmptyMemorySaysHowToFillIt(t *testing.T) {
 	m := commsFixture(t).open(t, 160, 45)
 	press(m, " ", "n")

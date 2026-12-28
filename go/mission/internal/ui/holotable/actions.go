@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	lg "charm.land/lipgloss/v2"
 
 	"mission.local/prototype/internal/ports/bus"
 )
@@ -29,10 +28,8 @@ type actionSheet struct {
 	sel   int
 }
 
-var barLabels = []string{"Reply", "React", "Thread", "More"}
-
 func (m *Model) touchRows() int {
-	if m.height >= tallTouchHeight {
+	if m.rows >= tallTouchHeight {
 		return 2
 	}
 	return 1
@@ -121,64 +118,6 @@ func (m *Model) sheetWindow() (first, n int) {
 }
 
 func (m *Model) phone() bool { return m.tier() == tierPhone }
-func (m *Model) barShown(thread bool) bool {
-	if !m.phone() || m.mode != ModeNormal || m.view.kind == entryTasks || m.view.kind == entryScheduled || m.view.kind == entryNotes || m.onComms() {
-		return false
-	}
-	if thread {
-		return m.focus == PaneThread && m.threadOpen && len(m.thread) > 0
-	}
-	return m.focus == PaneMain && len(m.items) > 0
-}
-
-func barSlot(i, w int) (int, int) { return i * w / len(barLabels), (i + 1) * w / len(barLabels) }
-
-func (m *Model) actionBar(w int) []string {
-	var row strings.Builder
-	dot := m.pal.fg(m.pal.faint).Render("·")
-	for i, label := range barLabels {
-		x0, x1 := barSlot(i, w)
-		if i > 0 {
-			row.WriteString(dot)
-			x0++
-		}
-		ink := m.pal.fg(m.pal.accent).Bold(true)
-		left := (x1 - x0 - lg.Width(label)) / 2
-		row.WriteString(strings.Repeat(" ", max(0, left)) + ink.Render(label) + strings.Repeat(" ", max(0, x1-x0-left-lg.Width(label))))
-	}
-	rows := []string{fit(row.String(), w)}
-	if m.touchRows() == 2 {
-		rows = append([]string{m.pal.fg(m.pal.frame).Render(strings.Repeat("─", w))}, rows...)
-	}
-	return rows
-}
-
-func (m *Model) barSlotAt(x, w int) int {
-	for i := range barLabels {
-		if _, x1 := barSlot(i, w); x < x1 {
-			return i
-		}
-	}
-	return len(barLabels) - 1
-}
-
-func (m *Model) barTap(slot int) tea.Cmd {
-	switch barLabels[slot] {
-	case "Reply":
-		return m.startReply(false)
-	case "React":
-		m.openReactions()
-	case "Thread":
-		if m.focus == PaneMain {
-			m.navFrom, m.navigating = m.here(), true
-			return m.open()
-		}
-	case "More":
-		m.openMenu()
-	}
-	return nil
-}
-
 func (m *Model) startLabel() tea.Cmd {
 	msg, ok := m.selectedMsg()
 	if !ok || msg.DeletedAt != nil {

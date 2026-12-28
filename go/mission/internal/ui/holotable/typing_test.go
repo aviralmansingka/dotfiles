@@ -34,10 +34,10 @@ func TestTypingPhoneNamesWrapAboveActionBar(t *testing.T) {
 			)
 			frame := assertFrame(t, m, w, h)
 			bar := rowWith(t, frame, "Reply")
-			if !strings.Contains(frame[bar-1], typingStill+" "+name) || strings.Contains(frame[bar-1], "ana") {
+			if !strings.Contains(frame[bar-m.buttonRows()/2-1], typingStill+" "+name) || strings.Contains(frame[bar-m.buttonRows()/2-1], "ana") {
 				t.Fatalf("%dx%d: the one agent row is not right above the bar:\n%s", w, h, strings.Join(frame, "\n"))
 			}
-			if !strings.HasPrefix(frame[bar+1], " ╭") {
+			if !strings.HasPrefix(frame[bar+m.buttonRows()/2+1], " ╭") {
 				t.Fatalf("%dx%d: the composer is not under the bar:\n%s", w, h, strings.Join(frame, "\n"))
 			}
 		}
@@ -50,7 +50,7 @@ func TestTypingPhoneNamesWrapAboveActionBar(t *testing.T) {
 		typersRow(t, m, ts...)
 		frame := assertFrame(t, m, w, h)
 		bar := rowWith(t, frame, "Reply")
-		last := frame[bar-1]
+		last := frame[bar-m.buttonRows()/2-1]
 		if !strings.Contains(last, typingStill) {
 			t.Fatalf("%dx%d: no spinner above the bar: %q", w, h, last)
 		}
@@ -71,12 +71,12 @@ func TestTypingPhoneNamesWrapAboveActionBar(t *testing.T) {
 		typersRow(t, m, ts...)
 		frame = assertFrame(t, m, w, h)
 		bar = rowWith(t, frame, "Reply")
-		for _, label := range []string{"Reply", "React", "Thread", "More"} {
+		for _, label := range []string{"Reply", "React", "More"} {
 			if !strings.Contains(frame[bar], label) {
 				t.Fatalf("%dx%d: the wrapped names hid %q:\n%s", w, h, label, strings.Join(frame, "\n"))
 			}
 		}
-		rows := strings.Split(strings.Join(frame[:bar], "\n"), "\n")
+		rows := frame[:bar]
 		wrapped := 0
 		found := map[string]bool{}
 		for _, row := range rows {
@@ -99,10 +99,10 @@ func TestTypingPhoneNamesWrapAboveActionBar(t *testing.T) {
 				t.Fatalf("%dx%d: wrapped list hides %q:\n%s", w, h, name, strings.Join(frame, "\n"))
 			}
 		}
-		if !strings.Contains(frame[bar-1], "victor") {
+		if !strings.Contains(frame[bar-m.buttonRows()/2-1], "victor") {
 			t.Fatalf("%dx%d: the last wrapped line is not directly above the bar: %q", w, h, frame[bar-1])
 		}
-		if !strings.HasPrefix(frame[bar+1], " ╭") {
+		if !strings.HasPrefix(frame[bar+m.buttonRows()/2+1], " ╭") {
 			t.Fatalf("%dx%d: wrapped names pushed the composer away:\n%s", w, h, strings.Join(frame, "\n"))
 		}
 	}
@@ -271,12 +271,12 @@ func TestTypingPhoneTapsWithIndicator(t *testing.T) {
 		typersRow(t, m, typer("zoe", "general", 0, at.Add(time.Hour)))
 		frame := assertFrame(t, m, w, h)
 		bar := rowWith(t, frame, "Reply")
-		if !strings.Contains(frame[bar-1], typingStill+" zoe") {
+		if !strings.Contains(frame[bar-m.buttonRows()/2-1], typingStill+" zoe") {
 			t.Fatalf("%dx%d: the typing row is not above the bar:\n%s", w, h, strings.Join(frame, "\n"))
 		}
 		touch(t, m, tapSteps(w*5/8, bar)...)
-		if !m.threadOpen || m.focus != PaneThread {
-			t.Fatalf("%dx%d: Thread tap missed with the typing row shown", w, h)
+		if m.actions == nil {
+			t.Fatalf("%dx%d: React tap missed with the typing row shown", w, h)
 		}
 		press(m, "esc")
 		frame = assertFrame(t, m, w, h)

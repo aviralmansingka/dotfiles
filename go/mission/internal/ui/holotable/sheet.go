@@ -67,11 +67,7 @@ func (m *Model) sheetPane(w, h int) []string {
 		m.arrivalPill(list, len(m.arrivedThread), tw)
 		m.popup(list, tw, true)
 		lines = append(lines, list...)
-		dock := m.dock(tw, true)
-		if m.promptOnSheet() {
-			dock = append(dock[:max(0, len(dock)-composerRows)], m.composerBox(tw, m.filter.View(), true, m.promptMark())...)
-		}
-		lines = append(lines, dock...)
+		lines = append(lines, m.dock(tw, true)...)
 	}
 	lines = pad(lines, tw, h)
 	edge := m.pal.fg(m.dividerColor()).Render(strings.Repeat("│", m.threadEdge()))
