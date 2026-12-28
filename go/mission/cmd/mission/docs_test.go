@@ -188,6 +188,24 @@ func TestLifecycleDocsMatchCLI(t *testing.T) {
 	}
 }
 
+func TestSkillExplainsParkedWaitingStopped(t *testing.T) {
+	lines := strings.Split(readRepoFile(t, skillPath), "\n")
+	start := slices.Index(lines, "| Status | Meaning |")
+	if start < 0 {
+		t.Fatal("skill has no status table")
+	}
+	var rows []string
+	for _, line := range lines[start+2:] {
+		if !strings.HasPrefix(line, "|") {
+			break
+		}
+		rows = append(rows, line)
+	}
+	if len(rows) != 3 || !strings.Contains(rows[0], "`parked`") || !strings.Contains(rows[1], "`waiting`") || !strings.Contains(rows[2], "`stopped`") {
+		t.Fatalf("skill status table = %q", rows)
+	}
+}
+
 func TestRepoDoesNotCallRemovedMissionCommands(t *testing.T) {
 	verbs := strings.Join(removedCommands, "|")
 	patterns := []string{

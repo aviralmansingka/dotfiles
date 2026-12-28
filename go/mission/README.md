@@ -46,7 +46,7 @@ mission repo add scratch --checkout ~/scratch --tracker none
 GitHub uses `GITHUB_TOKEN` or the token from `gh auth token`. Linear uses
 `LINEAR_API_KEY` and a team key or UUID. Keep credentials out of the catalog.
 Repeat `--linear-state STATUS=NAME` to override these defaults:
-`ready` and `stopped` → Todo, `running` and `retrying` → In Progress,
+`ready` and `stopped` → Todo, `running`, `parked` and `retrying` → In Progress,
 `waiting` → In Review, `succeeded` → Done, `failed` and `canceled` → Canceled.
 A destination change fails with the names of missions with tickets or pending writes.
 
@@ -765,8 +765,10 @@ Getting around (S05):
 - `space` `+` lists 👍 ❤ 👀 ✅ 🎉 😄; `1`–`6` toggles your reaction. A click on a reaction
   pill toggles it too.
 - While the composer has text, Holotable marks you typing in that channel or thread, at
-  most every 2 s. Others typing there show faintly above the composer, as
-  `aviral is typing…`, until their 5 s presence lapses or they post. Agents use
+  most every 2 s. Others typing there show faintly above the composer, all by name after
+  one spinner (`⠋ cody, rex`), until their 5 s presence lapses or they post. On a phone
+  the names sit right above the action bar. `MISSION_HOLOTABLE_MOTION=off` shows a still
+  `●` instead. Agents use
   `mission typing`, and a Pi clone types in the thread of a mention while its turn runs.
 - `space` `L` toggles a label on the selected message: type `blocked`, `done` or `k=v` and
   press `enter`. Labels show as tags after the text; a card hides the ones its head

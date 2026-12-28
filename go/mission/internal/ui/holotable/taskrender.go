@@ -146,6 +146,9 @@ func (m *Model) taskNow(t Task, at time.Time, w int) string {
 		}
 		return ""
 	case TaskWaiting:
+		if t.Reason != "" {
+			return ansi.Truncate(mu.Render(firstLine(t.Reason)), w, "…")
+		}
 		return ansi.Truncate(mu.Render("needs ")+m.needs(t, at), w, "…")
 	case TaskBlocked:
 		if t.Blocked == nil {

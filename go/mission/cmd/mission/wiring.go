@@ -31,6 +31,7 @@ import (
 	"mission.local/prototype/internal/ports/bus"
 	"mission.local/prototype/internal/ports/missions"
 	"mission.local/prototype/internal/ports/proc"
+	"mission.local/prototype/internal/ports/pulls"
 )
 
 var beatInterval = 30 * time.Second
@@ -53,6 +54,7 @@ type app struct {
 	Version    func() string
 	Writer     string
 	Projects   missions.Projects
+	Pulls      pulls.Reader
 	Dispatches func() bool
 	First      func(session, window string) error
 }
@@ -184,6 +186,8 @@ func (s *app) sorties() *sortie.Sorties {
 	return &sortie.Sorties{Ledger: s.ledger(), Captains: s.captains(), Claims: s.claims(), Worktree: s.worktree(),
 		Seats: s.seats(), Files: s.Store, Host: s.Git}
 }
+
+func (s *app) parking() sortie.Parking { return sortie.Parking{Sorties: s.sorties()} }
 
 func (s *app) lookout() *sortie.Lookout {
 	return &sortie.Lookout{Recovery: sortie.Recovery{Sorties: s.sorties()}, Beats: s.Beats, Bus: s.Bus}

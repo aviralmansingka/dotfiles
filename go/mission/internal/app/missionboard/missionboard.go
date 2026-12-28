@@ -49,6 +49,7 @@ type Card struct {
 	Gates     []Gate
 	Conflict  []Change
 	Target    string
+	Parked    string
 	Waiting   int
 	SyncError string
 	Edits     []proposals.Note
@@ -342,6 +343,9 @@ func CardOf(r mission.Record) Card {
 	if n := len(r.State.Sorties); n > 0 {
 		c.Captain = r.State.Sorties[n-1].Captain
 	}
+	if r.State.Status == mission.StatusParked && r.State.Parked != nil {
+		c.Parked = r.State.Parked.Target
+	}
 	for i, st := range r.Mission.Steps {
 		s := stepOf(r, st)
 		if r.Mission.Branching() {
@@ -400,7 +404,7 @@ func laneOf(r mission.Record) Lane {
 	if st == mission.StatusStopped {
 		return LaneReady
 	}
-	if r.State.Active != "" || st == mission.StatusRunning || st == mission.StatusRetrying {
+	if r.State.Active != "" || st == mission.StatusRunning || st == mission.StatusRetrying || st == mission.StatusParked {
 		return LaneRunning
 	}
 	return LaneReady
@@ -441,7 +445,7 @@ func stepOf(r mission.Record, st mission.Step) Step {
 }
 
 func (s *Source) stepWorking(r mission.Record, step string) bool {
-	if r.State.Status == mission.StatusStopped {
+	if r.State.Status == mission.StatusStopped || r.State.Status == mission.StatusParked {
 		return false
 	}
 	var active *mission.Attempt

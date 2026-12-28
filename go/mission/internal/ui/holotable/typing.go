@@ -6,11 +6,18 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	lg "charm.land/lipgloss/v2"
 
 	"mission.local/prototype/internal/ports/bus"
 )
 
 const typingEvery = 2 * time.Second
+
+const typingSpinEvery = 100 * time.Millisecond
+
+var typingFrames = [...]string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
+const typingStill = "●"
 
 type (
 	typersMsg struct {
@@ -18,6 +25,7 @@ type (
 		err    error
 	}
 	typersTickMsg struct{}
+	typingSpinMsg struct{}
 	typingSentMsg struct{ err error }
 )
 
@@ -87,9 +95,12 @@ func (m *Model) sendTyping() tea.Cmd {
 	return func() tea.Msg { return typingSentMsg{s.Typing(ctx, actor, channel, thread)} }
 }
 
-func (m *Model) typingRow(thread bool, w int) []string {
+func (m *Model) typingNames(thread bool) []string {
 	channel, root := m.view.path, int64(0)
 	if thread {
+		if !m.threadOpen || len(m.thread) == 0 {
+			return nil
+		}
 		root = m.threadRoot()
 		channel = m.threadChannel(root)
 	} else if m.view.kind != entryChannel {
@@ -101,16 +112,65 @@ func (m *Model) typingRow(thread bool, w int) []string {
 			names = append(names, m.crewName(t.Actor, t.Channel))
 		}
 	}
-	var text string
-	switch len(names) {
-	case 0:
-		return nil
-	case 1:
-		text = names[0] + " is typing…"
-	case 2:
-		text = names[0] + " and " + names[1] + " are typing…"
-	default:
-		text = "several people are typing…"
+	return names
+}
+
+func (m *Model) typingShown() bool {
+	if !m.covered() && len(m.typingNames(false)) > 0 {
+		return true
 	}
-	return []string{fit("  "+m.pal.fg(m.pal.faint).Italic(true).Render(text), w)}
+	return len(m.typingNames(true)) > 0
+}
+
+func (m *Model) typingGlyph() string {
+	if m.motion.off {
+		return typingStill
+	}
+	return typingFrames[m.spin%len(typingFrames)]
+}
+
+func (m *Model) typingTick() tea.Cmd {
+	if m.spinTicking || m.motion.off || m.tick == nil || !m.typingShown() {
+		return nil
+	}
+	cmd := m.tick(typingSpinEvery, func(time.Time) tea.Msg { return typingSpinMsg{} })
+	if cmd == nil {
+		return nil
+	}
+	m.spinTicking = true
+	return cmd
+}
+
+func (m *Model) typingRow(thread bool, w int) []string {
+	names := m.typingNames(thread)
+	if len(names) == 0 {
+		return nil
+	}
+	head := "  " + m.typingGlyph() + " "
+	pad := strings.Repeat(" ", lg.Width(head))
+	avail := max(1, w-lg.Width(head))
+	var lines []string
+	cur := ""
+	for _, name := range names {
+		switch {
+		case cur == "":
+			cur = name
+		case lg.Width(cur)+2+lg.Width(name) <= avail:
+			cur += ", " + name
+		default:
+			lines = append(lines, cur)
+			cur = name
+		}
+	}
+	lines = append(lines, cur)
+	ink := m.pal.fg(m.pal.faint)
+	out := make([]string, len(lines))
+	for i, line := range lines {
+		prefix := pad
+		if i == 0 {
+			prefix = head
+		}
+		out[i] = fit(prefix+ink.Render(line), w)
+	}
+	return out
 }

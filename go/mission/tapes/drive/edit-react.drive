@@ -38,11 +38,11 @@ capture react-eyes
 
 # Someone typing in the channel shows above the composer, then expires.
 run mission typing general
-wait /aviral is typing…/
+wait /● aviral/
 capture typing
 wait /Deploy at nine, sharp/ 1
 sleep 6
-expect-not /is typing/
+expect-not /● aviral/
 
 # D asks in the status row, y deletes.
 key G

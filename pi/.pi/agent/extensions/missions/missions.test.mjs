@@ -34,6 +34,11 @@ test("mission tool gate follows status and never blocks inspection", () => {
   for (const status of ["waiting", "succeeded", "failed", "canceled"])
     for (const toolName of ["bash", "write", "edit"])
       assert.equal(missionToolBlock({ toolName, current: at(status) }), undefined, `${status} allows ${toolName}`);
+  for (const attempt of [undefined, { id: "attempt-1", status: "blocked" }])
+    for (const toolName of ["bash", "write", "edit"])
+      assert.match(missionToolBlock({ toolName, current: at("parked", attempt) }), /parked/, `parked blocks ${toolName}`);
+  for (const toolName of ["read", "grep", "find", "ls", "tool_search", "mission", "mermaid"])
+    assert.equal(missionToolBlock({ toolName, current: at("parked") }), undefined, `${toolName} inspects a parked mission`);
   assert.equal(missionToolBlock({ toolName: "bash", current: at("running", { id: "attempt-1", status: "running" }) }), undefined);
   assert.match(missionToolBlock({ toolName: "bash", current: at("ready") }), /No active mission step/);
   assert.match(missionToolBlock({ toolName: "write", current: null }), /No active mission step/);
@@ -827,6 +832,27 @@ test("the Pi bridge hands start to the CLI and never seats another owner", async
   ]);
 });
 
+test("the Pi mission tool parks with a target and unparks", async () => {
+  const calls = [];
+  const env = { MISSION_ACTOR: "captain-x", MISSION_HANDLE: "dotfiles/x", MISSION_STATE: "/fixture-state" };
+  const run = async (binary, args) => {
+    calls.push({ binary, args });
+    return JSON.stringify({ ok: true, data: { handle: "dotfiles/x", status: args.includes("park") ? "parked" : "running" } });
+  };
+  let tool;
+  (await loadFactory())({ on() {}, registerCommand() {}, registerTool(value) { tool = value; } }, { env, run });
+  const ctx = { ui: { notify() {}, setStatus() {} } };
+  const park = await tool.execute("park-call", { action: "park", handle: "dotfiles/x", on: "dotfiles/target", note: "wait for the merge" }, null, null, ctx);
+  assert.equal(park.isError, undefined, park.content[0].text);
+  assert.deepEqual(calls.at(-1).args.slice(3), ["park", "dotfiles/x", "--on", "dotfiles/target", "--note", "wait for the merge"]);
+  const unpark = await tool.execute("unpark-call", { action: "unpark", handle: "dotfiles/x", note: "go on" }, null, null, ctx);
+  assert.equal(unpark.isError, undefined, unpark.content[0].text);
+  assert.deepEqual(calls.at(-1).args.slice(3), ["unpark", "dotfiles/x", "--note", "go on"]);
+  const missing = await tool.execute("park-missing", { action: "park", handle: "dotfiles/x", note: "no target" }, null, null, ctx);
+  assert.equal(missing.isError, true);
+  assert.match(missing.content[0].text, /Park needs what it waits for/);
+});
+
 async function loadFactory() {
   const {createRequire,default:Module}=await import("node:module");
   const {resolveJiti}=await import("../test-lib/jiti.mjs");const {jitiPath,nodePath}=resolveJiti();
@@ -1556,7 +1582,7 @@ test("captain wakes once when a completion event is replayed", needsCLI, async t
   assert.equal(delivery.sent.length, 1);
   assert.equal(readFileSync(launches, "utf8").trim().split("\n").length, 1);
   assert.equal((await f.bridge.call(["steps", f.handle, "--record"])).state.attempts.filter(a => a.step === "S02").length, 1);
-  assert.equal(reads.length, 3, "each controlled poll replays the same real event");
+  assert.equal(reads.filter(args => args.includes("mission.event=completed")).length, 3, "each controlled poll replays the same real event");
 });
 
 test("mission lifecycle hooks do not deliver legacy asks", async t => {

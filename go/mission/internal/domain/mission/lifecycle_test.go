@@ -30,7 +30,7 @@ const (
 	judge     = "judge-lifecycle-3"
 )
 
-var allStatuses = []mission.MissionStatus{"ready", "running", "waiting", "stopped", "retrying", "succeeded", "failed", "canceled"}
+var allStatuses = []mission.MissionStatus{"ready", "running", "waiting", "parked", "stopped", "retrying", "succeeded", "failed", "canceled"}
 
 func must(t *testing.T, e error) {
 	t.Helper()
@@ -106,6 +106,9 @@ func TestMissionStates(t *testing.T) {
 	short := shape(1, map[string]string{"attempts": "1"})
 	shortest := shape(1, map[string]string{"attempts": "1", "sorties": "1"})
 	started := func(m mission.Mission) mission.Record { return apply(t, fresh(m), mv("start")) }
+	parked := func() mission.Record {
+		return apply(t, started(one), mission.Move{Event: "park", Target: "dotfiles/other", Note: "wait for other"})
+	}
 	asking := func() mission.Record {
 		return apply(t, started(one), mission.Move{Event: "question", Note: "Which base?"})
 	}
@@ -155,10 +158,21 @@ func TestMissionStates(t *testing.T) {
 		"running retry running": func() (mission.Record, mission.Move) {
 			return apply(t, started(one), mv("claim", "S01"), mv("fail", "S01")), mv("retry", "S01")
 		},
+		"running park parked": func() (mission.Record, mission.Move) {
+			return started(one), mission.Move{Event: "park", Target: "dotfiles/other", Note: "wait for other"}
+		},
+		"waiting park parked": func() (mission.Record, mission.Move) {
+			r, a := claimed(t, started(one), "S01")
+			r.State.RecordProgress(a, mission.Progress{ID: "p1", Status: mission.ProgressBlocked, Summary: "blocked", Blocker: "waits for other"}, "trooper-x-1", nil)
+			return r, mission.Move{Event: "park", Target: "dotfiles/other", Note: "wait for other"}
+		},
+		"parked unpark running":  func() (mission.Record, mission.Move) { return parked(), mv("unpark") },
 		"running stop stopped":   func() (mission.Record, mission.Move) { return started(one), mv("stop") },
 		"waiting stop stopped":   func() (mission.Record, mission.Move) { return asking(), mv("stop") },
+		"parked stop stopped":    func() (mission.Record, mission.Move) { return parked(), mv("stop") },
 		"stopped resume running": func() (mission.Record, mission.Move) { return apply(t, started(one), mv("stop")), mv("resume") },
 		"stopped resume waiting": func() (mission.Record, mission.Move) { return apply(t, asking(), mv("stop")), mv("resume") },
+		"stopped resume parked":  func() (mission.Record, mission.Move) { return apply(t, parked(), mv("stop")), mv("resume") },
 		"retrying seat running": func() (mission.Record, mission.Move) {
 			return apply(t, started(short), mv("claim", "S01"), mv("fail", "S01")), mv("seat")
 		},
@@ -169,12 +183,13 @@ func TestMissionStates(t *testing.T) {
 		"ready cancel canceled":   func() (mission.Record, mission.Move) { return fresh(one), mv("cancel") },
 		"running cancel canceled": func() (mission.Record, mission.Move) { return started(one), mv("cancel") },
 		"waiting cancel canceled": func() (mission.Record, mission.Move) { return asking(), mv("cancel") },
+		"parked cancel canceled":  func() (mission.Record, mission.Move) { return parked(), mv("cancel") },
 		"stopped cancel canceled": func() (mission.Record, mission.Move) { return apply(t, started(one), mv("stop")), mv("cancel") },
 		"retrying cancel canceled": func() (mission.Record, mission.Move) {
 			return apply(t, started(short), mv("claim", "S01"), mv("fail", "S01")), mv("cancel")
 		},
 	}
-	for _, from := range []string{"ready", "running", "waiting", "stopped", "retrying"} {
+	for _, from := range []string{"ready", "running", "waiting", "parked", "stopped", "retrying"} {
 		cancel := setups[from+" cancel canceled"]
 		setups[from+" close succeeded"] = func() (mission.Record, mission.Move) {
 			r, _ := cancel()
@@ -300,7 +315,7 @@ func TestStateInvariants(t *testing.T) {
 			if rng.Intn(2) == 0 {
 				event = []string{"claim", "complete", "fail"}[rng.Intn(3)]
 			}
-			move := mission.Move{Event: event, Step: m.Steps[rng.Intn(len(m.Steps))].ID, Scratch: rng.Intn(2) == 0, Captain: captain, Note: "note", At: time.Unix(int64(i), 0).UTC().Format(time.RFC3339)}
+			move := mission.Move{Event: event, Step: m.Steps[rng.Intn(len(m.Steps))].ID, Scratch: rng.Intn(2) == 0, Captain: captain, Note: "note", Target: "dotfiles/other", At: time.Unix(int64(i), 0).UTC().Format(time.RFC3339)}
 			actor := actorFor(move.Event)
 			if rng.Intn(5) == 0 {
 				actor = actors[rng.Intn(len(actors))]
@@ -564,6 +579,8 @@ func TestPermissions(t *testing.T) {
 		"edit":            {mission.RoleGeneral, mission.RoleCommander},
 		"start":           {mission.RoleGeneral},
 		"start_delegated": {mission.RoleCommander},
+		"park":            {mission.RoleGeneral, mission.RoleCaptain},
+		"unpark":          {mission.RoleGeneral, mission.RoleCaptain},
 		"stop":            {mission.RoleGeneral},
 		"resume":          {mission.RoleGeneral},
 		"reopen":          {mission.RoleGeneral},

@@ -109,3 +109,30 @@ func TestLiveCheckPassesAgainstTheFake(t *testing.T) {
 	s, _ := fakeSpecs(t)
 	missionstest.RunLive(t, s, "fake")
 }
+
+func TestParkedUsesInProgressUnlessOverridden(t *testing.T) {
+	for _, tc := range []struct {
+		name, override, want string
+	}{
+		{"default", "", "st-progress"},
+		{"override", "In Review", "st-review"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, lin := fakeSpecs(t)
+			if tc.override != "" {
+				s.States = map[string]string{"parked": tc.override}
+			}
+			ctx := context.Background()
+			tk, err := s.Publish(ctx, missionstest.SmokeSpec(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Project(ctx, tk, missionViews("", "parked", false)); err != nil {
+				t.Fatal(err)
+			}
+			if top, ok := lin.Issue(tk.ID); !ok || top.State != tc.want {
+				t.Fatalf("parked issue state = %+v, want %s", top, tc.want)
+			}
+		})
+	}
+}

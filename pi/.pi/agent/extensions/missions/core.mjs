@@ -123,6 +123,7 @@ export function missionToolBlock({ toolName, action, current = null, tracked = t
   if (INSPECTION_TOOLS.has(toolName)) return undefined;
   if (!tracked) return expectedAttachment ? "Restore the mission attachment before changing repository files." : undefined;
   const status = record?.state?.status;
+  if (status === "parked") return "This mission is parked. Start nothing.";
   if (status === "stopped") return "The general stopped this mission.";
   if (CLOSED_MISSION_STATUSES.has(status)) return undefined;
   if (active(current?.attempt)) return undefined;
@@ -449,7 +450,7 @@ export class MissionBridge {
       request.warned = true;
       ctx.ui.notify(`Mission bus message ${request.id} remains pending${request.tagged ? " and unread" : ""}; delivery was not observed. Check Pi errors before recovering the session.`, "warning");
     }
-    const completion = message => captain && message.channel === "m/" + handle && message.labels?.["mission.event"] === "completed";
+    const completion = message => captain && message.channel === "m/" + handle && ["completed", "unparked"].includes(message.labels?.["mission.event"]);
     const deliver = (message, tagged = false) => this.deliverBus(pi, ctx, message, { tagged, completion: completion(message) });
     session.polling = (async () => {
       let failure;
@@ -467,8 +468,13 @@ export class MissionBridge {
       } catch (e) { failure = e; }
       if (captain && session.active) {
         try {
-          const events = await this.busCall(["read", "m/" + handle, "--label", "mission.event=completed", "--after", String(session.after)]);
-          for (const message of events.messages) {
+          const after = session.after, events = [];
+          for (const label of ["completed", "unparked"]) {
+            const r = await this.busCall(["read", "m/" + handle, "--label", "mission.event=" + label, "--after", String(after)]);
+            events.push(...r.messages);
+          }
+          events.sort((a, b) => a.id - b.id);
+          for (const message of events) {
             if (!session.active) return;
             if (!completion(message)) continue;
             deliver(message);
@@ -758,6 +764,17 @@ export class MissionBridge {
       if (!p.step) throw new Error(p.action + " needs a step.");
       if (p.action === "run" && this.hint) throw new Error("This session already owns a run. The captain dispatches the next step.");
       return this.call([p.action, handle, p.step]);
+    }
+    if (p.action === "park") {
+      if (!p.on?.trim()) throw new Error("Park needs what it waits for.");
+      const args = ["park", handle, "--on", p.on.trim()];
+      if (p.note?.trim()) args.push("--note", p.note.trim());
+      return this.call(args);
+    }
+    if (p.action === "unpark") {
+      const args = ["unpark", handle];
+      if (p.note?.trim()) args.push("--note", p.note.trim());
+      return this.call(args);
     }
     if (p.action === "ask") {
       if (!p.text?.trim()) throw new Error("Ask needs a question.");

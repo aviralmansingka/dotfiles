@@ -13,6 +13,7 @@ import (
 const help = `mission — work that survives the agent
 
 General:
+  mission --version                        Print the build revision and time
   mission list [--json]                    Unfinished missions, then finished in the last day
   mission define REPO/SLUG --file brief.md  Edit unmerged steps; merged and running steps are frozen
   mission propose REPO/SLUG --file brief.md --title TITLE --note WHY [--edit N]
@@ -23,6 +24,9 @@ General:
   mission start REPO/SLUG                 Seat the captain for sortie 1 of a ready mission
   mission --as commander start REPO/SLUG --source MESSAGE
       Start one ready mission on the general's verified request in commander
+  mission park REPO/SLUG --on TARGET --note TEXT
+      Park until TARGET is done; TARGET is a mission handle, #N or a GitHub issue or pull request URL
+  mission unpark REPO/SLUG --note TEXT      Send a parked mission on by hand
   mission stop REPO/SLUG [--note TEXT]    Stop the crew; claims and session ids are kept
   mission resume REPO/SLUG                Restart the stopped captain and runs in the same sortie
   mission reopen REPO/SLUG [--from scratch]
@@ -155,6 +159,10 @@ func main() {
 }
 
 func execute(argv []string) int {
+	if len(argv) == 1 && (argv[0] == "--version" || argv[0] == "version") {
+		fmt.Println(versionLine())
+		return 0
+	}
 	if err := remoteUser(); err != nil {
 		return emit(nil, err)
 	}
@@ -281,6 +289,10 @@ func dispatch(cmd string, a Args, s *app) (any, error) {
 		return cmdStart(a, s)
 	case "stop":
 		return cmdStop(a, s)
+	case "park":
+		return cmdPark(a, s)
+	case "unpark":
+		return cmdUnpark(a, s)
 	case "resume":
 		return cmdResume(a, s)
 	case "captain":

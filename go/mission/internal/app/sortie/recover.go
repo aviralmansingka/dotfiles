@@ -40,7 +40,7 @@ func (s Recovery) Recover(booted time.Time) ([]CaptainView, error) {
 
 func (s Recovery) commanded(r mission.Record) (mission.Sortie, bool) {
 	n := r.State.Sortie
-	if r.State.Status != mission.StatusRunning && r.State.Status != mission.StatusWaiting || n < 1 || n > len(r.State.Sorties) {
+	if r.State.Status != mission.StatusRunning && r.State.Status != mission.StatusWaiting && r.State.Status != mission.StatusParked || n < 1 || n > len(r.State.Sorties) {
 		return mission.Sortie{}, false
 	}
 	so := r.State.Sorties[n-1]

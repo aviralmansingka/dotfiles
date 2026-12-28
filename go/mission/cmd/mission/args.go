@@ -30,6 +30,7 @@ func parseArgs(argv []string) (Args, error) {
 	booleans["resume"] = true
 	booleans["tagged"] = true
 	booleans["once"] = true
+	booleans["running"] = true
 	booleans["dry-run"] = true
 	booleans["include-active"] = true
 	booleans["finished"] = true
@@ -39,6 +40,7 @@ func parseArgs(argv []string) (Args, error) {
 	values["harness"] = true
 	values["pid"] = true
 	values["state"] = true
+	values["on"] = true
 	values["text"] = true
 	values["as"] = true
 	for _, k := range []string{"instructions", "acceptance", "checks", "output"} {

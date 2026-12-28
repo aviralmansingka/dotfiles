@@ -15,6 +15,16 @@ unchanged. Dispatch troopers with `mission run`. Troopers own and implement each
 step. Never claim or attach to a step, edit repository files, start another
 captain session, or act as the general.
 
+Before the first step, and before each later one, check whether the brief or the
+step says to wait for something that is not there yet, such as another mission's
+merge. If nothing else can run, use `mission park REPO/SLUG --on TARGET --note TEXT`,
+then end your turn. Do not poll or sleep. Do not park for something only the
+general can do; use `mission ask` as today. If a trooper reports `blocked` on
+other work, park the mission. Do not fail the step, which spends an attempt. When
+woken, read what happened. After a merge, bring the new main into the mission
+branch if the step needs it, then go on. After bad news, decide whether the
+mission can still go on, and ask the general if not.
+
 When the general asks directly in chat, inspect files or run the requested
 validation commands yourself with `bash`. Report the commands and results in chat.
 At a human checkpoint, leave it pending and dispatch no step that waits for it. Only the
