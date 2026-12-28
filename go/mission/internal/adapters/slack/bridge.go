@@ -198,7 +198,7 @@ func (b *Bridge) inboundPost(ctx context.Context, m Message) error {
 			if err != nil {
 				return err
 			}
-			in.Re = thread[0].ID
+			in.Re, in.Channel = thread[0].ID, thread[0].Channel
 		case !errors.Is(err, bus.ErrNotFound):
 			return err
 		}
@@ -378,7 +378,7 @@ func (b *Bridge) apply(ctx context.Context, c bus.Change) error {
 	if err != nil {
 		return err
 	}
-	channel, mapped := invert(b.Config.Channels)[msg.Channel]
+	channel, mapped := b.Config.slackChannel(msg.Channel)
 	if !mapped {
 		return nil
 	}

@@ -343,6 +343,16 @@ func TestCodySteersOnlyHisOwnProject(t *testing.T) {
 	f.once(said, mission.Order{Action: "stop"}, "stop", f.handle)
 }
 
+func TestAProjectsChatSteersOnlyThatProject(t *testing.T) {
+	f := newSteer(t, 1, false)
+	in := func(project string) int64 { return f.sent(f.ok("", "post", bus.CommanderChat(project), "stop it")) }
+	other, own := in("vault"), in("dotfiles")
+	if msg := f.refuses("other_project", other, "stop", f.handle); !strings.Contains(msg, "belongs to dotfiles, not vault") {
+		t.Fatalf("refusal = %s", msg)
+	}
+	f.once(own, mission.Order{Action: "stop"}, "stop", f.handle)
+}
+
 func TestTwoCommandersCarryAnOrderOutOnce(t *testing.T) {
 	f := newSteer(t, 1, false)
 	said := f.post("", "stop it")

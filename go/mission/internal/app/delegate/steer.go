@@ -66,7 +66,7 @@ func (s *Steerer) Steer(ctx context.Context, in SteerInput) (SteerOutcome, error
 	}
 	var question bus.Message
 	if in.Action == mission.OrderAnswer {
-		if question, err = message(ctx, s.Store, in.Question); err != nil {
+		if question, err = requested(ctx, s.Store, in.Question); err != nil {
 			return SteerOutcome{}, err
 		}
 		if question.Labels["kind"] != "decision" || question.Labels["mission.handle"] == "" {
@@ -78,7 +78,7 @@ func (s *Steerer) Steer(ctx context.Context, in SteerInput) (SteerOutcome, error
 	if err != nil {
 		return SteerOutcome{}, err
 	}
-	if err := s.ownProject(r, in.Project); err != nil {
+	if err := s.ownProject(r, in.Project, source.Channel); err != nil {
 		return SteerOutcome{}, err
 	}
 	if old := r.State.OrderFrom(in.Source); old != nil {
@@ -126,18 +126,19 @@ func (s *Steerer) find(ref string) (mission.Record, error) {
 	return s.Ledger.Load(r.Handle)
 }
 
-func (s *Steerer) ownProject(r mission.Record, mine string) error {
-	if mine == "" {
-		return nil
-	}
+func (s *Steerer) ownProject(r mission.Record, mine, chat string) error {
 	projects, err := s.Projects()
 	if err != nil {
 		return err
 	}
-	if theirs := mission.ProjectName(projects, r.Mission.Repo, r.Facets()); !strings.EqualFold(theirs, mine) {
-		return mission.Problem("other_project", "%s belongs to %s, not %s; the general tells %s's commander", r.Handle, theirs, mine, theirs)
+	if p, ok := bus.ChatProject(projects, chat); ok {
+		mine = p.Name
 	}
-	return nil
+	theirs := mission.ProjectName(projects, r.Mission.Repo, r.Facets())
+	if mine == "" || bus.CommanderChat(theirs) == bus.CommanderChat(mine) {
+		return nil
+	}
+	return mission.Problem("other_project", "%s belongs to %s, not %s; the general tells %s's commander", r.Handle, theirs, mine, theirs)
 }
 
 func (s *Steerer) target(r mission.Record, in SteerInput) (string, error) {

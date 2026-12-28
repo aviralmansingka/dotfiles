@@ -171,7 +171,7 @@ func (s *app) shipper() *ship.Shipper {
 }
 
 func (s *app) asks() *review.Asks {
-	return &review.Asks{Ledger: s.ledger(), Files: s.Store, Bus: s.Bus}
+	return &review.Asks{Ledger: s.ledger(), Files: s.Store, Bus: s.Bus, Projects: s.projects}
 }
 
 func (s *app) watcher() *watch.Watcher {
