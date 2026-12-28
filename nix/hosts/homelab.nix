@@ -12,6 +12,10 @@
   fleet.dotfiles.checkout = "/home/avirus/dotfiles";
 
   fleet.mission.files = "r2";
+  fleet.mission.githubRepos = [
+    "dotfiles"
+    "vault"
+  ];
 
   sops.defaultSopsFile = ../../secrets/homelab.yaml;
 
