@@ -76,6 +76,10 @@ type popup struct {
 	hints []string
 }
 
+func (m *Model) popupOpen() bool {
+	return m.help || m.archiving != nil || m.projForm != nil || m.projImport != nil || m.runPick != nil || m.decisions != nil
+}
+
 func (m *Model) openPopup() (popup, bool) {
 	var box string
 	var hints []string

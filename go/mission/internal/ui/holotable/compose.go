@@ -782,26 +782,22 @@ func fitComposer(ta *textarea.Model, w, most int, fitted *string) {
 // dock is what sits under a pane's list: the quote being replied to, the
 // draft's labels, the composer box, and the last send's error.
 func (m *Model) dock(w int, thread bool) []string {
+	if !thread && m.phone() && m.view.kind != entryChannel && (m.mode == ModeNormal || m.mode == ModeInsert) {
+		return nil
+	}
 	ta, name, focused := &m.composer, m.mainKey, m.mode == ModeInsert && !m.replying
 	if thread {
 		ta, name, focused = &m.reply, m.threadKey, m.mode == ModeInsert && m.replying
 	}
 	if thread && m.mode == ModeLabel && m.covered() {
-		return m.composerBox(w, m.filter.View(), true, "")
+		return m.composerBox(w, m.filter.View(), true, m.promptMark())
 	}
 	d := m.drafts[name]
 	var lines []string
 	typing := m.typingRow(thread, w)
 	if m.barShown(thread) {
-		bar := m.actionBar(w)
-		if len(bar) > 1 {
-			lines = append(lines, bar[0])
-			lines = append(lines, typing...)
-			lines = append(lines, bar[1:]...)
-		} else {
-			lines = append(lines, typing...)
-			lines = append(lines, bar...)
-		}
+		lines = append(lines, typing...)
+		lines = append(lines, m.buttonLines(m.barButtons(), w)...)
 		lines = append(lines, m.scheduledRows(thread, w)...)
 	} else {
 		lines = append(lines, m.scheduledRows(thread, w)...)

@@ -36,6 +36,12 @@ func (m *Model) menu() (string, []sheetItem) {
 		return m.missionMenu(s)
 	case screenClones, screenClonesDay:
 		items := []sheetItem{{"w", "Today, 7 days or all", m.cycleClonesWindow}}
+		if s == screenClonesDay && m.phone() {
+			items = append(items, sheetItem{"+", "Zoom in", func() tea.Cmd { return m.do(actZoomIn) }}, sheetItem{"-", "Zoom out", func() tea.Cmd { return m.do(actZoomOut) }})
+			if m.clones.window != 0 {
+				items = append(items, sheetItem{"b", "Back to the days", m.back})
+			}
+		}
 		if s == screenClonesDay {
 			items = append(items, sheetItem{"0", "Fit the time axis", run(func() { m.clones.zoomSet = false })})
 			if r, ok := m.laneRow(); ok && r.kind == rowLane {
