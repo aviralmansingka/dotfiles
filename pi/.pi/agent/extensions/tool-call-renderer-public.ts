@@ -1335,10 +1335,7 @@ export default function (pi: ExtensionAPI) {
           });
         }
         const storedTitle = asString(asRecord(asRecord(result).details).intentTitle);
-        if (storedTitle && row.storedTitle !== storedTitle) {
-          row.storedTitle = storedTitle;
-          row.invalidate?.();
-        }
+        if (storedTitle) row.storedTitle = storedTitle;
         const draw = (width = 200) => {
           const live = background.get(context.toolCallId);
           const effective = live?.result ?? result;
