@@ -44,7 +44,7 @@ func (s *Seats) OpenCommander(c Commander, session, project, repo string) error 
 		return nil
 	}
 	block, open := s.Find(session, "block", CommanderTab)
-	if open && s.commands(session, block, spool, c.Settle) {
+	if open && c.runsIn(s.Rex, s.Exe, session, block, spool) {
 		return nil
 	}
 	view, e := s.Layout(session)
@@ -73,11 +73,11 @@ func (s *Seats) OpenCommander(c Commander, session, project, repo string) error 
 	return s.Refocus(session, view)
 }
 
-func (s *Seats) commands(session, block, spool string, settle time.Duration) bool {
-	for deadline := time.Now().Add(settle); ; time.Sleep(settle / 20) {
-		child, _, e := programs(s.Rex, session, block)
+func (c Commander) runsIn(r Rex, exe, session, block, spool string) bool {
+	for deadline := time.Now().Add(c.Settle); ; time.Sleep(c.Settle / 20) {
+		child, _, e := programs(r, session, block)
 		argv0 := text(child["argv0"])
-		if e != nil || filepath.Base(argv0) == filepath.Base(s.Exe) || CommanderAwake(spool) {
+		if e != nil || filepath.Base(argv0) == filepath.Base(exe) || CommanderAwake(spool) {
 			return true
 		}
 		if strings.HasPrefix(argv0, "-") || time.Now().After(deadline) {
