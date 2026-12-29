@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 )
@@ -22,6 +23,9 @@ type rexFake struct {
 	zoomed   string
 	active   string
 	shells   map[string]bool
+	inUse    map[string]string
+	argv0    map[string]string
+	asked    func(times int)
 	spawn    func(block string, options map[string]any)
 }
 
@@ -178,9 +182,19 @@ func (f *rexFake) call(method string, a map[string]any) (map[string]any, error) 
 		}
 		return nil, fmt.Errorf("block not found: %v (code=not_found)", a["block_id"])
 	case "block.method":
-		child := map[string]any{"pid": 7.0, "argv0": "/bin/mission"}
+		if f.asked != nil {
+			f.asked(len(f.args(method)))
+		}
+		self, _ := os.Executable()
+		child := map[string]any{"pid": 7.0, "argv0": self}
 		if f.shells[text(a["block_id"])] {
 			child["argv0"] = "-zsh"
+		}
+		if argv0 := f.argv0[text(a["block_id"])]; argv0 != "" {
+			child["argv0"] = argv0
+		}
+		if program := f.inUse[text(a["block_id"])]; program != "" {
+			return map[string]any{"child": child, "foreground": map[string]any{"pid": 8.0, "argv0": program}}, nil
 		}
 		return map[string]any{"child": child, "foreground": child}, nil
 	case "block.close":
@@ -221,6 +235,25 @@ func (f *rexFake) restart() {
 	for _, l := range f.floats {
 		f.shells[l.block] = true
 	}
+}
+
+func (f *rexFake) rename(kind, session, id, label string) error {
+	home := f.labelOf(session)
+	for i, win := range f.windows[home] {
+		if kind == "window" && f.windowID(home, win) == id {
+			root := f.rootBlock(home, win)
+			delete(f.ids, home+"/"+win)
+			delete(f.blocks, home+"/"+win)
+			f.windows[home][i], f.ids[home+"/"+label], f.blocks[home+"/"+label] = label, id, root
+			return nil
+		}
+	}
+	if kind != "block" {
+		return fmt.Errorf("%s not found: %s", kind, id)
+	}
+	maps.DeleteFunc(f.labels, func(_, b string) bool { return b == id })
+	f.labels[label] = id
+	return nil
 }
 
 func (f *rexFake) close(block string) {
