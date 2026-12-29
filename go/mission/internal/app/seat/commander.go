@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"mission.local/prototype/internal/app/harness"
 	"mission.local/prototype/internal/app/ledger"
@@ -20,6 +21,7 @@ type Commander struct {
 	Checkout func(repo string) string
 	First    func(session, window string) error
 	Rename   func(kind, session, id, label string) error
+	Settle   time.Duration
 }
 
 func Spool(root, project string) string {
@@ -37,11 +39,12 @@ func CommanderSessions(cwd string) []string {
 }
 
 func (s *Seats) OpenCommander(c Commander, session, project, repo string) error {
-	if CommanderAwake(Spool(s.Files.Root(), project)) {
+	spool := Spool(s.Files.Root(), project)
+	if CommanderAwake(spool) {
 		return nil
 	}
 	block, open := s.Find(session, "block", CommanderTab)
-	if open && !restored(s.Rex, session, block) {
+	if open && s.commands(session, block, spool, c.Settle) {
 		return nil
 	}
 	view, e := s.Layout(session)
@@ -68,6 +71,19 @@ func (s *Seats) OpenCommander(c Commander, session, project, repo string) error 
 		return rexProblem("window move", e)
 	}
 	return s.Refocus(session, view)
+}
+
+func (s *Seats) commands(session, block, spool string, settle time.Duration) bool {
+	for deadline := time.Now().Add(settle); ; time.Sleep(settle / 20) {
+		child, _, e := programs(s.Rex, session, block)
+		argv0 := text(child["argv0"])
+		if e != nil || filepath.Base(argv0) == filepath.Base(s.Exe) || CommanderAwake(spool) {
+			return true
+		}
+		if strings.HasPrefix(argv0, "-") || time.Now().After(deadline) {
+			return false
+		}
+	}
 }
 
 func (c Commander) setAside(session string, view map[string]any, block string) error {

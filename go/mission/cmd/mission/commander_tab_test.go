@@ -18,7 +18,7 @@ func newCommanderDesk(t *testing.T) (*openDesk, *dispatchapp.Tabs, *[]string) {
 	d := newOpenDesk(t)
 	first := &[]string{}
 	d.s.First = func(session, window string) error { *first = append(*first, session+" "+window); return nil }
-	d.s.Rename = d.rex.rename
+	d.s.Rename, d.s.Settle = d.rex.rename, 200*time.Millisecond
 	d.s.Dispatches = func() bool { return true }
 	d.s.Projects = d.s.Store.Registry.(missions.Projects)
 	must(t, d.s.Projects.PutMissionProject(t.Context(), mission.Project{Name: "Mission Control", Repo: "dotfiles", Label: "area:missions"}))
@@ -117,27 +117,52 @@ func TestAShellLeftByARexRestartGivesWayToItsCommander(t *testing.T) {
 }
 
 func TestAProgramInTheShellARexRestartLeftIsNotTheCommander(t *testing.T) {
+	for name, c := range map[string]struct{ shell, program string }{
+		"a login shell":         {"-zsh", "pi"},
+		"a shell by its path":   {"/usr/bin/zsh", "pi"},
+		"an idle shell by path": {"/usr/bin/zsh", ""},
+		"no shell at all":       {"/usr/bin/nvim", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, tabs, _ := newCommanderDesk(t)
+			hail := func() {
+				t.Helper()
+				_, e := tabs.Hail("m/"+d.h, "/elsewhere")
+				must(t, e)
+			}
+			hail()
+			theirs := d.rex.labels["commander"]
+			d.rex.argv0, d.rex.inUse = map[string]string{theirs: c.shell}, map[string]string{theirs: c.program}
+			hail()
+			cody := d.rex.labels["commander"]
+			hail()
+			if windows := d.rex.args("session.new_window"); len(windows) != 2 || cody == theirs || d.rex.labels["shell"] != theirs {
+				t.Fatalf("windows = %+v, labels = %+v", windows, d.rex.labels)
+			}
+			if closed, split := d.rex.args("block.close"), d.rex.args("session.new_split"); len(closed) != 0 || len(split) != 0 {
+				t.Fatalf("a tab in use was touched: closed %+v, split %+v", closed, split)
+			}
+			if got := strings.Join(d.rex.windows["dotfiles"], ", "); !strings.Contains(got, "shell") || strings.Count(got, "commander") != 1 {
+				t.Fatalf("tabs = %s", got)
+			}
+		})
+	}
+}
+
+func TestACommanderStillStartingKeepsHisTab(t *testing.T) {
 	d, tabs, _ := newCommanderDesk(t)
-	hail := func() {
-		t.Helper()
-		_, e := tabs.Hail("m/"+d.h, "/elsewhere")
-		must(t, e)
+	_, e := tabs.Hail("m/"+d.h, "/elsewhere")
+	must(t, e)
+	d.rex.argv0 = map[string]string{d.rex.labels["commander"]: "/bin/zsh"}
+	d.rex.asked = func(n int) {
+		if n == 3 {
+			d.rex.argv0 = nil
+		}
 	}
-	hail()
-	theirs := d.rex.labels["commander"]
-	d.rex.restart()
-	d.rex.inUse = map[string]string{theirs: "pi"}
-	hail()
-	cody := d.rex.labels["commander"]
-	hail()
-	if windows := d.rex.args("session.new_window"); len(windows) != 2 || cody == theirs || d.rex.labels["shell"] != theirs {
-		t.Fatalf("windows = %+v, labels = %+v", windows, d.rex.labels)
-	}
-	if closed, split := d.rex.args("block.close"), d.rex.args("session.new_split"); len(closed) != 0 || len(split) != 0 {
-		t.Fatalf("a tab in use was touched: closed %+v, split %+v", closed, split)
-	}
-	if got := strings.Join(d.rex.windows["dotfiles"], ", "); !strings.Contains(got, "shell") || strings.Count(got, "commander") != 1 {
-		t.Fatalf("tabs = %s", got)
+	_, e = tabs.Hail("m/"+d.h, "/elsewhere")
+	must(t, e)
+	if n := len(d.rex.args("session.new_window")); n != 1 || d.rex.argv0 != nil {
+		t.Fatalf("opened %d commanders", n)
 	}
 }
 
