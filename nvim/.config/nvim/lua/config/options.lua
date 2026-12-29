@@ -23,13 +23,19 @@ local function paste()
 end
 
 local function osc52_copy()
-  if vim.env.TMUX then
+  if vim.env.TMUX or vim.env.TERM_PROGRAM == "rex" or (vim.env.REX_BLOCK or "") ~= "" then
     return true
   end
   if vim.env.SSH_TTY or vim.env.SSH_CONNECTION then
     return true
   end
-  local providers = { "pbcopy", "wl-copy", "xclip", "xsel", "win32yank.exe", "clip.exe" }
+  local providers = { "pbcopy", "win32yank.exe", "clip.exe" }
+  if vim.env.WAYLAND_DISPLAY then
+    table.insert(providers, "wl-copy")
+  end
+  if vim.env.DISPLAY then
+    vim.list_extend(providers, { "xclip", "xsel" })
+  end
   for _, provider in ipairs(providers) do
     if vim.fn.executable(provider) == 1 then
       return false

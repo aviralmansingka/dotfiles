@@ -13,9 +13,7 @@ end
 
 H.run("sidekick_ask_cli_spec", function()
   local real_system = vim.system
-  local prompt = "Explain the selected code without changing it."
-
-  local function spawn_with(process_result)
+  local function spawn_with(process_result, prompt, opts)
     local invocation
     local callback_result
     local process = { marker = "system-object" }
@@ -25,9 +23,9 @@ H.run("sidekick_ask_cli_spec", function()
       return process
     end
 
-    local returned = cli.spawn(prompt, function(result)
+    local returned = cli.spawn(prompt or "test", function(result)
       callback_result = result
-    end)
+    end, opts)
     assert_eq(returned, process, "spawn returns the process object so callers can cancel it")
     vim.cmd("sleep 10m")
     assert(callback_result ~= nil, "scheduled spawn callback ran during the sleep pump")
@@ -35,27 +33,23 @@ H.run("sidekick_ask_cli_spec", function()
     return invocation, callback_result
   end
 
-  local invocation, result = spawn_with({
-    code = 0,
-    stdout = "The answer from GLM.\n\n",
-    stderr = "pi startup banner\n",
-  })
-  assert_eq(invocation.cmd, {
-    "pi",
-    "--provider",
-    "fireworks",
-    "--model",
-    "accounts/fireworks/routers/glm-5p3-fast",
-    "--no-tools",
-    "--no-session",
-    "--print",
-    "--",
-    prompt,
-  }, "inline ask invokes pi with the Fireworks GLM model in ephemeral print mode")
+  local function command(provider, model, prompt)
+    return { "pi", "--provider", provider, "--model", model, "--no-tools", "--no-session", "--print", "--", prompt }
+  end
+
+  local success = { code = 0, stdout = "The answer.\n\n", stderr = "pi startup banner\n" }
+  local ask = { mode = "ask" }
+  local invocation, result = spawn_with(success, "First question", ask)
+  local second = spawn_with(success, "Second question", ask)
+  local model = "deepseek/deepseek-v4.1-flash-ultrafast"
+  assert_eq(invocation.cmd, command("opengateway", model, "First question"), "ask starts a fresh DeepSeek chat")
+  assert_eq(second.cmd, command("opengateway", model, "Second question"), "the next ask sends only its own prompt")
+  local edit = spawn_with(success, "Edit this")
+  assert_eq(edit.cmd, command("fireworks", "accounts/fireworks/routers/glm-5p3-fast", "Edit this"), "edit keeps GLM")
   assert_eq(invocation.opts.cwd, vim.fn.getcwd(), "pi runs from the active Neovim working directory")
   assert_eq(invocation.opts.text, true, "pi output is captured as text")
   assert_eq(result.ok, true, "stdout produces a successful ask result")
-  assert_eq(result.result, "The answer from GLM.", "only trimmed stdout becomes the answer")
+  assert_eq(result.result, "The answer.", "only trimmed stdout becomes the answer")
   assert_eq(result.tokens, { input = 0, output = 0 }, "the existing result token shape is preserved")
   assert(type(result.duration_ms) == "number", "the existing result duration is preserved")
 

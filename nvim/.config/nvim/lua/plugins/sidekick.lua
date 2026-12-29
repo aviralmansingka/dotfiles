@@ -75,12 +75,27 @@ return {
       mode = { "n", "t", "i", "x" },
     },
     {
+      "<leader>at",
+      function()
+        require("plugins.agent.send").send()
+      end,
+      desc = "Send buffer to Pi in this Rex tab",
+    },
+    {
+      "<leader>at",
+      function()
+        require("plugins.agent.send").prompt_selection()
+      end,
+      mode = "x",
+      desc = "Send selection with an instruction to Pi in this Rex tab",
+    },
+    {
       "<leader>aa",
       function()
         require("plugins.sidekick.ask").ask()
       end,
       mode = { "n", "x" },
-      desc = "Ask pi (GLM-5.3-fast) about this code",
+      desc = "Ask Pi (DeepSeek V4.1 Flash UltraFast) in a new chat",
     },
     {
       "<leader>ae",

@@ -30,7 +30,7 @@ end
 ---@return string|nil
 function M.session()
   local session = vim.env.REX_SESSION
-  return session ~= "" and session or nil
+  return session ~= "" and session or M.current_block()
 end
 
 ---@return string|nil
@@ -79,20 +79,22 @@ function M.resolve()
       break
     end
   end
-  local fallback
+  if not window then
+    return nil, "Cannot find the current Rex tab"
+  end
+  local target
   for _, block in ipairs(blocks) do
-    if block.block_id ~= current and M.is_agent_block(block.block_id) then
-      local target = { id = block.block_id, label = "pi", window = block.window_id, mux = "rex" }
-      if window and block.window_id == window then
-        return target, nil
+    if block.window_id == window and block.block_id ~= current and M.is_agent_block(block.block_id) then
+      if target then
+        return nil, "Multiple pi blocks in this Rex tab"
       end
-      fallback = fallback or target
+      target = { id = block.block_id, label = "pi", window = window, mux = "rex" }
     end
   end
-  if fallback then
-    return fallback, nil
+  if not target then
+    return nil, "No pi block found in this Rex tab"
   end
-  return nil, "No pi block found in this Rex session"
+  return target, nil
 end
 
 ---@param text string
