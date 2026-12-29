@@ -104,6 +104,7 @@ end
 H.run("ask_pipeline_spec", function()
   local buf = fresh_buffer({ "local x = 1", "print(x)" })
   local call = submit_ask(buf, "what does this do?")
+  H.eq(call.opts, { mode = "ask" }, "ask selects the ask model")
 
   H.truthy(call.prompt:find("answer the question: what does this do?", 1, true),
     "prompt embeds the question via render_prompt")
@@ -165,6 +166,7 @@ H.run("ask_pipeline_spec", function()
 
   local ebuf = fresh_buffer({ "one", "two", "three", "four", "five" }, "ask_pipeline_probe.lua")
   local ecall = submit_edit(ebuf, "make it loud")
+  H.eq(ecall.opts, nil, "edit keeps the default model")
 
   H.truthy(ecall.prompt:find("file: ask_pipeline_probe.lua", 1, true), "edit prompt names the file")
   H.truthy(ecall.prompt:find("lines to edit: 1-5", 1, true), "edit prompt scopes the whole fallback range")

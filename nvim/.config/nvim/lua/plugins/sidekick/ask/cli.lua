@@ -1,24 +1,22 @@
 local M = {}
 
-local PI_PROVIDER = "fireworks"
-local PI_MODEL = "accounts/fireworks/routers/glm-5p3-fast"
-
 local function read_output(obj)
   return (obj.stdout or ""):gsub("%s+$", "")
 end
 
 ---@param prompt string
 ---@param on_done fun(result: { ok: boolean, result: string?, err: string?, duration_ms: integer?, tokens: { input: integer, output: integer }? })
----@param _opts { mode: string? }?  Retained for call-site compatibility.
+---@param opts { mode: string? }?
 ---@return vim.SystemObj
-function M.spawn(prompt, on_done, _opts)
+function M.spawn(prompt, on_done, opts)
   local start = vim.uv.hrtime()
+  local ask = opts and opts.mode == "ask"
   local cmd = {
     "pi",
     "--provider",
-    PI_PROVIDER,
+    ask and "opengateway" or "fireworks",
     "--model",
-    PI_MODEL,
+    ask and "deepseek/deepseek-v4.1-flash-ultrafast" or "accounts/fireworks/routers/glm-5p3-fast",
     "--no-tools",
     "--no-session",
     "--print",
