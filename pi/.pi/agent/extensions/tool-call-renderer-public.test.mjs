@@ -1042,10 +1042,19 @@ try {
   assert.equal(invalidations, beforeLateTitle, "late titles do not invalidate either session");
   assert.match(render(bash.renderCall(oldCtx.args, theme, oldCtx)), /\$ wc -l/);
   assert.equal(toolResult({ toolCallId: "gen-old" }), undefined, "a reused call ID cannot inherit a late title");
-  const genRestoredCtx = context("gen-restored", {});
-  render(bash.renderCall({ command: "du -sh ." }, theme, genRestoredCtx));
-  render(bash.renderResult(result("42M .", { exitCode: 0, intentTitle: "measure the working tree size" }), options, theme, genRestoredCtx));
-  assert.match(render(bash.renderCall({ command: "du -sh ." }, theme, genRestoredCtx)), /— measure the working tree size/, "stored intentTitle survives reload");
+  const genRestoredCtx = context("gen-restored", { command: "du -sh src ." }, { ...quiet, invalidate: updateDisplay });
+  const storedOutput = result("42M src\n43M .", { intentTitle: "measure the working tree size" });
+  const children = [];
+  function updateDisplay() {
+    children.length = 0;
+    children.push(bash.renderCall(genRestoredCtx.args, theme, genRestoredCtx));
+    children.push(bash.renderResult(storedOutput, options, theme, genRestoredCtx));
+  }
+  updateDisplay();
+  assert.deepEqual(children.flatMap(child => child.render(80)), [
+    " ◆ bash — measure the working tree size",
+    " └─ done · 2 lines",
+  ], "Pi's synchronous invalidate must not append a second result while restoring the title");
   assert.match(render(bash.renderCall({ command: "# authored title\ndu -sh ." }, theme, genRestoredCtx)), /— authored title/, "a leading comment still takes precedence over a stored title");
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(titleRequests.length, 0, "restored rows never make inference calls");
