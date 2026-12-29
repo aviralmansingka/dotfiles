@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	dispatchapp "mission.local/prototype/internal/app/dispatch"
 	"mission.local/prototype/internal/domain/mission"
@@ -17,6 +18,7 @@ func newCommanderDesk(t *testing.T) (*openDesk, *dispatchapp.Tabs, *[]string) {
 	d := newOpenDesk(t)
 	first := &[]string{}
 	d.s.First = func(session, window string) error { *first = append(*first, session+" "+window); return nil }
+	d.s.Rename = d.rex.rename
 	d.s.Dispatches = func() bool { return true }
 	d.s.Projects = d.s.Store.Registry.(missions.Projects)
 	must(t, d.s.Projects.PutMissionProject(t.Context(), mission.Project{Name: "Mission Control", Repo: "dotfiles", Label: "area:missions"}))
@@ -111,5 +113,66 @@ func TestAShellLeftByARexRestartGivesWayToItsCommander(t *testing.T) {
 	hail()
 	if n := len(d.rex.args("session.new_window")); n != 2 || len(d.rex.args("block.close")) != 1 {
 		t.Fatalf("opened %d commanders, closed %+v", n, d.rex.args("block.close"))
+	}
+}
+
+func TestAProgramInTheShellARexRestartLeftIsNotTheCommander(t *testing.T) {
+	d, tabs, _ := newCommanderDesk(t)
+	hail := func() {
+		t.Helper()
+		_, e := tabs.Hail("m/"+d.h, "/elsewhere")
+		must(t, e)
+	}
+	hail()
+	theirs := d.rex.labels["commander"]
+	d.rex.restart()
+	d.rex.inUse = map[string]string{theirs: "pi"}
+	hail()
+	cody := d.rex.labels["commander"]
+	hail()
+	if windows := d.rex.args("session.new_window"); len(windows) != 2 || cody == theirs || d.rex.labels["shell"] != theirs {
+		t.Fatalf("windows = %+v, labels = %+v", windows, d.rex.labels)
+	}
+	if closed, split := d.rex.args("block.close"), d.rex.args("session.new_split"); len(closed) != 0 || len(split) != 0 {
+		t.Fatalf("a tab in use was touched: closed %+v, split %+v", closed, split)
+	}
+	if got := strings.Join(d.rex.windows["dotfiles"], ", "); !strings.Contains(got, "shell") || strings.Count(got, "commander") != 1 {
+		t.Fatalf("tabs = %s", got)
+	}
+}
+
+func TestACommanderStartedByHandInAShellKeepsItsMessages(t *testing.T) {
+	d, tabs, _ := newCommanderDesk(t)
+	tab, e := tabs.Hail("m/"+d.h, "/elsewhere")
+	must(t, e)
+	d.rex.restart()
+	d.rex.inUse = map[string]string{d.rex.labels["commander"]: "mission"}
+	bin := t.TempDir()
+	must(t, os.WriteFile(filepath.Join(bin, "pi"), []byte("#!/bin/sh\ntouch \"$MISSION_SPOOL/up\"\nwhile [ ! -e \"$MISSION_SPOOL/bye\" ]; do sleep 0.02; done\n"), 0o755))
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	left := make(chan error, 1)
+	go func() {
+		_, e := cmdRevive(Args{Pos: []string{"revive", "commander"}, Flags: map[string][]string{"cwd": {d.worktree}, "project": {"dotfiles"}}}, d.s)
+		left <- e
+	}()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, e := os.Stat(filepath.Join(tab.Spool, "up")); e == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the commander never started")
+		}
+	}
+	_, e = tabs.Hail("m/"+d.h, "/elsewhere")
+	must(t, e)
+	if n := len(d.rex.args("session.new_window")); n != 1 {
+		t.Fatalf("opened %d commanders beside the one started by hand", n)
+	}
+	must(t, os.WriteFile(filepath.Join(tab.Spool, "bye"), nil, 0o600))
+	must(t, <-left)
+	_, e = tabs.Hail("m/"+d.h, "/elsewhere")
+	must(t, e)
+	if n := len(d.rex.args("session.new_window")); n != 2 {
+		t.Fatalf("nobody took over after the commander left: %d windows", n)
 	}
 }

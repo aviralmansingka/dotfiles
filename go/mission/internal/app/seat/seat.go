@@ -164,13 +164,23 @@ func (s *Seats) Find(session, kind, query string) (string, bool) {
 }
 
 func abandoned(r Rex, session, block string) bool {
+	restored, idle := shellIn(r, session, block)
+	return restored && idle
+}
+
+func restored(r Rex, session, block string) bool {
+	restored, _ := shellIn(r, session, block)
+	return restored
+}
+
+func shellIn(r Rex, session, block string) (restored, idle bool) {
 	v, e := r.Call("block.method", map[string]any{"session_id": session, "block_id": block, "method": "process"})
 	if e != nil {
-		return false
+		return false, false
 	}
 	child, _ := v["child"].(map[string]any)
 	front, _ := v["foreground"].(map[string]any)
-	return strings.HasPrefix(text(child["argv0"]), "-") && child["pid"] == front["pid"]
+	return strings.HasPrefix(text(child["argv0"]), "-"), child["pid"] == front["pid"]
 }
 
 func (s *Seats) Layout(session string) (map[string]any, error) {

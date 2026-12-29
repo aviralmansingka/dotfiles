@@ -10,6 +10,7 @@ import (
 	"mission.local/prototype/internal/app/harness"
 	"mission.local/prototype/internal/app/ledger"
 	"mission.local/prototype/internal/app/runs"
+	"mission.local/prototype/internal/app/seat"
 	"mission.local/prototype/internal/app/spend"
 	"mission.local/prototype/internal/domain/mission"
 	"mission.local/prototype/internal/ports/bus"
@@ -41,6 +42,13 @@ func cmdRevive(a Args, s *app) (any, error) {
 	woken, e := runs.Revived{}, error(nil)
 	if commander {
 		woken, e = runs.Waker{Agents: agents}.Commander(cwd, a.Get("project"))
+		if e == nil {
+			leave, err := seat.AttendCommander(seat.Spool(s.Store.Root(), a.Get("project")))
+			if err != nil {
+				return nil, err
+			}
+			defer leave()
+		}
 	} else {
 		woken, e = agents.Revival(profile, cwd)
 	}

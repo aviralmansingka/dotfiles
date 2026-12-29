@@ -61,6 +61,7 @@ type app struct {
 	Notes      bus.Memory
 	Dispatches func() bool
 	First      func(session, window string) error
+	Rename     func(kind, session, id, label string) error
 }
 
 func loadApp(vault, writer string) (*app, error) {
@@ -106,6 +107,10 @@ func newApp(store *missionstore.Store, writer string) *app {
 			_, e := rex.CLI{}.Run("window", "move", "-s", session, window, "--index", "1")
 			return e
 		},
+		Rename: func(kind, session, id, label string) error {
+			_, e := rex.CLI{}.Run(kind, "rename", "-s", session, id, label)
+			return e
+		},
 	}
 	a.Push = a.push
 	return a
@@ -142,7 +147,7 @@ func (s *app) seats() *seat.Seats {
 }
 
 func (s *app) commander() seat.Commander {
-	return seat.Commander{First: s.First, Checkout: func(slug string) string {
+	return seat.Commander{First: s.First, Rename: s.Rename, Checkout: func(slug string) string {
 		if repo, e := s.Store.Repo(slug); e == nil {
 			if cwd, e := s.worktree().CheckoutDir(repo, ""); e == nil {
 				return cwd
