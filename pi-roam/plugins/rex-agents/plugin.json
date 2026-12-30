@@ -1,0 +1,9 @@
+{
+  "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+  "name": "aviral.rex-agents",
+  "version": "0.1.0",
+  "title": "Rex agents",
+  "description": "Questions, agent profiles, delegation and live subagent status.",
+  "icon": "smart_toy",
+  "requires": ["pi.sessions", "pi.subagents", "pi.transcript", "pi.html-widgets"]
+}

@@ -3,5 +3,5 @@
 	"version": "0.1.0",
 	"title": "Rex tools",
 	"requires": ["pi.harness"],
-	"description": "Search and fetch the web, run Python, and control Chrome on the session machine."
+	"description": "Search and fetch the web and control Chrome on the session machine."
 }

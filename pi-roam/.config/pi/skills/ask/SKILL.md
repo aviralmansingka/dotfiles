@@ -5,6 +5,9 @@ description: Ask one interactive question in Pi Roam. Use for /ask, ask_user_que
 
 # Ask one question
 
+If `ask_user_question` is an offered tool, call it directly. It makes and shows the same form.
+Otherwise make the widget with the code below.
+
 Use the `simple` skill for all prompt text. Ask one question at a time.
 Do not ask for secrets. The session keeps the question and the answer.
 

@@ -10,9 +10,6 @@ const tools: Record<Name, [string, object]> = {
 		count: opt(int({ min: 1, max: 10 })),
 	})],
 	web_fetch: ["Extract text from an HTTP(S) page or PDF. No external reader fallback.", obj({ url: str() })],
-	python: ["Run Python with uv in the session folder. Returns stdout, stderr and exit code.", obj({
-		code: str({ min: 1 }), timeoutMs: opt(int({ min: 1000, max: 600000 })),
-	})],
 	chrome_launch: ["Start Chrome with the agent profile or list current tabs and their indices.", obj({
 		headless: opt(bool()), url: opt(str()),
 	})],
@@ -24,20 +21,16 @@ const tools: Record<Name, [string, object]> = {
 
 function tool(name: Name): CodeModeTool {
 	const [description, parameters] = tools[name];
-	const python = name === "python";
 	return {
 		name: agentTool(RexTools.name, name), description, parameters,
-		structuredOutputSchema: python ? obj({ stdout: str(), stderr: str(), exitCode: int() }) : str(),
+		structuredOutputSchema: str(),
 		async execute(args, { env }, context) {
 			if (!env) throw new Error("Rex tools require a session machine.");
-			const { code, timeoutMs = 120000 } = args as { code: string; timeoutMs?: number };
-			const command = python
-				? ["uv", "run", "python", "-c", code]
-				: ["sh", "-c", 'exec node "$HOME/dotfiles/pi-roam/plugins/rex-tools/run.mjs" "$@"', "rex", name, JSON.stringify(args)];
+			const command = ["sh", "-c", 'exec node "$HOME/dotfiles/pi-roam/plugins/rex-tools/run.mjs" "$@"', "rex", name, JSON.stringify(args)];
 			let stdout = "";
 			let stderr = "";
 			const result = await env.exec(command, {
-				timeout: python ? timeoutMs / 1000 : 90,
+				timeout: 90,
 				onOutput(text, _, { stream }) {
 					if (stream === "stdout") stdout = append(stdout, text);
 					else stderr = append(stderr, text);
@@ -45,7 +38,6 @@ function tool(name: Name): CodeModeTool {
 			}, context);
 			if (!result.ok) throw result.error;
 			const { exitCode } = result.value;
-			if (python) return answered({ stdout, stderr, exitCode });
 			if (exitCode) throw new Error(stderr || `${name} failed (${exitCode})`);
 			return answered(stdout);
 		},
@@ -61,5 +53,5 @@ function append(previous: string, chunk: string) {
 
 export default defineFacet((_, self) => {
 	switchedTools(self, RexTools, names.map(tool));
-	switchesTools(self, RexTools, { names, seed, description: "Rex: web search, web fetch, Python and Chrome." });
+	switchesTools(self, RexTools, { names, seed, description: "Rex: web search, web fetch and Chrome." });
 });
