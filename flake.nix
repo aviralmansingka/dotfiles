@@ -3,6 +3,7 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    azure-nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
     home-manager = {
       url = "github:nix-community/home-manager";
@@ -26,6 +27,7 @@
     {
       self,
       nixpkgs,
+      azure-nixpkgs,
       home-manager,
       sops-nix,
       rex,
@@ -36,6 +38,7 @@
       fleet = import ./nix/lib/fleet.nix {
         inherit
           nixpkgs
+          azure-nixpkgs
           home-manager
           sops-nix
           rex

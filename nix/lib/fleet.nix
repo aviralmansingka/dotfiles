@@ -1,5 +1,6 @@
 {
   nixpkgs,
+  azure-nixpkgs,
   home-manager,
   sops-nix,
   rex,
@@ -19,7 +20,7 @@ let
   modules = ../modules;
 
   crateArgs = {
-    inherit rataflowSrc;
+    inherit rataflowSrc azure-nixpkgs;
     rexFlake = rex;
   };
 

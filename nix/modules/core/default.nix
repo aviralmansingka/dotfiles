@@ -1,6 +1,7 @@
 {
   config,
   pkgs,
+  azure-nixpkgs,
   lib,
   rataflowSrc ? null,
   rexFlake,
@@ -115,6 +116,7 @@ in
           uv
           terraform
           awscli2
+          azure-nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system}.azure-cli
           openbao
           _1password-cli
           kubectl
