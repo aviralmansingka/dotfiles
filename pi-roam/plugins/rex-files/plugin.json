@@ -1,0 +1,6 @@
+{
+  "name": "aviral.files",
+  "version": "0.1.0",
+  "title": "Rex file discovery",
+  "description": "List folders and search project files without granting a shell to scouts."
+}

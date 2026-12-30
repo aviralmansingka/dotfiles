@@ -1,0 +1,168 @@
+{
+  "pi.layout.previous-tab": {
+    "remove": [
+      "mod+; ["
+    ],
+    "add": [
+      "ctrl+a p",
+      "ctrl+a shift+h"
+    ]
+  },
+  "pi.layout.next-tab": {
+    "remove": [
+      "mod+; ]"
+    ],
+    "add": [
+      "ctrl+a n",
+      "ctrl+a shift+l"
+    ]
+  },
+  "pi.layout.focus-left": {
+    "remove": [
+      "mod+; left"
+    ],
+    "add": [
+      "ctrl+a h"
+    ]
+  },
+  "pi.layout.focus-right": {
+    "remove": [
+      "mod+; right"
+    ],
+    "add": [
+      "ctrl+a l"
+    ]
+  },
+  "pi.layout.focus-up": {
+    "remove": [
+      "mod+; up"
+    ],
+    "add": [
+      "ctrl+a k"
+    ]
+  },
+  "pi.layout.focus-down": {
+    "remove": [
+      "mod+; down"
+    ],
+    "add": [
+      "ctrl+a j"
+    ]
+  },
+  "pi.layout.split-right": {
+    "remove": [
+      "mod+; \\"
+    ],
+    "add": [
+      "ctrl+a shift+\\"
+    ]
+  },
+  "pi.layout.split-down": {
+    "remove": [
+      "mod+; -"
+    ],
+    "add": [
+      "ctrl+a -"
+    ]
+  },
+  "pi.layout.zoom": {
+    "remove": [
+      "mod+; z"
+    ],
+    "add": [
+      "ctrl+a z"
+    ]
+  },
+  "pi.layout.close": {
+    "remove": [
+      "mod+; w"
+    ],
+    "add": [
+      "ctrl+a x",
+      "ctrl+a shift+7"
+    ]
+  },
+  "pi.layout.tab": {
+    "remove": [
+      "mod+; 1",
+      "mod+; 2",
+      "mod+; 3",
+      "mod+; 4",
+      "mod+; 5",
+      "mod+; 6",
+      "mod+; 7",
+      "mod+; 8",
+      "mod+; 9"
+    ],
+    "add": [
+      {
+        "key": "ctrl+a 1",
+        "args": 1
+      },
+      {
+        "key": "ctrl+a 2",
+        "args": 2
+      },
+      {
+        "key": "ctrl+a 3",
+        "args": 3
+      },
+      {
+        "key": "ctrl+a 4",
+        "args": 4
+      },
+      {
+        "key": "ctrl+a 5",
+        "args": 5
+      },
+      {
+        "key": "ctrl+a 6",
+        "args": 6
+      },
+      {
+        "key": "ctrl+a 7",
+        "args": 7
+      },
+      {
+        "key": "ctrl+a 8",
+        "args": 8
+      },
+      {
+        "key": "ctrl+a 9",
+        "args": 9
+      }
+    ]
+  },
+  "pi.terminals.new": {
+    "add": [
+      "ctrl+a c"
+    ]
+  },
+  "pi.sessions.rename": {
+    "add": [
+      "ctrl+a shift+4"
+    ]
+  },
+  "pi.sessions.switch": {
+    "add": [
+      "ctrl+a s",
+      "mod+s"
+    ]
+  },
+  "pi.commands.open": {
+    "add": [
+      "ctrl+a o",
+      "mod+o"
+    ]
+  },
+  "pi.coding.show-sidebar": {
+    "add": [
+      "ctrl+a b"
+    ]
+  },
+  "pi.coding.hide-sidebar": {
+    "add": [
+      "ctrl+a b"
+    ]
+  }
+}

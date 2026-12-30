@@ -84,8 +84,7 @@ in
         pinnedSource = "${webFetch}";
       }) webFetchTarget "pi/.pi/agent/extensions/web-fetch"
       // dotLink ".pi/agent/prompts" "pi/.pi/agent/prompts"
-      // dotLink ".config/pi/prompts/worktree.md" "pi-roam/.config/pi/prompts/worktree.md"
-      // dotLink ".config/pi/worktree.mjs" "pi-roam/.config/pi/worktree.mjs"
+      // dotLink ".config/pi" "pi-roam/.config/pi"
       // dotLink ".pi/agent/themes" "pi/.pi/agent/themes"
       // dotLink ".pi/agent/keybindings.json" "pi/.pi/agent/keybindings.json"
       // dotLink ".pi/agent/APPEND_SYSTEM.md" "pi/.pi/agent/APPEND_SYSTEM.md"

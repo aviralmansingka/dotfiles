@@ -1,0 +1,31 @@
+.transcript {
+	--semantic-color-background-canvas: #282828;
+	--semantic-color-background-surface: #32302f;
+	--semantic-color-background-fill-secondary: #3c3836;
+	--semantic-color-background-fill-secondary-hover: #45403d;
+	--semantic-color-background-fill-secondary-active: #504945;
+	--semantic-color-border-primary: #665c54;
+	--semantic-color-border-secondary: #504945;
+	--semantic-color-text-primary: #ebdbb2;
+	--semantic-color-text-on-secondary-fill: #ebdbb2;
+	--semantic-color-text-secondary: #928374;
+	--semantic-color-icon-primary: #f28534;
+	--semantic-color-icon-secondary: #928374;
+	--semantic-color-text-link: #80aa9e;
+	--semantic-color-text-warning: #fabd2f;
+	--semantic-color-text-positive: #b8bb26;
+	--semantic-color-text-negative: #f2594b;
+	--semantic-color-background-fill-secondary-positive: #353d25;
+	--semantic-color-background-fill-secondary-negative: #3d1f1f;
+	--semantic-color-text-on-secondary-fill-positive: #b8bb26;
+	--semantic-color-text-on-secondary-fill-negative: #f2594b;
+	color-scheme: dark;
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-block-size: 0;
+	min-inline-size: 0;
+	block-size: 100%;
+}

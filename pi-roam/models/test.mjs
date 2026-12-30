@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const run = (args, data) => JSON.parse(execFileSync(process.execPath,
+  [fileURLToPath(new URL('generate.mjs', import.meta.url)), ...args], { input: JSON.stringify(data) }));
+const base = file => JSON.parse(readFileSync(new URL(`../../pi/.pi/agent/${file}.json`, import.meta.url)));
+const cycle = run(['--cycle']);
+assert.deepEqual(cycle.map(c => `${c.provider}/${c.model}:${c.thinking}`), base('settings').enabledModels);
+const { providers } = run([]);
+assert.deepEqual(providers.openai, base('models').providers.openai);
+assert.deepEqual(Object.keys(providers), ['openai', 'opengateway']);
+assert.equal(providers.opengateway.apiKey, '$OPENGATEWAY_API_KEY');
+assert.equal(providers.opengateway.baseUrl, 'https://apis.opengateway.ai/v1');
+const fast = run(['--fast']).providers;
+assert.deepEqual(fast.opengateway, providers.opengateway);
+assert.deepEqual(Object.keys(fast.openai.modelOverrides), [cycle[0].model, cycle[2].model]);
+assert.equal(fast.openai.modelOverrides[cycle[0].model].samplingParams.service_tier, 'priority');
+const pins = { openai: 'subscription', opengateway: 'gateway' };
+const rows = cycle.map(({ provider, model }) => ({ provider: pins[provider] ?? 'untrusted', models: [{ model, thinkingLevels: ['high'] }] }));
+rows[0].models.push(...rows[2].models);
+rows[3].models.push(...rows[4].models);
+const next = current => run(['--next'], { pins, rows, current });
+const first = next(null);
+assert.equal(first.model, cycle[0].model);
+assert.equal(next(first).model, cycle[2].model);
+rows[3].models[0].thinkingLevels = ['medium'];
+const last = next(next(first));
+assert.equal(last.model, cycle[4].model);
+assert.deepEqual(next(last), first);
+pins['claude-code'] = 'trusted-bridge';
+rows[1].provider = pins['claude-code'];
+assert.deepEqual(next(first), { ...cycle[1], provider: pins['claude-code'] });

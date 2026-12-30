@@ -1,0 +1,9 @@
+{
+	"name": "aviral-rex-tools",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"keywords": ["pi-roam-plugin"],
+	"peerDependencies": {"@earendil-works/pi-roam": "^1.12.0"},
+	"scripts": {"test": "node --test test/*.test.mjs"}
+}

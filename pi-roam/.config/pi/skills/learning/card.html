@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Practice</title>
+<style>
+:root {color-scheme:light dark;--ink:light-dark(#086651,#80e7ca);accent-color:var(--ink)}
+body {margin:auto;max-width:40rem;padding:clamp(12px,4vw,32px);font:16px/1.55 system-ui;overflow-wrap:anywhere}
+h1 {font-size:1.45rem;line-height:1.25}
+small {color:var(--ink);font-weight:650;text-transform:uppercase;letter-spacing:.08em}
+p,article {white-space:pre-wrap}
+fieldset {border:none;margin:0;padding:0;min-width:0}
+label,button,textarea {display:flex;gap:.6rem;padding:.75rem;border:1px solid GrayText;border-radius:.65rem;margin:.5rem 0;font:inherit;cursor:pointer}
+label:has(:checked) {border-color:var(--ink);color:var(--ink)}
+input {flex:none;width:18px;height:18px;margin-top:4px}
+textarea {width:100%;box-sizing:border-box;resize:vertical;cursor:text}
+footer {display:flex;flex-wrap:wrap;gap:.5rem}
+button {margin:0;justify-content:center;flex:auto}
+button:first-child {background:var(--ink);color:Canvas;font-weight:650}
+</style>
+<small></small><h1></h1><article></article><p></p>
+<form><fieldset><div></div><textarea rows="6"></textarea><footer></footer></fieldset></form>
+<p role="status"></p>
+<script type="application/json" id="card">__CARD__</script>
+<script>
+const find = selector => document.querySelector(selector)
+const {kind,title,body,details,options=[],multiSelect} = JSON.parse(find('#card').textContent)
+find('small').textContent = kind
+find('h1').textContent = title
+find('article').textContent = body
+find('p').textContent = details || ''
+const fields = find('fieldset'), editor = find('textarea'), notice = find('[role=status]')
+const quiz = kind === 'quiz', practice = kind === 'problem'
+fields.hidden = !['quiz','problem','explain'].includes(kind)
+const choices = options.map(option => {
+  const row = document.createElement('label'), input = document.createElement('input')
+  input.type = multiSelect ? 'checkbox' : 'radio'
+  input.name = 'answer'
+  row.append(input, option)
+  find('div').append(row)
+  return input
+})
+editor.placeholder = quiz ? 'Give your reasons (optional).' : practice ? 'Show your work.' : 'Type your answer.'
+editor.setAttribute('aria-label',editor.placeholder)
+if (quiz) editor.rows = 3
+const actions = practice ? {answered:'Submit',hint:'Give me a hint',stop:'Stop'} :
+  {answered:'Submit',dontKnow:'I do not know',tooHard:'Make it easier',cancelled:'Cancel'}
+for (const [value,text] of Object.entries(actions)) {
+  const button = document.createElement('button')
+  button.value = value
+  button.textContent = text
+  find('footer').append(button)
+}
+find('form').onsubmit = async event => {
+  event.preventDefault()
+  if (fields.disabled || fields.hidden) return
+  const status = event.submitter?.value || 'answered'
+  const selected = choices.flatMap((input,i) => input.checked ? [i+1] : [])
+  const text = editor.value.trim()
+  if (status === 'answered' && !(quiz ? selected.length : text)) {
+    notice.textContent = quiz ? 'Select an answer.' : 'Type your answer.'
+    return
+  }
+  fields.disabled = true
+  notice.textContent = 'Sending…'
+  try {
+    await pi.send({status,selected,text})
+    notice.textContent = 'Sent to chat.'
+    fields.disabled = !practice || status === 'stop'
+  } catch {
+    fields.disabled = false
+    notice.textContent = 'Cannot send. Try again or reply in chat.'
+  }
+}
+</script>
+</html>

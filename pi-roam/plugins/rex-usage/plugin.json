@@ -1,0 +1,7 @@
+{
+  "name": "rex.usage",
+  "version": "0.1.0",
+  "title": "Rex usage",
+  "description": "Show conversation tokens and session cost below the composer. Select Usage for model, tool and agent details.",
+  "requires": ["pi.sessions", "pi.transcript"]
+}

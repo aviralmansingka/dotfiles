@@ -1,0 +1,7 @@
+{
+  "name": "aviral.rex-floats",
+  "title": "Rex Floats",
+  "description": "Cycle through native subagent conversations in a floating pane.",
+  "version": "0.1.0",
+  "requires": ["pi.sessions", "pi.subagents", "pi.transcript"]
+}

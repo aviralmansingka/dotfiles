@@ -7,7 +7,7 @@ function git(...args) {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trimEnd();
 }
 
-function open(topic, base = 'main') {
+function open(topic, base = 'main', cleanup = false, confirmation) {
   const root = realpathSync(git('rev-parse', '--show-toplevel'));
   const trees = git('worktree', 'list', '--porcelain', '-z').split('\0\0').map(record => {
     const [path, ...fields] = record.split('\0');
@@ -15,6 +15,7 @@ function open(topic, base = 'main') {
   });
   const primary = trees[0].path;
   if (root !== realpathSync(primary)) {
+    if (cleanup) throw Error('Run cleanup from the primary checkout');
     return { path: root, branch: git('branch', '--show-current') || 'HEAD', status: 'linked' };
   }
   const raw = topic?.trim().toLowerCase() || '';
@@ -39,8 +40,22 @@ function open(topic, base = 'main') {
         git('-C', path, 'rev-parse', '--path-format=absolute', '--git-common-dir') !== git('rev-parse', '--path-format=absolute', '--git-common-dir')) {
       throw Error(`Stale or unexpected checkout: ${path}`);
     }
-    return { branch, path, status: 'reuse' };
+    if (!cleanup) return { branch, path, status: 'reuse' };
+    if (git('config', '--local', '--get', '--default', 'no', `branch.${branch}.roamManaged`) !== 'yes') {
+      throw Error('Only Roam-created branches can be removed');
+    }
+    if (git('-C', path, 'status', '--porcelain', '--ignored', '--untracked-files=normal')) {
+      throw Error('Worktree contains changes, untracked or ignored files');
+    }
+    const commit = git('show-ref', '--verify', '--hash', ref);
+    git('merge-base', '--is-ancestor', commit, 'refs/heads/main');
+    if (!confirmation) return { branch, path, commit, status: 'preview' };
+    if (confirmation !== commit) throw Error('Branch changed since preview');
+    git('worktree', 'remove', path);
+    git('branch', '-d', '--', branch);
+    return { branch, path, commit, status: 'removed' };
   }
+  if (cleanup) throw Error('No checkout to remove');
   if (existsSync(path)) throw Error(`Destination exists: ${path}`);
   if (exists) git('worktree', 'add', path, branch);
   else {
@@ -48,12 +63,14 @@ function open(topic, base = 'main') {
     const commit = git('show-ref', '--verify', '--hash', `refs/heads/${base}`);
     git('worktree', 'add', '-b', branch, path, commit);
     git('config', '--local', key, 'pi-worktree');
+    git('config', '--local', `branch.${branch}.roamManaged`, 'yes');
   }
   return { branch, path, status: exists ? 'reopen' : 'create' };
 }
 
 try {
-  console.log(JSON.stringify(open(...process.argv.slice(2))));
+  const [arg, value, commit] = process.argv.slice(2);
+  console.log(JSON.stringify(arg === '--cleanup' ? open(value, 'main', true, commit) : open(arg, value)));
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

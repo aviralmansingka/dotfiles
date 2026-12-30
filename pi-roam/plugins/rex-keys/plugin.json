@@ -1,0 +1,7 @@
+{
+  "name": "aviral.rex-keys",
+  "version": "0.1.0",
+  "title": "Rex keys",
+  "description": "Use Ctrl+A to control Pi Roam panes and tabs with Rex shortcuts.",
+  "requires": ["pi.layout", "pi.commands"]
+}
