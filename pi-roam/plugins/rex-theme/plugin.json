@@ -1,9 +1,9 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "rex.theme",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"title": "Rex Theme",
-	"description": "Adds a Gruvbox Material transcript pane with native Pi tool cards.",
+	"description": "Apply Gruvbox Material and JetBrainsMono Nerd Font Mono across Pi Roam.",
 	"icon": "terminal",
 	"requires": ["pi.transcript"]
 }
