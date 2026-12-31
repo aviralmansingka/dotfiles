@@ -7,4 +7,7 @@
 - Tools to emit cards, dispatch and steer crewmates, show the crew and land a branch.
 - First-mate protocol, crewmate brief and git worktree support.
 - Cards deck app, card form, task page, Home tile and Coding rail count.
-- Server, tool and page tests.
+- Merge approval bound to the task, repository, branch and reviewed commit.
+- Task `waiting` status and `card` link while a decision is open.
+- Atomic dispatch with model check and task restore after a failed spawn.
+- 31 server and harness tests and 9 Chrome page tests.

@@ -6,6 +6,7 @@ import {
 	arr,
 	bool,
 	editor,
+	first,
 	type IdOf,
 	invalid,
 	method,
@@ -153,6 +154,19 @@ export type CardInput = {
 	actions?: { id: string; label: string; detail?: string; danger?: boolean; declines?: boolean; default?: boolean }[];
 };
 
+/** What is wrong with a card's actions, in words the model can act on; `undefined`: nothing. */
+export function cardActionsProblem(actions: CardInput["actions"]): string | undefined {
+	if (actions === undefined || actions.length === 0) return undefined;
+	if (actions.length !== 2 && actions.length !== 3) return "a decision has 2 or 3 actions; a note has none";
+	if (new Set(actions.map(({ id }) => id)).size !== actions.length) return "each action needs an id of its own";
+	if (actions.some(({ id }) => id.trim() === "" || id.trim() !== id))
+		return "each action needs a nonblank id without surrounding spaces";
+	if (actions.some(({ label }) => label.trim() === "")) return "each action needs a label that says what follows";
+	if (actions.some(({ label }) => label.length > 120)) return "a label has at most 120 characters: use `detail`";
+	if (actions.filter((action) => action.default === true).length !== 1) return "mark exactly one default action";
+	return undefined;
+}
+
 /** The only answer to a note. */
 export const NOTE_ACTION = "ok";
 
@@ -173,6 +187,12 @@ export const Card = infinitaryPlugin.request("card", {
 		actions: opt(arr(CardAction, { max: 6 })),
 	}),
 	answer: obj({ action: opt(str({ max: 64 })), reply: opt(str({ max: 4000 })) }),
+	// The server also checks raises from other trusted worker tools, not only our gate.
+	resolve: ({ actions }) => {
+		const problem = cardActionsProblem(actions);
+		if (problem) throw invalid("args", `actions: ${problem}`, { message: messages.message("invalidDecision") });
+		return first();
+	},
 	validateAnswer: ({ actions }, { action }) => {
 		if (actions?.length ? !actions.some((choice) => choice.id === action) : action !== NOTE_ACTION)
 			throw invalid("args", "Choose one of the actions on the card.", {

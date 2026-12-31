@@ -25,21 +25,21 @@ An Infinitary-style studio in Pi Roam (plugin `aviral.infinitary`).
 | `infinitary_crew_status` | all | See each crewmate's state. Do not poll with it. |
 | `infinitary_dispatch` | main only | Send a crewmate to do a task. |
 | `infinitary_steer_crew` | main only | Send a crewmate new facts, a correction or an answer. |
-| `infinitary_land` | main only | Merge a task's branch after the captain chooses to merge. |
+| `infinitary_land` | main only | Merge a task's branch after the captain clicks Merge. |
 
 The three task tools are in the Code Mode namespace `aviral__infinitary__task`.
 
-A crewmate gets the task namespace, `infinitary_emit_card`, `read`, `write`, `edit` and `bash`.
-It gets only the tools that the session offers. `infinitary_dispatch` accepts a different `tools` list.
-The brief tells the crewmate to stay in its worktree, commit, prove the result and raise one card.
-The crewmate does not merge or push.
+By default, a crewmate gets the task namespace, `infinitary_emit_card`, `infinitary_crew_status`,
+`read`, `write`, `edit` and `bash`. It gets only the tools that the session offers.
+A custom `tools` list must include the task namespace, `infinitary_emit_card`, `read` and `bash`.
+The crewmate commits its work and raises its own card. It does not merge or push.
 
 ## Cards
 
 A card is one of two types:
 
-- **Decision:** 2 or 3 actions, at most one marked as default. The protocol requires exactly one.
-- **Note:** no actions. You acknowledge it with **Got it**.
+- **Decision:** 2 or 3 actions with unique ids and exactly one default.
+- **Note:** no actions. It offers only **Got it**.
 
 `infinitary_emit_card` works like this:
 
@@ -47,7 +47,12 @@ A card is one of two types:
 2. A decision parks the calling turn until the captain answers or declines.
 3. The asking agent receives `{ request, status, action?, reply? }`.
 
+A typed reply goes only with a chosen action. **Decline** sends no text.
 A `declined`, `expired` or `closed` status is not a yes. The agent continues without that choice.
+
+While a decision is open on a task, the task status is `waiting`. Its `card` field holds the request id.
+When the asking call receives the result, it clears `card`. It restores the previous status if the status is still `waiting`.
+A task has at most one open decision. Notes do not park or link to a task.
 
 The card body is semantic HTML. The page draws only known tags and attributes.
 It drops scripts, styles, forms, frames and SVG. Links must use `http`, `https` or `mailto`.
@@ -64,16 +69,28 @@ Images must be PNG, JPEG, GIF or WebP `data:` URLs.
 
 One task has one crewmate and one branch with its worktree.
 
-```text
-task → worktree.mjs → branch task/<key>-<slug> → crewmate → card → land
-```
+`~/.config/pi/worktree.mjs` makes the branch `task/<key>-<slug>`. The worktree is at
+`~/.local/share/rex/worktrees/<repo>/task-<key>-<slug>`.
+The task records the branch, worktree, crewmate, model (also an inherited one) and repository.
 
-The worktree is at `~/.local/share/rex/worktrees/<repo>/task-<key>-<slug>`.
-The task records the branch, worktree, crewmate, model and repository.
+`infinitary_dispatch` accepts only `backlog` or `queued` tasks. It claims the task before the spawn,
+so one task cannot get two crews. It checks that the provider offers a requested model.
+If the spawn fails, it restores the task fields and keeps the worktree.
 
-`infinitary_land` merges the branch into the default branch with `--no-ff`. It does not push.
+### Merge approval
+
+`infinitary_land` succeeds only after the captain chooses Merge:
+
+1. The crewmate commits, then raises a decision for the task.
+2. The decision has an action with id `merge` and a label that starts with **Merge**.
+3. The card shows the branch and commit below the actions.
+4. You click **Merge**. A typed reply is not approval.
+
+The approval applies to that task, repository, branch and commit, in that session only.
+If the branch gets a new commit, the crewmate must raise a new decision.
+
+The merge goes into the default branch with `--no-ff`. It does not push.
 It refuses a dirty repository or worktree, a different checked-out branch, or a merge conflict.
-The protocol permits it only after you choose **Merge** on a card. The tool does not check this.
 
 ## Requirements
 
@@ -83,11 +100,11 @@ The protocol permits it only after you choose **Merge** on a card. The tool does
 
 ## Known limits
 
-- If you stop a parked `infinitary_emit_card` call, its card stays open on the deck.
+- If you stop a parked `infinitary_emit_card` call, its card can stay open and the task stays
+  `waiting`. Decline the stale card. Then set `card` to `""` and `status` to `idle` with
+  `aviral__infinitary__task__update`.
 - A parked decision holds the asking agent's turn while the card waits.
-- A declined card returns no reply text to the agent, although the form sends it as the reason.
-- A card has no thread. The only text back is the answer's reply.
-- A new card does not set the task's `card` field. An agent must set it to link the task page.
+- A card has no thread. The only text back is the reply with a chosen action.
 - No project setting permits a merge without a question.
 - This is the core only: first mate, tasks, crewmates, cards and deck. It does not include the
   automations, memory or browser of the full Infinitary app.
@@ -115,7 +132,7 @@ npm run test:page
 | `web.tsx`, `web-messages.ts`, `*.module.css` | Page contributions, texts and styles. |
 | `card-form.tsx`, `deck-app.tsx`, `deck-data.ts` | Card form, deck app and card order. |
 | `task-view.tsx`, `rail.tsx`, `home-tile.tsx` | Task page, rail count and Home tile. |
-| `test/` | Server, tool and page tests. |
+| `test/` | 31 server and harness tests, 9 Chrome page tests. |
 
 ## Credits
 

@@ -41,6 +41,7 @@ import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/ser
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	callAnswer,
+	callsAnswer,
 	ids,
 	owner,
 	type PagePerson,
@@ -62,7 +63,7 @@ import {
 	projectKey,
 	TASK_NAMESPACE,
 } from "../tools.ts";
-import { gitMerge, parseWorktree, primaryCheckout, slugify, worktreeTopic } from "../worktree.ts";
+import { branchTip, gitMerge, parseWorktree, primaryCheckout, slugify, worktreeTopic } from "../worktree.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -76,6 +77,7 @@ describe("names", () => {
 	});
 
 	it("makes a topic the worktree helper takes, whatever the title holds", () => {
+		assert.equal(worktreeTopic("WEB-12", "fixx"), "task/web-12-fixx");
 		assert.equal(worktreeTopic("WEB-12", "Fix login"), "task/web-12-fix-login");
 		assert.equal(worktreeTopic("WEB-12", "fix/Login loop"), "fix/web-12-login-loop");
 		assert.equal(worktreeTopic("WEB-12", "and/or $(rm -rf /)"), "task/web-12-and-or-rm-rf");
@@ -84,7 +86,7 @@ describe("names", () => {
 
 	it("takes project keys of 2 to 6 letters or digits, in capitals", () => {
 		assert.equal(projectKey(" web "), "WEB");
-		for (const wrong of ["w", "toolong", "a-b", ""]) assert.throws(() => projectKey(wrong), /2 to 6/);
+		for (const wrong of ["w", "toolong", "a-b", "ßa", ""]) assert.throws(() => projectKey(wrong), /2 to 6/);
 	});
 
 	it("reads only a whole answer of the worktree helper", () => {
@@ -107,12 +109,14 @@ describe("a card's actions", () => {
 		assert.equal(cardActionsProblem(undefined), undefined);
 		assert.equal(cardActionsProblem([]), undefined);
 		assert.equal(cardActionsProblem([action("a", { default: true }), action("b")]), undefined);
-		assert.equal(cardActionsProblem([action("a"), action("b"), action("c")]), undefined);
+		assert.equal(cardActionsProblem([action("a", { default: true }), action("b"), action("c")]), undefined);
 		assert.match(cardActionsProblem([action("a")])!, /2 or 3/);
 		assert.match(cardActionsProblem(["a", "b", "c", "d"].map((id) => action(id)))!, /2 or 3/);
 	});
 
-	it("have ids of their own, one default at most, and labels within 120 characters", () => {
+	it("have ids of their own, one default, and labels within 120 characters", () => {
+		assert.match(cardActionsProblem([action("a"), action("b")])!, /exactly one default/);
+		assert.match(cardActionsProblem([action(" "), action("b")])!, /nonblank id/);
 		assert.match(cardActionsProblem([action("a"), action("a")])!, /id of its own/);
 		assert.match(cardActionsProblem([action("a", { default: true }), action("b", { default: true })])!, /default/);
 		assert.match(cardActionsProblem([action("a"), action("b", { label: "x".repeat(121) })])!, /120/);
@@ -210,6 +214,16 @@ describe("landing", () => {
 		rmSync(join(repo, "b.txt"));
 		git("checkout", "task/web-1-x");
 		await assert.rejects(land(), /not main/);
+	});
+
+	it("rejects a branch that changed after review", async () => {
+		const branch = "task/web-1-x";
+		const approvedCommit = await branchTip(repo, branch);
+		git("checkout", branch);
+		commit("a.txt", "not reviewed");
+		git("checkout", "main");
+		await assert.rejects(gitMerge({ repo, branch, message: "Merge", approvedCommit }), /changed since review/);
+		assert.equal(readFileSync(join(repo, "a.txt"), "utf8"), "one\n");
 	});
 
 	it("aborts a merge that conflicts, and leaves the repo as it was", async () => {
@@ -370,6 +384,23 @@ describe("with an agent", () => {
 		assert.deepEqual(JSON.parse(answer!), { request: id, status: "resolved", action: "merge", reply: "Go" });
 	});
 
+	it("keeps separate requests for two calls in one model turn", async () => {
+		const session = await sessionWith([
+			callsAnswer(
+				["First", "Second"].map((title) => ({ tool: "infinitary_emit_card", args: { ...DECISION, title } })),
+			),
+		]);
+		await send(session);
+		const ids = new Set<RequestId>();
+		for (let i = 0; i < 2; i++) {
+			const id = await card();
+			ids.add(id);
+			await request(id, (held, ctx) => held.decline!({}, ctx));
+		}
+		assert.equal(ids.size, 2);
+		assert.deepEqual(new Set((await results(session)).map((text) => JSON.parse(text).request)), ids);
+	});
+
 	it("answers a decline as no choice", async () => {
 		const session = await sessionWith([callAnswer("infinitary_emit_card", DECISION)]);
 		await send(session);
@@ -427,9 +458,20 @@ describe("with an agent", () => {
 				return { project: at.workspace, task: made.thing };
 			}, context);
 
-			const session = await sessionWith([callAnswer("infinitary_dispatch", { task })], project);
+			const session = await sessionWith(
+				[
+					callAnswer("infinitary_dispatch", { task, tools: ["read"] }),
+					callAnswer("infinitary_dispatch", { task, model: "missing" }),
+					callAnswer("infinitary_dispatch", { task }),
+					callAnswer("infinitary_dispatch", { task }),
+				],
+				project,
+			);
 			await send(session);
-			const [sent] = await results(session);
+			const [missing, unavailable, sent, duplicate] = await results(session);
+			assert.match(missing!, /crew brief requires/);
+			assert.match(unavailable!, /not available/);
+			assert.match(duplicate!, /steer|still working/);
 			const copy = join(home, ".local", "share", "rex", "worktrees", "site", "task-web-1-fix-login");
 			const { tools, ...rest } = JSON.parse(sent!);
 			assert.deepEqual(rest, {
@@ -443,19 +485,67 @@ describe("with an agent", () => {
 			assert.equal(git(copy, "branch", "--show-current"), rest.branch);
 
 			writeFileSync(join(copy, "login.ts"), "export {};\n");
-			const early = await sessionWith([callAnswer("infinitary_land", { task })], project);
+			const land = callAnswer("infinitary_land", { task });
+			const decision = callAnswer("infinitary_emit_card", { ...DECISION, task });
+			const early = await sessionWith([land, decision, land], project);
 			await send(early);
-			assert.match((await results(early))[0]!, /working copy .* has uncommitted changes/);
+			const answerMerge = async () => {
+				const id = await card();
+				await asCaptain(async (ctx) => {
+					const held = withTicks(await ctx.get(TaskKind.contract, { workspace: project, thing: task }), "read")!;
+					await until(held.card, (value) => value === id, within("the open card on the task", ctx));
+					assert.equal(held.status.value, "waiting");
+					assert.equal(held.model.value, "faux-1");
+				});
+				await request(id, async (held, ctx) => {
+					const input = (await held.read!({}, ctx)).input;
+					assert.match(JSON.stringify(input), new RegExp(git(copy, "rev-parse", "HEAD")));
+					await held.answer!({ answer: { action: "merge" } }, ctx);
+				});
+			};
+			await answerMerge();
+			const [denied, , dirty] = await results(early);
+			assert.match(denied!, /Merge choice/);
+			assert.match(dirty!, /working copy .* has uncommitted changes/);
 			git(copy, "add", ".");
 			git(copy, "commit", "-m", "fix login");
-			const landing = await sessionWith([callAnswer("infinitary_land", { task })], project);
+			// A real restricted crewmate raises the card; only the main conversation lands it.
+			const provider = await testModelProvider(
+				t,
+				{
+					workspace: project,
+					by: captain,
+					name: "Review crew",
+					script: [
+						callAnswer("codemode", {
+							code: `const {tasks}=await tools.aviral__infinitary__task__list({}); await tools.aviral__infinitary__task__update({task:tasks[0].task,status:"idle"});`,
+						}),
+						callAnswer("infinitary_crew_status", {}),
+						decision,
+						"Reviewed",
+					],
+				},
+				context,
+			);
+			const review = callAnswer("codemode", {
+				code: `return await tools.pi__subagents__tools__spawn(${JSON.stringify({ name: "review", task: "Review", location: { folder: copy }, tools: CREW_TOOLS, model: { provider, model: "faux-1", thinking: "off" }, wait: true })});`,
+			});
+			const state = callAnswer("codemode", {
+				code: "return (await tools.aviral__infinitary__task__list({})).tasks[0].status",
+			});
+			const landing = await sessionWith([land, review, state, land], project);
 			await send(landing);
-			const [landed] = await results(landing);
+			await answerMerge();
+			const [noApproval, report, afterReview, landed] = await results(landing);
+			assert.match(afterReview!, /idle/);
+			assert.match(report!, /Reviewed/);
+			assert.match(noApproval!, /Merge choice/);
 			assert.equal(JSON.parse(landed!).into, "main");
 			assert.equal(git(repo, "log", "-1", "--format=%s"), "Merge WEB-1: Fix login");
 			assert.ok(existsSync(join(repo, "login.ts")));
 			const status = await asCaptain(async (ctx) => {
 				const held = await ctx.get(TaskKind.contract, { workspace: project, thing: task });
+				assert.equal(withTicks(held, "read")!.card.value, "");
 				return withTicks(held, "read")!.status.value;
 			});
 			assert.equal(status, "done");

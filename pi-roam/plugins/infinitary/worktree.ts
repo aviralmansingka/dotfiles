@@ -179,9 +179,13 @@ export async function gitMerge({
 		throw new Error(`${branch} has nothing to merge: ${into} already contains it`);
 	const merged = await run("git", ["merge", "--no-ff", "--commit", "-m", message, ref], repo);
 	if (!merged.ok) {
-		// The checks above found no merge under way, so what is left is this one's.
-		const aborted = await run("git", ["merge", "--abort"], repo);
-		const after = aborted.ok ? "The merge was aborted." : `git merge --abort: ${aborted.text}`;
+		// Another land may have taken the index since the clean check. Never abort a different merge.
+		const head = await run("git", ["rev-parse", "--verify", "MERGE_HEAD"], repo);
+		let after = "";
+		if (head.ok && head.stdout === ref) {
+			const aborted = await run("git", ["merge", "--abort"], repo);
+			after = aborted.ok ? "The merge was aborted." : `git merge --abort: ${aborted.text}`;
+		}
 		throw new Error(`${branch} does not merge into ${into}. ${after}\n${merged.text}`);
 	}
 	return { into, commit: await git(repo, ["rev-parse", "HEAD"], "can't read the merge commit") };

@@ -133,6 +133,14 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			update: ({ task, ...changes }, ctx) =>
 				self.tx(async (tx) => {
 					validate(changes);
+					// One link per task: a second decision must not steal it, even in a parallel tool call.
+					if (changes.card && changes.status === "waiting") {
+						const current = await tx.get(tasks, { task });
+						if (current?.card && current.card !== changes.card)
+							throw invalid("args", `${current.key} already has an open decision`, {
+								message: messages.message("openDecision"),
+							});
+					}
 					// Reserve the task in this transaction, before spawn: even two sessions cannot both claim it.
 					if (changes.status === "working" && changes.crew && changes.worktree) {
 						const current = await tx.get(tasks, { task });

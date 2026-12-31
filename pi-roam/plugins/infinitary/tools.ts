@@ -18,6 +18,7 @@ import {
 	opt,
 	type PiRoamPrincipal,
 	type RequestId,
+	SessionRequestWrites,
 	type Static,
 	str,
 	ThingPlace,
@@ -51,6 +52,7 @@ import {
 	CardAction,
 	type CardAnswer,
 	type CardInput,
+	cardActionsProblem,
 	TASK_PRIORITIES,
 	TASK_RIGORS,
 	TASK_STATUS,
@@ -92,12 +94,6 @@ async function nested<T>(api: ToolExecutionApi, name: string, args: JsonObject, 
 	}
 	// The tool's own schema checked the value: `T` is what that schema gives.
 	return result.structuredOutput as T;
-}
-
-/** `value` without its fields left undefined: a wire object has none. */
-function given<T extends object>(value: T): { [K in keyof T]: Exclude<T[K], undefined> } {
-	const kept = Object.entries(value).filter(([, field]) => field !== undefined);
-	return Object.fromEntries(kept) as { [K in keyof T]: Exclude<T[K], undefined> };
 }
 
 /** A project's key as tasks carry it: 2 to 6 letters or digits, in capitals. */
@@ -208,22 +204,21 @@ function list() {
 				const rows = await taskRows(ctx, workspace);
 				return rows.flatMap(({ task, name, ref }) => {
 					const read = withTicks(ref, "read");
-					return read
-						? [
-								{
-									task,
-									key: read.key.value,
-									title: name,
-									project: read.project.value,
-									status: read.status.value,
-									priority: read.priority.value,
-									parent: read.parent.value,
-									crew: read.crew.value,
-									branch: read.branch.value,
-									card: read.card.value,
-								},
-							]
-						: [];
+					if (!read) return [];
+					return [
+						{
+							task,
+							key: read.key.value,
+							title: name,
+							project: read.project.value,
+							status: read.status.value,
+							priority: read.priority.value,
+							parent: read.parent.value,
+							crew: read.crew.value,
+							branch: read.branch.value,
+							card: read.card.value,
+						},
+					];
 				});
 			}, context);
 			return answered({
@@ -328,18 +323,7 @@ export function crewTools() {
 	return [emitCard(), dispatch(), steerCrew(), crewStatus(), land()];
 }
 
-/** What is wrong with a card's actions, in words the model can act on; `undefined`: nothing. */
-export function cardActionsProblem(actions: CardInput["actions"]): string | undefined {
-	if (actions === undefined || actions.length === 0) return undefined;
-	if (actions.length !== 2 && actions.length !== 3) return "a decision has 2 or 3 actions; a note has none";
-	if (new Set(actions.map(({ id }) => id)).size !== actions.length) return "each action needs an id of its own";
-	if (actions.some(({ id }) => id.trim() === "" || id.trim() !== id))
-		return "each action needs a nonblank id without surrounding spaces";
-	if (actions.some(({ label }) => label.trim() === "")) return "each action needs a label that says what follows";
-	if (actions.some(({ label }) => label.length > 120)) return "a label has at most 120 characters: use `detail`";
-	if (actions.filter((action) => action.default === true).length !== 1) return "mark exactly one default action";
-	return undefined;
-}
+export { cardActionsProblem } from "./contract.ts";
 
 /** What a call of the card tool raised, kept with the call: the request, and a digest of the arguments it asked with. */
 type Raised = { readonly request: RequestId; readonly asked: string };
@@ -380,7 +364,7 @@ const Approvals = defineDoc<{ tasks: Record<string, Approval> }>({
 type About = { task: string; priority?: string; id?: TaskId; status?: string; review?: Approval };
 const ABOUT = infinitaryPlugin.id("about");
 async function cardTask(named: string, actions: CardInput["actions"], ctx: Ctx<PiRoamPrincipal>): Promise<About> {
-	const key = named.trim().toUpperCase();
+	const key = named.trim().replace(/[a-z]/g, (letter) => letter.toUpperCase());
 	const found = KEY.test(key)
 		? (await taskRows(ctx)).find(({ ref }) => withTicks(ref, "read")?.key.value === key)
 		: { task: named.trim() as TaskId, ref: await getThing(TaskKind, named.trim() as TaskId, ctx) };
@@ -389,6 +373,7 @@ async function cardTask(named: string, actions: CardInput["actions"], ctx: Ctx<P
 	if (!read) throw invalid("args", `Cannot read task ${named}`);
 	const about: About = { task: read.key.value, priority: read.priority.value };
 	if (!actions?.length || !withTicks(found.ref, "write")) return about;
+	if (read.card.value) throw invalid("args", `${key} already has a decision open: ${read.card.value}`);
 	about.id = found.task;
 	about.status = read.status.value;
 	const repo = read.repo.value;
@@ -413,14 +398,22 @@ async function settleTask(
 		if (action === "merge" && review) approvals[id] = review;
 		else delete approvals[id];
 	}, context);
-	await chord(async (ctx) => {
-		const task = await getThingWith(TaskKind, id, "write", ctx);
-		if (task.card.value === request)
-			await task.update(
-				{ card: "", ...(task.status.value === "waiting" ? { status: about.status ?? "idle" } : {}) },
-				ctx,
-			);
-	}, context);
+	// An archived or removed task must not swallow the captain's answer.
+	try {
+		await chord(async (ctx) => {
+			const task = await getThingWith(TaskKind, id, "write", ctx);
+			if (task.card.value === request)
+				await task.update(
+					{ card: "", ...(task.status.value === "waiting" ? { status: about.status ?? "idle" } : {}) },
+					ctx,
+				);
+		}, context);
+	} catch (error) {
+		api.diagnostic({
+			severity: "warn",
+			message: `${about.task}: card settled but task link could not be cleared: ${String(error)}`,
+		});
+	}
 }
 
 /**
@@ -447,23 +440,33 @@ export const CARD_GATE = hook(ToolTask, {
 		}
 		const invocation = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
 		let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
+		let about = await api.memo<About>(ABOUT, context);
 		try {
-			const { task } = input;
-			const about =
-				task === undefined
-					? undefined
-					: ((await api.memo<About>(ABOUT, context)) ??
-						(await api.memo<About>(
-							ABOUT,
-							await chord((ctx) => cardTask(task, input.actions, ctx), context),
-							context,
-						)));
-			const details = about ? given({ task: about.task, priority: input.priority ?? about.priority }) : {};
+			if (!about && input.task !== undefined) {
+				const named = input.task;
+				const current = await chord((ctx) => cardTask(named, input.actions, ctx), context);
+				about = await api.memo<About>(ABOUT, current, context);
+			}
+			if (about) {
+				input.task = about.task;
+				if (input.priority === undefined && about.priority) input.priority = about.priority;
+				// Show the actual source even if the agent omitted it. Details render as text, not agent HTML.
+				if (about.review && input.actions) {
+					const { branch, commit } = about.review;
+					input.actions = input.actions.map((choice) => {
+						if (choice.id !== "merge") return choice;
+						const detail = [choice.detail, `${branch} @ ${commit}`].filter(Boolean).join(" · ");
+						if (detail.length > 600)
+							throw invalid("args", "Shorten the Merge detail to leave room for the reviewed branch and commit");
+						return { ...choice, detail };
+					});
+				}
+			}
 			receipt = await raiseAsAgents(
 				Card,
 				// The task's priority, unless the call gives one; its key, also when the call gives its id.
 				{
-					input: { ...input, ...details },
+					input,
 					why: why ?? "Waiting on the captain",
 				},
 				withRequestInvocation(invocation, context),
@@ -476,8 +479,19 @@ export const CARD_GATE = hook(ToolTask, {
 		if (before === undefined) await api.memo<Raised>(RAISED, { request: receipt.request, asked }, context);
 		if (!decision) return undefined;
 		if (before === undefined && receipt.status === "open") {
-			const about = await api.memo<About>(ABOUT, context);
-			if (about?.id) await patchTask(about.id, { card: receipt.request, status: "waiting" }, context);
+			if (about?.id) {
+				try {
+					await patchTask(about.id, { card: receipt.request, status: "waiting" }, context);
+				} catch (error) {
+					// No parked caller will receive this answer if the hook fails. Withdraw instead of leaving a live card.
+					await chord(async (ctx) => {
+						if (ctx.principal?.kind !== "worker") throw error;
+						const writes = await ctx.get(SessionRequestWrites, { session: ctx.principal.session });
+						await writes.withdraw({ request: receipt.request }, ctx);
+					}, context);
+					throw error;
+				}
+			}
 		}
 		if (receipt.status !== "open" && receipt.status !== "resolved") {
 			// Ended with no wake to come (the session was archived while it waited): answered now, never parked for good.
@@ -501,7 +515,8 @@ function emitCard() {
 			"Status declined, expired or closed means no choice was made: go on without it, and never take it as a yes. A note " +
 			"has no actions: a finished result the captain should see; it answers at once with status open. `title` is the " +
 			"ask in one line; `body` is semantic HTML with the evidence; `task` is the task's key (WEB-12) or " +
-			`id from ${TASK_NAMESPACE}__create or __list. A reachable task sets priority unless overridden. Never raise progress cards.`,
+			`id from ${TASK_NAMESPACE}__create or ${TASK_NAMESPACE}__list. One open decision per task. ` +
+			"A reachable task sets priority unless overridden. Never raise progress cards.",
 		parameters: obj({
 			title: str({ min: 1, max: 200 }),
 			body: opt(str({ max: 100_000 })),
@@ -574,7 +589,7 @@ export function crewBrief(
 		"When the work is done:",
 		"1. Gather proof: what was true before, what is true now, and the output of the checks you ran. Say what failed.",
 		"2. Check that all changes are committed. A decision sets the task to waiting until it settles.",
-		`3. Raise one card with ${EMIT_CARD} (task: "${key}") with that proof in its body. A change to land is a`,
+		`3. Raise one card with ${EMIT_CARD} (task: "${task}") with that proof in its body. A change to land is a`,
 		"   decision: Merge (id merge, default), Discard (danger) and Ask for changes. A finding with nothing to decide",
 		"   is a note. Only a chosen action is consent, never the reply text.",
 		"4. A decision waits for the captain and answers the action and reply. For changes: set the status to working, do",
@@ -616,7 +631,7 @@ function dispatch() {
 			"the branch name; `model` is a model id of your own provider; `brief` adds what the goal leaves out; `tools` is an " +
 			`allowlist from pi__subagents__tools__list; include ${TASK_NAMESPACE}, ${EMIT_CARD}, read and bash. ` +
 			"Send backlog or queued tasks only. Dispatch independent tasks in parallel. The crewmate reports as a " +
-			"message: end your turn, never poll. Answers the key, branch, worktree, crewmate and the tools it got.",
+			"message: end your turn, never poll. Answers `{ task, key, branch, worktree, crew, tools }`.",
 		parameters: obj({
 			task: TaskId,
 			repo: opt(str({ min: 1, max: 400 })),
@@ -793,8 +808,8 @@ function land() {
 		structuredOutputSchema: obj({ key: str(), into: str(), commit: str() }),
 		execute: async ({ task, message }, api, context) => {
 			const now = await readTask(task, context);
-			if (now.branch === "" || now.repo === "")
-				throw invalid("args", `${now.key} has no branch and repo to land: dispatch it first`);
+			if (!now.branch || !now.repo || !now.worktree)
+				throw invalid("args", `${now.key} needs a branch, repo and worktree to land: dispatch it first`);
 			const approval = (await api.snapshot(Approvals, context))?.tasks[task];
 			if (
 				now.card ||

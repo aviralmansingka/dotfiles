@@ -127,7 +127,13 @@ it("registers Card so the server can raise a decision for an agent", async () =>
 		{
 			workspace,
 			by: { kind: "agent", session: sessionOf(workspace) },
-			input: { title: "Deploy?", actions: [{ id: "ship", label: "Deploy",default:true },{id:"stop",label:"Stop"}] },
+			input: {
+				title: "Deploy?",
+				actions: [
+					{ id: "ship", label: "Deploy", default: true },
+					{ id: "stop", label: "Stop", default: false },
+				],
+			},
 			why: "Review",
 		},
 		context,
@@ -136,17 +142,36 @@ it("registers Card so the server can raise a decision for an agent", async () =>
 });
 
 it("refuses a reply alone or an action that was not offered", () => {
- const input = {title: "Deploy?", actions:[{id:"ship",label:"Deploy",default:true},{id:"stop",label:"Stop"}]};
- assert.throws(() => Card.validateAnswer(input, {reply:"merge"}), /Choose one/);
- assert.throws(() => Card.validateAnswer(input, {action:"merge"}), /Choose one/);
- Card.validateAnswer(input,{action:"ship"});
+	const input = {
+		title: "Deploy?",
+		actions: [
+			{ id: "ship", label: "Deploy", default: true },
+			{ id: "stop", label: "Stop", default: false },
+		],
+	};
+	assert.throws(() => Card.ruleFor({ ...input, actions: input.actions.slice(0, 1) }), /2 or 3/);
+	assert.throws(() => Card.validateAnswer(input, { reply: "merge" }), /Choose one/);
+	assert.throws(() => Card.validateAnswer(input, { action: "merge" }), /Choose one/);
+	Card.validateAnswer(input, { action: "ship" });
 });
 
 it("lets only one simultaneous dispatch claim a task", async () => {
- const ann = await k.person("Ann");
- const task = await k.thingIn(k.pi, "Ship", {project:"WEB"});
- await k.holding(ann,k.pi,task,async(ref,ctx) => {
-  const claims = await Promise.allSettled(["crew-a", "crew-b"].map(crew=>ref.update!({crew,worktree:"/copy",status:"working"},ctx)));
-  assert.equal(claims.filter(result=> result.status === "fulfilled").length,1);
- });
+	const ann = await k.person("Ann");
+	const task = await k.thingIn(k.pi, "Ship", { project: "WEB" });
+	await k.holding(ann, k.pi, task, async (ref, ctx) => {
+		const claims = await Promise.allSettled(
+			["crew-a", "crew-b"].map((crew) => ref.update!({ crew, worktree: "/copy", status: "working" }, ctx)),
+		);
+		assert.equal(claims.filter((result) => result.status === "fulfilled").length, 1);
+	});
+});
+
+it("keeps the first decision link when a task gets two decisions", async () => {
+	const ann = await k.person("Ann");
+	const task = await k.thingIn(k.pi, "Ship", { project: "WEB" });
+	await k.holding(ann, k.pi, task, async (ref, ctx) => {
+		await ref.update!({ card: "a", status: "waiting" }, ctx);
+		await refused(ref.update!({ card: "b", status: "waiting" }, ctx), "invalid", "openDecision");
+		assert.equal(ref.card!.value, "a");
+	});
 });
