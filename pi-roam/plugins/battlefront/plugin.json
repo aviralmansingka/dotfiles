@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "aviral.battlefront",
+	"version": "0.1.0",
+	"title": "Battlefront",
+	"description": "The missions board in Pi Roam: GitHub and Linear missions in kanban lanes, read live from the mission bus."
+}
