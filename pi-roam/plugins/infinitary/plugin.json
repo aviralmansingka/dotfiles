@@ -4,6 +4,6 @@
 	"version": "0.1.0",
 	"title": "Infinitary",
 	"description": "An Infinitary-style studio in Pi Roam: one first mate, a crew of crewmates in worktrees, tasks with keys, and decisions as a deck of cards.",
-	"icon": "style",
+	"icon": "view_agenda",
 	"requires": ["pi.harness", "pi.subagents", "pi.coding"]
 }

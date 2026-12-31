@@ -147,6 +147,9 @@ export const Card = infinitaryPlugin.request("card", {
 	answeredBy: { atLeast: participant },
 	raisedBy: "agents",
 	workerRaise: true,
+	// The asking tool call parks on the card (RequestSettled) and reads the answer from it: no status entry starts a
+	// turn of its own.
+	notice: false,
 	title: messages.message("cardRequestTitle"),
 	describe: (input) => input.title,
 	waiting: "Waiting on the captain",

@@ -1,0 +1,120 @@
+/* The card, the deck and the task page. */
+
+.key {
+	font: var(--semantic-typography-code-secondary);
+}
+
+.bigKey {
+	margin: 0;
+	font-family: var(--semantic-font-family-code);
+}
+
+.secondary {
+	margin: 0;
+	overflow-wrap: anywhere;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.text {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+/* An agent's own HTML: selectable, and never wider than the card (a wide table or code scrolls inside it). */
+.body {
+	overflow-x: auto;
+	overflow-wrap: anywhere;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.plain {
+	white-space: pre-wrap;
+}
+
+.body pre {
+	overflow-x: auto;
+	padding: var(--semantic-dimension-space-padding-medium);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+	font: var(--semantic-typography-code-secondary);
+}
+
+.body img {
+	max-inline-size: 100%;
+}
+
+.body table {
+	border-collapse: collapse;
+}
+
+.body th,
+.body td {
+	padding: var(--semantic-dimension-space-padding-xx-small) var(--semantic-dimension-space-padding-medium);
+	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	text-align: start;
+	vertical-align: top;
+}
+
+.compact {
+	justify-content: start;
+	max-inline-size: 100%;
+}
+
+.deck {
+	max-inline-size: 48rem;
+	margin-inline: auto;
+	padding-block: var(--semantic-dimension-space-padding-x-large);
+}
+
+.card {
+	padding: var(--semantic-dimension-space-padding-x-large);
+	border: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium);
+	outline: none;
+}
+
+/* The edge of the cards below the one that shows. */
+.more {
+	box-shadow:
+		0 0.375rem 0 -0.125rem var(--semantic-color-background-canvas),
+		0 0.375rem 0 -0.0625rem var(--semantic-color-border-secondary);
+}
+
+.rows {
+	display: flex;
+	flex-direction: column;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	box-sizing: border-box;
+	inline-size: 100%;
+	padding: var(--semantic-dimension-space-padding-medium);
+	border: 0;
+	border-block-end: var(--semantic-dimension-border-width-small) solid var(--semantic-color-border-secondary);
+	background: none;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	text-align: start;
+	cursor: pointer;
+}
+
+.row:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.rowTitle {
+	flex: 1;
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}

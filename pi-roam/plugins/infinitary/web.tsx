@@ -1,50 +1,89 @@
-// The counter on the page: the kind's title and icon, its one view (the count, and +1 for those who may count), its
-// texts.
-import { Button, Stack, Text } from "@earendil-works/elanor-react";
+// Infinitary on the page: a task's page, the card (the request's form, in transcripts and the Inbox), the deck app with
+// its tile on Home and its row in the coding app's rail, and the texts.
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
-	AddIcon,
-	ErrorLine,
-	type ThingViewProps,
+	appView,
+	LayersIcon,
+	type RequestFormProps,
+	requestForm,
+	TaskAltIcon,
 	thingPage,
-	useAction,
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
-import { CounterKind, CounterView } from "./contract.ts";
+import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
+import { homePart } from "@earendil-works/pi-roam/v1/web/home";
+import { CardForm, NOTE_ACTION } from "./card-form.tsx";
+import { Card, type CardAnswer, type CardInput, DeckApp, TaskKind, TaskView } from "./contract.ts";
+import { DeckAppView, deckRoute } from "./deck-app.tsx";
+import { DeckTile } from "./home-tile.tsx";
 import { messages } from "./messages.ts";
+import { infinitaryPlugin } from "./plugin.ts";
+import { CARDS_SECTION } from "./rail.tsx";
+import { TASK_READ, TaskScreen } from "./task-view.tsx";
+import { webMessages } from "./web-messages.ts";
 
 export default defineFacet((_host, self) => {
-	thingPage(self, CounterKind, {
+	thingPage(self, TaskKind, {
 		title: messages.message("kindTitle"),
-		icon: AddIcon,
-		// Content: people make counters and count in them. A kind whose things shape a place instead (settings, a
-		// service, credentials, machines) is configuration and says `configuration: true` here.
-		views: [
-			{ id: CounterView, title: messages.message("view"), area: "main", component: CounterScreen, read: ["count"] },
-		],
+		icon: TaskAltIcon,
+		views: [{ id: TaskView, title: messages.message("view"), area: "main", component: TaskScreen, read: TASK_READ }],
 	});
-	self.contribute(Translations, messages.translations);
+	// `keepDraft`: the card stays mounted while the request is read again, so the reply's field keeps the focus.
+	requestForm(self, Card, CardRequest, {
+		icon: LayersIcon,
+		title: messages.message("cardRequestTitle"),
+		keepDraft: true,
+	});
+	appView(self, {
+		id: DeckApp,
+		title: webMessages.message("deck"),
+		icon: LayersIcon,
+		component: DeckAppView,
+		route: deckRoute,
+	});
+	homePart(self, { slot: "tile", part: infinitaryPlugin.id("tile"), component: DeckTile });
+	self.contribute(CodingRailSections, [CARDS_SECTION]);
+	// Both catalogs at once: a facet contributes to a registry once.
+	self.contribute(Translations, [...messages.translations, ...webMessages.translations]);
 });
 
-/** A counter: its count for a reader, +1 for a counter. */
-function CounterScreen({ held }: ThingViewProps<typeof CounterKind, ["count"]>) {
-	const { count } = held.data; // there: the view renders once its hold is ready
-	const write = held.can.write; // undefined without Write
-	const action = useAction(held);
-	const { t } = useMessages(messages);
+/** A card request as its form is asked for: the card, over the request's own answer and decline. */
+function CardRequest(props: RequestFormProps<CardInput, CardAnswer>) {
+	const { request, input, canAnswer, pending, failed, compact, openSheet, answer, decline } = props;
 	return (
-		<Stack gap="small">
-			<Text data-counter-count={count}>{count}</Text>
-			{write !== undefined && (
-				<Button
-					data-counter-increment
-					pending={action.pending}
-					onClick={() => action.run((ctx) => write.increment(ctx))}
-				>
-					{t("increment")}
-				</Button>
-			)}
-			<ErrorLine text={action.error} />
-		</Stack>
+		<CardForm
+			canAnswer={canAnswer}
+			card={request}
+			compact={compact}
+			failed={failed}
+			input={input}
+			onAnswer={(value) => void answer(value)}
+			onDecline={(why) => void decline(why)}
+			openSheet={openSheet}
+			pending={pending}
+			settled={useSettled(props)}
+		/>
 	);
+}
+
+/** How a card settled, in words: the person's own pick and reply where they gave them. */
+function useSettled({ status, mine, input }: RequestFormProps<CardInput, CardAnswer>): string | undefined {
+	const { t } = useMessages(webMessages);
+	switch (status) {
+		case "open":
+			return undefined;
+		case "declined":
+			return t("settledDeclined");
+		case "expired":
+			return t("settledExpired");
+		case "closed":
+			return t("settledClosed");
+		case "resolved": {
+			if (!mine?.action) return t("settledAnswered");
+			const picked =
+				input.actions?.find((action) => action.id === mine.action)?.label ??
+				(mine.action === NOTE_ACTION ? t("gotIt") : mine.action);
+			return mine.reply ? t("settledReplied", picked, mine.reply) : t("settledPicked", picked);
+		}
+	}
 }
