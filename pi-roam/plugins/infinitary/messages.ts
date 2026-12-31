@@ -1,0 +1,32 @@
+// The plugin's texts people read: its kind's and view's titles, its ticks' labels and its card's strings.
+
+import { infinitaryPlugin } from "./plugin.ts";
+
+export const messages = infinitaryPlugin.messages({
+	en: {
+		kindTitle: "Task",
+		kindDescription: "A unit of work with a key, a crewmate and its own working copy.",
+		view: "Task",
+		tickRead: "Read",
+		tickWrite: "Work",
+		cardRequestTitle: "Card",
+		cardWaiting: "Waiting on the captain",
+		invalidProject: "A project key is 2 to 6 uppercase letters or digits, such as WEB.",
+		invalidStatus: "A task's status is backlog, queued, working, waiting, idle, done or dropped.",
+		invalidPriority: "A task's priority is urgent, high, normal or low.",
+		invalidRigor: "A task's rigor is quick, standard or careful.",
+	},
+	de: {
+		kindTitle: "Aufgabe",
+		kindDescription: "Eine Arbeitseinheit mit Schlüssel, Crewmitglied und eigenem Arbeitsverzeichnis.",
+		view: "Aufgabe",
+		tickRead: "Lesen",
+		tickWrite: "Arbeiten",
+		cardRequestTitle: "Karte",
+		cardWaiting: "Wartet auf den Kapitän",
+		invalidProject: "Ein Projektschlüssel hat 2 bis 6 Großbuchstaben oder Ziffern, etwa WEB.",
+		invalidStatus: "Der Status einer Aufgabe ist backlog, queued, working, waiting, idle, done oder dropped.",
+		invalidPriority: "Die Priorität einer Aufgabe ist urgent, high, normal oder low.",
+		invalidRigor: "Die Gründlichkeit einer Aufgabe ist quick, standard oder careful.",
+	},
+});
