@@ -2,7 +2,19 @@
 // card request type (how the first mate or a crewmate brings a decision or a result to the captain). Data only: every
 // facet imports it.
 
-import { arr, bool, editor, type IdOf, method, obj, opt, participant, str, viewer } from "@earendil-works/pi-roam/v1";
+import {
+	arr,
+	bool,
+	editor,
+	type IdOf,
+	invalid,
+	method,
+	obj,
+	opt,
+	participant,
+	str,
+	viewer,
+} from "@earendil-works/pi-roam/v1";
 import { messages } from "./messages.ts";
 import { infinitaryPlugin } from "./plugin.ts";
 
@@ -80,7 +92,21 @@ export const TaskKind = infinitaryPlugin.thing("task", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["key", "project", "goal", "status", "priority", "rigor", "parent", "branch", "worktree", "crew", "model", "repo", "card"],
+			gives: [
+				"key",
+				"project",
+				"goal",
+				"status",
+				"priority",
+				"rigor",
+				"parent",
+				"branch",
+				"worktree",
+				"crew",
+				"model",
+				"repo",
+				"card",
+			],
 			atLeast: viewer,
 		},
 		write: {
@@ -123,9 +149,12 @@ export type CardInput = {
 	task?: string;
 	/** urgent, high, normal or low: orders the stack. */
 	priority?: string;
-	/** One, two or three choices; a card without actions is a note. */
+	/** Two or three choices; a card without actions is a note. */
 	actions?: { id: string; label: string; detail?: string; danger?: boolean; declines?: boolean; default?: boolean }[];
 };
+
+/** The only answer to a note. */
+export const NOTE_ACTION = "ok";
 
 /** A card's answer: the action picked, and what the captain typed. */
 export type CardAnswer = { action?: string; reply?: string };
@@ -144,6 +173,12 @@ export const Card = infinitaryPlugin.request("card", {
 		actions: opt(arr(CardAction, { max: 6 })),
 	}),
 	answer: obj({ action: opt(str({ max: 64 })), reply: opt(str({ max: 4000 })) }),
+	validateAnswer: ({ actions }, { action }) => {
+		if (actions?.length ? !actions.some((choice) => choice.id === action) : action !== NOTE_ACTION)
+			throw invalid("args", "Choose one of the actions on the card.", {
+				message: messages.message("invalidAction"),
+			});
+	},
 	answeredBy: { atLeast: participant },
 	raisedBy: "agents",
 	workerRaise: true,

@@ -12,8 +12,8 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailSections } from "@earendil-works/pi-roam/v1/web/coding";
 import { homePart } from "@earendil-works/pi-roam/v1/web/home";
-import { CardForm, NOTE_ACTION } from "./card-form.tsx";
-import { Card, type CardAnswer, type CardInput, DeckApp, TaskKind, TaskView } from "./contract.ts";
+import { CardForm } from "./card-form.tsx";
+import { Card, type CardAnswer, type CardInput, DeckApp, NOTE_ACTION, TaskKind, TaskView } from "./contract.ts";
 import { DeckAppView, deckRoute } from "./deck-app.tsx";
 import { DeckTile } from "./home-tile.tsx";
 import { messages } from "./messages.ts";
@@ -58,7 +58,7 @@ function CardRequest(props: RequestFormProps<CardInput, CardAnswer>) {
 			failed={failed}
 			input={input}
 			onAnswer={(value) => void answer(value)}
-			onDecline={(why) => void decline(why)}
+			onDecline={() => void decline()}
 			openSheet={openSheet}
 			pending={pending}
 			settled={useSettled(props)}

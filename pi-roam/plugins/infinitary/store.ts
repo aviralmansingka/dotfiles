@@ -133,6 +133,16 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 			update: ({ task, ...changes }, ctx) =>
 				self.tx(async (tx) => {
 					validate(changes);
+					// Reserve the task in this transaction, before spawn: even two sessions cannot both claim it.
+					if (changes.status === "working" && changes.crew && changes.worktree) {
+						const current = await tx.get(tasks, { task });
+						if (!current || (current.status !== "backlog" && current.status !== "queued"))
+							throw invalid(
+								"args",
+								`Task is ${current?.status ?? "gone"}; dispatch only backlog or queued tasks`,
+								{ message: messages.message("notQueued") },
+							);
+					}
 					if (Object.keys(changes).length) tx.update(tasks, { task }, changes);
 					return null;
 				}, ctx),

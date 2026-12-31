@@ -155,7 +155,10 @@ it("sends the action with the reply, and shows the next card", async () => {
 	const settled = await outcomeOf(requests[0]!);
 	assert.equal(settled.kind, "resolved");
 	assert.deepEqual(settled.result, { action: "merge", reply: "ship it" });
-	await page.user.click(await page.screen.findByRole("button", { name: "Got it" }));
+	const ok = await page.screen.findByRole("button", { name: "Got it" });
+ assert.equal(page.screen.queryByRole("textbox"), null);
+ assert.equal(page.screen.queryByRole("button", {name:"Decline"}), null);
+ await page.user.click(ok);
 	await page.screen.findByText("All clear");
 	assert.deepEqual((await outcomeOf(requests[1]!)).result, { action: "ok" });
 });
@@ -167,4 +170,15 @@ it("counts the cards in the rail, with a link to them", async () => {
 	page.render(<CARDS_SECTION.component model={{} as RailModel} root={page.pi} />);
 	const link = await page.screen.findByRole("link", { name: "Cards · 2" });
 	assert.equal(link.getAttribute("href"), deckAddress);
+});
+
+it("declines without sending typed text as an action", async () => {
+ const {page,requests} = await deckWith([MERGE]);
+ await page.user.type(await page.screen.findByRole("textbox"), "merge");
+ assert.equal((await outcomeOf(requests[0]!)).kind, "open");
+ await page.user.click(page.screen.getByRole("button", { name: "Decline" }));
+ await page.screen.findByText("All clear");
+ const outcome = await outcomeOf(requests[0]!);
+ assert.equal(outcome.kind, "declined");
+ assert.ok(!("why" in outcome));
 });

@@ -32,7 +32,7 @@ export function slugify(title: string): string {
 /** The helper's topic for a task, which is its branch: `task/web-12-fix-login`, or `fix/web-12-...` for `fix/...`. */
 export function worktreeTopic(key: string, title: string): string {
 	const slash = title.indexOf("/");
-	const type = BRANCH_TYPES.find((known) => known === title.slice(0, slash)) ?? "task";
+	const type = BRANCH_TYPES.find((known) => title.startsWith(`${known}/`)) ?? "task";
 	const rest = slash > 0 && title.startsWith(`${type}/`) ? title.slice(slash + 1) : title;
 	return `${type}/${slugify(key)}-${slugify(rest)}`;
 }
@@ -97,26 +97,53 @@ export function parseWorktree(stdout: string): Worktree {
 		throw new Error(`the worktree helper printed no JSON: ${stdout.slice(0, 400)}`);
 	}
 	const { branch, path, status } = (value ?? {}) as Partial<Record<keyof Worktree, unknown>>;
-	if (typeof branch !== "string" || typeof path !== "string" || typeof status !== "string")
+	if (
+		typeof branch !== "string" ||
+		!branch ||
+		typeof path !== "string" ||
+		!isAbsolute(path) ||
+		typeof status !== "string" ||
+		!["create", "reuse", "reopen", "linked"].includes(status)
+	)
 		throw new Error(`the worktree helper printed no branch, path and status: ${stdout.slice(0, 400)}`);
 	return { branch, path, status };
 }
 
 /** Opens the working copy of `topic` for the primary checkout `repo`, or answers the one it has. */
 export async function openWorktree({ repo, topic }: { repo: string; topic: string }): Promise<Worktree> {
+	// A mutable task field must never select the helper's --cleanup mode or another kind of operation.
+	if (!/^(task|feat|fix|chore|explore)\/[a-z0-9][a-z0-9-]*$/.test(topic))
+		throw new Error(`Invalid worktree topic: ${topic}`);
 	const script = join(homedir(), ".config", "pi", "worktree.mjs");
 	const ran = await run(process.execPath, [script, topic, await defaultBranch(repo)], repo);
 	if (!ran.ok) throw new Error(`no working copy for ${topic} in ${repo}: ${ran.text}`);
 	const opened = parseWorktree(ran.stdout);
 	// `linked` is the checkout the helper ran in, not one of its own: a crewmate must not work there.
 	if (opened.status === "linked") throw new Error(`${repo} is itself a worktree: give the primary checkout`);
+	if (opened.branch !== topic || opened.path === repo)
+		throw new Error(`Unexpected worktree for ${topic}: ${opened.path} (${opened.branch})`);
 	return opened;
 }
 
 /** Refuses a checkout with changes: `git status` names them. */
 async function mustBeClean(folder: string, what: string): Promise<void> {
-	const changes = await git(folder, ["status", "--porcelain"], `can't read the state of ${folder}`);
+	const changes = await git(
+		folder,
+		["status", "--porcelain", "--untracked-files=normal"],
+		`can't read the state of ${folder}`,
+	);
 	if (changes !== "") throw new Error(`${what} (${folder}) has uncommitted changes:\n${changes.slice(0, 1000)}`);
+}
+
+/** Pin the source commit before asking for consent. Verify the checkout still belongs to this branch and repo. */
+export async function branchTip(repo: string, branch: string, worktree?: string): Promise<string> {
+	const ref = `refs/heads/${branch}`;
+	if (worktree) {
+		const checked = await git(worktree, ["symbolic-ref", "HEAD"], `Can't read branch in ${worktree}`);
+		if (checked !== ref || (await primaryCheckout(worktree)) !== repo)
+			throw new Error(`${worktree} is not the working copy for ${branch} in ${repo}`);
+	}
+	return git(repo, ["show-ref", "--verify", "--hash", ref], `${repo} has no task branch ${branch || "(none set)"}`);
 }
 
 /**
@@ -129,11 +156,13 @@ export async function gitMerge({
 	branch,
 	message,
 	worktree,
+	approvedCommit,
 }: {
 	repo: string;
 	branch: string;
 	message: string;
 	worktree?: string;
+	approvedCommit?: string;
 }): Promise<{ into: string; commit: string }> {
 	const into = await defaultBranch(repo);
 	const on = await git(repo, ["branch", "--show-current"], `can't read the branch of ${repo}`);
@@ -141,13 +170,14 @@ export async function gitMerge({
 	if ((await run("git", ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], repo)).ok)
 		throw new Error(`${repo} has an unfinished merge`);
 	await mustBeClean(repo, "The repository");
-	if (branch === into || !(await has(repo, `refs/heads/${branch}`)))
-		throw new Error(`${repo} has no task branch ${branch || "(none set)"}`);
-	if (worktree && existsSync(worktree)) await mustBeClean(worktree, "The crewmate's working copy");
-	const ref = `refs/heads/${branch}`;
+	if (branch === into) throw new Error(`${repo} has no task branch ${branch || "(none set)"}`);
+	const ref = await branchTip(repo, branch, worktree);
+	if (worktree) await mustBeClean(worktree, "The crewmate's working copy");
+	if (approvedCommit !== undefined && ref !== approvedCommit)
+		throw new Error(`${branch} changed since review: raise a new Merge card`);
 	if ((await run("git", ["merge-base", "--is-ancestor", ref, "HEAD"], repo)).ok)
 		throw new Error(`${branch} has nothing to merge: ${into} already contains it`);
-	const merged = await run("git", ["merge", "--no-ff", "-m", message, ref], repo);
+	const merged = await run("git", ["merge", "--no-ff", "--commit", "-m", message, ref], repo);
 	if (!merged.ok) {
 		// The checks above found no merge under way, so what is left is this one's.
 		const aborted = await run("git", ["merge", "--abort"], repo);

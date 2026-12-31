@@ -12,7 +12,7 @@ export const webMessages = infinitaryPlugin.messages(
 		en: {
 			// The card.
 			reply: "Reply",
-			replyHint: "Optional: goes with the action you pick",
+			replyHint: "Optional: sent with your choice, not with Decline",
 			gotIt: "Got it",
 			decline: "Decline",
 			sendFailed: "Your answer was not sent. Try again.",
@@ -80,7 +80,7 @@ export const webMessages = infinitaryPlugin.messages(
 		},
 		de: {
 			reply: "Antwort",
-			replyHint: "Optional: geht mit der gewählten Aktion mit",
+			replyHint: "Optional: wird mit deiner Wahl gesendet, nicht beim Ablehnen",
 			gotIt: "Verstanden",
 			decline: "Ablehnen",
 			sendFailed: "Deine Antwort wurde nicht gesendet. Versuche es erneut.",

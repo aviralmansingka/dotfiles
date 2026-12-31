@@ -28,6 +28,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import {
 	chord,
+	defineDoc,
 	hook,
 	RequestSettled,
 	raiseAsAgents,
@@ -57,7 +58,7 @@ import {
 	TaskKind,
 } from "./contract.ts";
 import { infinitaryPlugin } from "./plugin.ts";
-import { fullPath, gitMerge, openWorktree, primaryCheckout, worktreeTopic } from "./worktree.ts";
+import { branchTip, fullPath, gitMerge, openWorktree, primaryCheckout, worktreeTopic } from "./worktree.ts";
 
 /** The task tools' code-mode namespace: what a crewmate's allowlist names (a namespace is granted whole). */
 export const TASK_NAMESPACE = agentKind(TaskKind.name);
@@ -66,7 +67,15 @@ export const TASK_NAMESPACE = agentKind(TaskKind.name);
 export const EMIT_CARD = "infinitary_emit_card";
 
 /** What a crewmate gets when the first mate names no tools, as far as the session offers them. */
-export const CREW_TOOLS: readonly string[] = [TASK_NAMESPACE, "infinitary_emit_card", "read", "write", "edit", "bash"];
+export const CREW_TOOLS: readonly string[] = [
+	TASK_NAMESPACE,
+	EMIT_CARD,
+	"infinitary_crew_status",
+	"read",
+	"write",
+	"edit",
+	"bash",
+];
 
 const THINGS = agentTool(Workspace.name, "things");
 const TASK_FROM = `\`task\` from ${TASK_NAMESPACE}__create, ${TASK_NAMESPACE}__list or ${THINGS}`;
@@ -93,7 +102,7 @@ function given<T extends object>(value: T): { [K in keyof T]: Exclude<T[K], unde
 
 /** A project's key as tasks carry it: 2 to 6 letters or digits, in capitals. */
 export function projectKey(project: string): string {
-	const key = project.trim().toUpperCase();
+	const key = project.trim().replace(/[a-z]/g, (letter) => letter.toUpperCase());
 	if (!/^[A-Z0-9]{2,6}$/.test(key)) throw invalid("args", `project: "${project}" must be 2 to 6 letters or digits`);
 	return key;
 }
@@ -111,7 +120,7 @@ function create(here: SessionObjects["here"]) {
 		name: "create",
 		description:
 			`Makes a task in your session, or in a place (${WORKSPACE_FROM}). \`title\` says the work in one line, \`goal\` ` +
-			"what done looks like, `project` is the project's short key (WEB), `repo` its folder, `parent` a task's key. " +
+			"what done looks like, `project` is the project's short key (2–6 ASCII letters or digits, WEB), `repo` its folder, `parent` a task's key. " +
 			`Answers \`{ task, key }\`, the key such as WEB-12. ${MAKER_NOTE}`,
 		parameters: obj({
 			title: str({ min: 1, max: 200 }),
@@ -145,7 +154,7 @@ function update() {
 		name: "update",
 		description:
 			`Changes the fields you give of a task, and no other (${TASK_FROM}). \`status\`: backlog, queued, working, ` +
-			"waiting (on a card), idle, done or dropped. Answers `{}`.",
+			"waiting (on a card), idle, done or dropped. Use a task key for `parent`. Dispatch sets checkout and crew fields; decision cards manage `card` (request id). Answers `{}`.",
 		parameters: obj({
 			task: TaskId,
 			goal: opt(str({ max: 4000 })),
@@ -189,24 +198,20 @@ function list() {
 		name: "list",
 		description:
 			`Lists the tasks here and above, or at a place (${WORKSPACE_FROM}), of one \`status\` or \`project\` when given. ` +
-			"Answers `{ tasks }`, each with its id, key, title, status, crewmate, branch and card.",
+			"Answers `{ tasks }`, each with `task` (id), key, title, project, status, priority, parent, crew, branch and card.",
 		parameters: obj({ status: opt(Status), project: opt(str({ max: 20 })), workspace: opt(WorkspaceId) }),
 		structuredOutputSchema: obj({ tasks: arr(TaskRow) }),
 		replay: "safe",
-		execute: async ({ status, project, workspace }, api, context) => {
+		execute: async ({ status, project, workspace }, _api, context) => {
 			const wanted = project === undefined ? undefined : projectKey(project);
-			const args = given({ kind: TASK_NAMESPACE, workspace });
-			// The rows of this kind only, as asked: their ids are tasks'.
-			const rows = await nested<{ thing: TaskId; name: string; may: string[] }[]>(api, THINGS, args, context);
-			const tasks = await chord(
-				(ctx) =>
-					Promise.all(
-						rows
-							.filter(({ may }) => may.includes("read"))
-							.map(async ({ thing, name }) => {
-								const read = await getThingWith(TaskKind, thing, "read", ctx);
-								return {
-									task: thing,
+			const tasks = await chord(async (ctx) => {
+				const rows = await taskRows(ctx, workspace);
+				return rows.flatMap(({ task, name, ref }) => {
+					const read = withTicks(ref, "read");
+					return read
+						? [
+								{
+									task,
 									key: read.key.value,
 									title: name,
 									project: read.project.value,
@@ -216,11 +221,11 @@ function list() {
 									crew: read.crew.value,
 									branch: read.branch.value,
 									card: read.card.value,
-								};
-							}),
-					),
-				context,
-			);
+								},
+							]
+						: [];
+				});
+			}, context);
 			return answered({
 				tasks: tasks.filter(
 					(row) =>
@@ -233,20 +238,34 @@ function list() {
 
 // --- Reading one task ---
 
-/** A task's title: its name in the session's things list, else in its own place's. */
-async function titleOf(task: TaskId, ctx: Ctx<PiRoamPrincipal>): Promise<string | undefined> {
-	const nameAt = async (workspace: WorkspaceId) => {
-		const things = await ctx.get(ThingsList, { workspace, kind: TaskKind.name, from: "" });
-		const listed = await things.list.watch(ctx);
-		const name = listed.value.rows.find(({ thing }) => thing === task)?.name;
-		await listed.stop();
-		return name;
-	};
+/** Read via the session's own grants. A crew allowlist need not include the workspace tools namespace. */
+async function listedTasks(ctx: Ctx<PiRoamPrincipal>, workspace?: WorkspaceId) {
 	if (ctx.principal?.kind !== "worker") throw new Error("infinitary: a session worker's call only");
-	return (
-		(await nameAt(ctx.principal.session)) ??
-		(await nameAt((await ctx.get(ThingPlace, { thing: task })).workspace.value))
+	const things = await ctx.get(ThingsList, {
+		workspace: workspace ?? ctx.principal.session,
+		kind: TaskKind.name,
+		from: "",
+	});
+	const listed = await things.list.watch(ctx);
+	const { rows } = listed.value;
+	await listed.stop();
+	return rows;
+}
+
+async function taskRows(ctx: Ctx<PiRoamPrincipal>, workspace?: WorkspaceId) {
+	const rows = await listedTasks(ctx, workspace);
+	return Promise.all(
+		rows.map(async ({ thing, name }) => {
+			const task = thing as TaskId; // ThingsList is filtered to TaskKind.
+			return { task, name, ref: await getThing(TaskKind, task, ctx) };
+		}),
 	);
+}
+
+async function titleOf(task: TaskId, ctx: Ctx<PiRoamPrincipal>): Promise<string | undefined> {
+	const nameAt = async (workspace?: WorkspaceId) =>
+		(await listedTasks(ctx, workspace)).find((row) => row.thing === task)?.name;
+	return (await nameAt()) ?? (await nameAt((await ctx.get(ThingPlace, { thing: task })).workspace.value));
 }
 
 /** A task as it is now, opened with Work, with its title. */
@@ -261,6 +280,8 @@ export type TaskNow = {
 	readonly worktree: string;
 	readonly crew: string;
 	readonly repo: string;
+	readonly model: string;
+	readonly card: string;
 };
 
 /** Reads `task`; refused when the agents may not change it. */
@@ -278,12 +299,15 @@ function readTask(task: TaskId, context: Context): Promise<TaskNow> {
 			worktree: now.worktree.value,
 			crew: now.crew.value,
 			repo: now.repo.value,
+			model: now.model.value,
+			card: now.card.value,
 		};
 	}, context);
 }
 
 /** What the update method takes. */
 type TaskPatch = {
+	card?: string;
 	status?: string;
 	branch?: string;
 	worktree?: string;
@@ -309,9 +333,11 @@ export function cardActionsProblem(actions: CardInput["actions"]): string | unde
 	if (actions === undefined || actions.length === 0) return undefined;
 	if (actions.length !== 2 && actions.length !== 3) return "a decision has 2 or 3 actions; a note has none";
 	if (new Set(actions.map(({ id }) => id)).size !== actions.length) return "each action needs an id of its own";
-	if (actions.filter((action) => action.default === true).length > 1) return "only one action may be the default";
+	if (actions.some(({ id }) => id.trim() === "" || id.trim() !== id))
+		return "each action needs a nonblank id without surrounding spaces";
 	if (actions.some(({ label }) => label.trim() === "")) return "each action needs a label that says what follows";
 	if (actions.some(({ label }) => label.length > 120)) return "a label has at most 120 characters: use `detail`";
+	if (actions.filter((action) => action.default === true).length !== 1) return "mark exactly one default action";
 	return undefined;
 }
 
@@ -340,27 +366,61 @@ function cardAnswer(result: JsonValue | undefined): CardAnswer {
 /** A task's key, as the store makes it (`WEB-12`); any other `task` of a card is a task's id. */
 const KEY = /^[A-Z0-9]{2,6}-\d+$/;
 
-/**
- * The key and priority of the task a card names by its key or its id, so the deck orders the card as its task. A key no
- * task here or above has stays as it is, without a priority (its task may live elsewhere); an id must be reachable.
- */
-async function cardTask(named: string, ctx: Ctx<PiRoamPrincipal>): Promise<{ task: string; priority?: string }> {
+/** Only the tool handling a real settlement can record consent. Main and crew share this session document. */
+type Approval = { repo: string; branch: string; commit: string };
+const Approvals = defineDoc<{ tasks: Record<string, Approval> }>({
+	kind: infinitaryPlugin.id("approvals"),
+	version: 1,
+	scope: "session",
+	initial: () => ({ tasks: {} }),
+	checkpointWhen: () => true,
+});
+
+/** Freeze the task and reviewed commit before raising, including across a crash between raise and receipt. */
+type About = { task: string; priority?: string; id?: TaskId; status?: string; review?: Approval };
+const ABOUT = infinitaryPlugin.id("about");
+async function cardTask(named: string, actions: CardInput["actions"], ctx: Ctx<PiRoamPrincipal>): Promise<About> {
 	const key = named.trim().toUpperCase();
-	if (!KEY.test(key)) {
-		const read = await getThingWith(TaskKind, named.trim() as TaskId, "read", ctx);
-		return { task: read.key.value, priority: read.priority.value };
+	const found = KEY.test(key)
+		? (await taskRows(ctx)).find(({ ref }) => withTicks(ref, "read")?.key.value === key)
+		: { task: named.trim() as TaskId, ref: await getThing(TaskKind, named.trim() as TaskId, ctx) };
+	if (!found) return { task: key };
+	const read = withTicks(found.ref, "read");
+	if (!read) throw invalid("args", `Cannot read task ${named}`);
+	const about: About = { task: read.key.value, priority: read.priority.value };
+	if (!actions?.length || !withTicks(found.ref, "write")) return about;
+	about.id = found.task;
+	about.status = read.status.value;
+	const repo = read.repo.value;
+	const branch = read.branch.value;
+	if (repo && branch && actions.some((a) => a.id === "merge" && !a.declines && /^Merge\b/i.test(a.label.trim()))) {
+		about.review = { repo, branch, commit: await branchTip(repo, branch, read.worktree.value) };
 	}
-	if (ctx.principal?.kind !== "worker") throw new Error("infinitary: a session worker's call only");
-	const things = await ctx.get(ThingsList, { workspace: ctx.principal.session, kind: TaskKind.name, from: "" });
-	const listed = await things.list.watch(ctx);
-	const { rows } = listed.value;
-	await listed.stop();
-	const tasks = await Promise.all(
-		// The list holds this kind only: its ids are tasks'.
-		rows.map(async ({ thing }) => withTicks(await getThing(TaskKind, thing as TaskId, ctx), "read")),
-	);
-	const found = tasks.find((read) => read?.key.value === key);
-	return found === undefined ? { task: key } : { task: key, priority: found.priority.value };
+	return about;
+}
+
+async function settleTask(
+	about: About,
+	request: RequestId,
+	action: string | undefined,
+	api: ToolExecutionApi,
+	context: Context,
+) {
+	const { id, review } = about;
+	if (!id) return;
+	await api.commit(async (tx) => {
+		const approvals = (await tx.doc(Approvals)).tasks;
+		if (action === "merge" && review) approvals[id] = review;
+		else delete approvals[id];
+	}, context);
+	await chord(async (ctx) => {
+		const task = await getThingWith(TaskKind, id, "write", ctx);
+		if (task.card.value === request)
+			await task.update(
+				{ card: "", ...(task.status.value === "waiting" ? { status: about.status ?? "idle" } : {}) },
+				ctx,
+			);
+	}, context);
 }
 
 /**
@@ -373,6 +433,7 @@ export const CARD_GATE = hook(ToolTask, {
 		if (call.name !== EMIT_CARD) return undefined;
 		// The call's arguments passed the tool's schema: Durable checks them before its hooks.
 		const { why, ...input } = call.arguments as CardInput & { why?: string };
+		if (!input.title.trim()) return { block: "title: give the card a title" };
 		const problem = cardActionsProblem(input.actions);
 		if (problem !== undefined) return { block: `actions: ${problem}` };
 		const asked = createHash("sha256").update(JSON.stringify(call.arguments)).digest("hex");
@@ -388,12 +449,21 @@ export const CARD_GATE = hook(ToolTask, {
 		let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
 		try {
 			const { task } = input;
-			const about = task === undefined ? {} : await chord((ctx) => cardTask(task, ctx), context);
+			const about =
+				task === undefined
+					? undefined
+					: ((await api.memo<About>(ABOUT, context)) ??
+						(await api.memo<About>(
+							ABOUT,
+							await chord((ctx) => cardTask(task, input.actions, ctx), context),
+							context,
+						)));
+			const details = about ? given({ task: about.task, priority: input.priority ?? about.priority }) : {};
 			receipt = await raiseAsAgents(
 				Card,
 				// The task's priority, unless the call gives one; its key, also when the call gives its id.
 				{
-					input: { ...input, ...about, ...(input.priority === undefined ? {} : { priority: input.priority }) },
+					input: { ...input, ...details },
 					why: why ?? "Waiting on the captain",
 				},
 				withRequestInvocation(invocation, context),
@@ -405,6 +475,10 @@ export const CARD_GATE = hook(ToolTask, {
 		}
 		if (before === undefined) await api.memo<Raised>(RAISED, { request: receipt.request, asked }, context);
 		if (!decision) return undefined;
+		if (before === undefined && receipt.status === "open") {
+			const about = await api.memo<About>(ABOUT, context);
+			if (about?.id) await patchTask(about.id, { card: receipt.request, status: "waiting" }, context);
+		}
 		if (receipt.status !== "open" && receipt.status !== "resolved") {
 			// Ended with no wake to come (the session was archived while it waited): answered now, never parked for good.
 			await api.memo<string>(ENDED, receipt.status, context);
@@ -422,17 +496,18 @@ function emitCard() {
 		description:
 			"Puts one card on the captain's deck. A decision has 2 or 3 actions: mark one `default`, and let each label say " +
 			"what follows from it. The call then waits and answers what the captain chose: `{ request, status, action?, " +
-			"reply? }`, `action` the id of the action, `reply` what they typed (a reply without an action is an instruction). " +
+			"reply? }`. Only the chosen action id is consent. A reply accompanies that action; Decline sends no text. " +
+			"For a git merge use id `merge`, label starting with Merge, and attach the task after committing. " +
 			"Status declined, expired or closed means no choice was made: go on without it, and never take it as a yes. A note " +
 			"has no actions: a finished result the captain should see; it answers at once with status open. `title` is the " +
 			"ask in one line; `body` is semantic HTML with the evidence; `task` is the task's key (WEB-12) or " +
-			"id, and gives the card the task's priority unless you give one. Never raise a card for progress.",
+			`id from ${TASK_NAMESPACE}__create or __list. A reachable task sets priority unless overridden. Never raise progress cards.`,
 		parameters: obj({
 			title: str({ min: 1, max: 200 }),
 			body: opt(str({ max: 100_000 })),
 			task: opt(str({ min: 1, max: 64 })),
 			priority: opt(Priority),
-			actions: opt(arr(CardAction, { max: 6 })),
+			actions: opt(arr(CardAction, { max: 3 })),
 			why: opt(str({ min: 1, max: 400 })),
 		}),
 		structuredOutputSchema: obj({ request: str(), status: CardStatus, action: opt(str()), reply: opt(str()) }),
@@ -444,13 +519,13 @@ function emitCard() {
 			const { request } = raised;
 			if (actions === undefined || actions.length === 0) return answered({ request, status: "open" });
 			const settled = await api.readSignal(RequestSettled, request, context);
-			if (settled?.kind === "value") {
-				const { status, result } = settled.value;
-				return answered({ request, status, ...(status === "resolved" ? cardAnswer(result) : {}) });
-			}
-			const ended = await api.memo<Static<typeof CardStatus>>(ENDED, context);
-			if (ended === undefined) throw new Error(`infinitary: card ${request} woke with no settlement`);
-			return answered({ request, status: ended });
+			const value = settled?.kind === "value" ? settled.value : undefined;
+			const status = value?.status ?? (await api.memo<Static<typeof CardStatus>>(ENDED, context));
+			if (!status) throw new Error(`infinitary: card ${request} woke with no settlement`);
+			const answer = status === "resolved" ? cardAnswer(value?.result) : {};
+			const about = await api.memo<About>(ABOUT, context);
+			if (about?.id) await settleTask(about, request, answer.action, api, context);
+			return answered({ request, status, ...answer });
 		},
 	});
 }
@@ -487,7 +562,7 @@ export function crewBrief(
 		`Working copy: ${path}`,
 		`Branch: ${branch}`,
 		`Task id: ${task} (for ${TASK_NAMESPACE}__update)`,
-		`Rigor: ${rigor || "standard"}. ${PROOF[rigor] ?? PROOF.standard}`,
+		`Rigor: ${rigor || "standard"}. Use the project's own tests and checks. ${PROOF[rigor] ?? PROOF.standard}`,
 		"",
 		"Rules:",
 		"- Edit files only in the working copy. Never touch another checkout.",
@@ -498,10 +573,10 @@ export function crewBrief(
 		"",
 		"When the work is done:",
 		"1. Gather proof: what was true before, what is true now, and the output of the checks you ran. Say what failed.",
-		"2. Set the task's status to waiting.",
+		"2. Check that all changes are committed. A decision sets the task to waiting until it settles.",
 		`3. Raise one card with ${EMIT_CARD} (task: "${key}") with that proof in its body. A change to land is a`,
-		"   decision, for example Merge (default), Discard (danger) and Ask for changes. A finding with nothing to decide",
-		"   is a note.",
+		"   decision: Merge (id merge, default), Discard (danger) and Ask for changes. A finding with nothing to decide",
+		"   is a note. Only a chosen action is consent, never the reply text.",
 		"4. A decision waits for the captain and answers the action and reply. For changes: set the status to working, do",
 		"   them and raise a new card. A declined, expired or closed card is no yes: land and discard nothing.",
 		"5. Set the task's status to idle. End with a short final answer that names the captain's choice: it is your report",
@@ -524,8 +599,8 @@ export function dispatchProblem(
 	if (status === "done" || status === "dropped") return `${key} is ${status}: set its status to queued to reopen it`;
 	if (crew !== "" && agents.some(({ name, state }) => name === crew && state === "working"))
 		return `${crew} is still working on ${key}: use infinitary_steer_crew`;
-	if (crew !== "" && status !== "backlog" && status !== "queued")
-		return `${key} is ${status} with ${crew}: steer that crewmate, or set the status to queued to send another`;
+	if (status !== "backlog" && status !== "queued")
+		return `${key} is ${status}: steer the current crewmate or set the status to queued to send another`;
 	return undefined;
 }
 
@@ -539,7 +614,8 @@ function dispatch() {
 			`Sends a crewmate to work on a task (${TASK_FROM}) in a git worktree of its own, and sets the task to working. ` +
 			"`repo` is the project's folder on this machine (default: the task's, else yours); `topic` replaces the title in " +
 			"the branch name; `model` is a model id of your own provider; `brief` adds what the goal leaves out; `tools` is an " +
-			"allowlist from pi__subagents__tools__list. Dispatch independent tasks in parallel. The crewmate reports as a " +
+			`allowlist from pi__subagents__tools__list; include ${TASK_NAMESPACE}, ${EMIT_CARD}, read and bash. ` +
+			"Send backlog or queued tasks only. Dispatch independent tasks in parallel. The crewmate reports as a " +
 			"message: end your turn, never poll. Answers the key, branch, worktree, crewmate and the tools it got.",
 		parameters: obj({
 			task: TaskId,
@@ -566,48 +642,85 @@ function dispatch() {
 			// All that can be refused is refused before the working copy is made.
 			const offered = new Set((crew.tools ?? []).map(({ name }) => name));
 			const allowed = (tools ?? CREW_TOOLS).filter((name) => offered.has(name));
-			if (allowed.length === 0) throw invalid("args", "tools: this session offers none of them to a crewmate");
+			const missing = [TASK_NAMESPACE, EMIT_CARD, "read", "bash"].filter((name) => !allowed.includes(name));
+			if (missing.length)
+				throw invalid(
+					"args",
+					`tools: the crew brief requires ${missing.join(", ")}; check the allowlist and available tools`,
+				);
 			const agent = await api.agent(context);
 			if (model !== undefined && agent.model === undefined)
 				throw invalid("args", "model: you have no model provider of your own to take it from");
 
+			if (model !== undefined && agent.model && !api.models.getModel(agent.model.provider, model))
+				throw invalid("args", `model: ${model} is not available from ${agent.model.provider}`);
 			const folder = repo ?? (now.repo || agent.cwd);
 			if (folder === undefined) throw invalid("args", "repo: give the project's folder");
 			const primary = await primaryCheckout(fullPath(folder, agent.cwd));
 			// A task sent before keeps its branch, whatever its title is now.
 			const branch =
 				topic === undefined && now.branch !== "" ? now.branch : worktreeTopic(now.key, topic ?? now.title);
+			if (!branch.split("/")[1]?.startsWith(`${now.key.toLowerCase()}-`))
+				throw invalid("args", `Branch ${branch} does not belong to ${now.key}`);
 			const copy = await openWorktree({ repo: primary, topic: branch });
+			if (crew.agents.some((row) => row.state === "working" && row.location?.folder === copy.path))
+				throw invalid("args", `${copy.path} already has a working crewmate`);
 
 			const name = freeName(`crew-${now.key.toLowerCase()}`, new Set(crew.agents.map((row) => row.name)));
-			const spawned = await nested<{ name: string; tools: string[] }>(
-				api,
-				"pi__subagents__tools__spawn",
+			// Claim before spawn so a second dispatch loses the transaction and an early crew update is not overwritten.
+			await patchTask(
+				task,
 				{
-					name,
-					context: "fresh",
-					task: crewBrief(now, copy, brief),
-					tools: allowed,
-					location: { folder: copy.path },
-					...(model === undefined || agent.model === undefined
-						? {}
-						: { model: { provider: agent.model.provider, model, thinking: agent.thinkingLevel } }),
+					status: "working",
+					branch: copy.branch,
+					worktree: copy.path,
+					crew: name,
+					repo: primary,
+					model: model ?? agent.model?.modelId ?? "",
 				},
 				context,
 			);
-			const patch = given({
-				status: "working",
-				branch: copy.branch,
-				worktree: copy.path,
-				crew: spawned.name,
-				repo: primary,
-				model,
-			});
+			let spawned: { name: string; tools: string[]; note?: string };
 			try {
-				await patchTask(task, patch, context);
+				spawned = await nested<typeof spawned>(
+					api,
+					"pi__subagents__tools__spawn",
+					{
+						name,
+						context: "fresh",
+						task: crewBrief(now, copy, brief),
+						tools: allowed,
+						location: { folder: copy.path },
+						...(model === undefined || agent.model === undefined
+							? {}
+							: { model: { provider: agent.model.provider, model, thinking: agent.thinkingLevel } }),
+					},
+					context,
+				);
+				if (spawned.note) throw new Error(spawned.note); // fresh spawns report a model that never ran
 			} catch (error) {
 				const said = error instanceof Error ? error.message : String(error);
-				throw new Error(`${spawned.name} is working in ${copy.path}, but ${now.key} was not updated: ${said}`);
+				try {
+					await patchTask(
+						task,
+						{
+							status: now.status,
+							branch: now.branch,
+							worktree: now.worktree,
+							crew: now.crew,
+							repo: now.repo,
+							model: now.model,
+						},
+						context,
+					);
+				} catch (rollback) {
+					throw new Error(
+						`${now.key}: spawn failed (${said}); could not restore task (${String(rollback)}). Check ${name} in ${copy.path}.`,
+					);
+				}
+				throw new Error(
+					`${now.key}: could not dispatch ${name}: ${said}. Task restored; checkout retained at ${copy.path}. Check crew status before retrying.`,
+				);
 			}
 			return answered({
 				task,
@@ -628,8 +741,8 @@ function steerCrew() {
 		callers: ["model"],
 		scope: "main",
 		description:
-			"Messages a crewmate by name (crew-web-12): new facts, a correction or an answer. A working one reads it at its " +
-			"next step, an idle or archived one resumes with it. Its answer comes back as a message.",
+			"Messages a crewmate by name from infinitary_dispatch or infinitary_crew_status: new facts, a correction or an answer. A working one reads it at its " +
+			"next step, an idle or archived one resumes with it. Returns `{ sent: true }`; its answer comes as a message.",
 		parameters: obj({ name: str({ min: 1, max: 200 }), message: str({ min: 1 }) }),
 		structuredOutputSchema: obj({ sent: lit(true) }),
 		execute: async ({ name, message }, api, context) => {
@@ -645,7 +758,7 @@ function crewStatus() {
 		direct: true,
 		callers: ["model"],
 		description:
-			"The crew now: each crewmate's name, state (working, idle, failed or stopped), model and folder. For a question " +
+			"Answers `{ crew }`: each crewmate's name, state (working, idle, failed or stopped), model and folder. For a question " +
 			"about the crew, never to poll: a crewmate's report reaches you as a message.",
 		parameters: obj({}),
 		structuredOutputSchema: obj({
@@ -674,21 +787,39 @@ function land() {
 		scope: "main",
 		description:
 			`Merges a task's branch into its repo's default branch and sets the task to done (${TASK_FROM}). Only after the ` +
-			"captain chose to merge. Refused with nothing changed while the repo or the working copy has uncommitted changes, " +
+			"captain clicked Merge (id `merge`) on this task's decision in this session, for its current commit. Refuses if the repo or the working copy has changes, " +
 			"the repo is on another branch, or the merge conflicts. It does not push. Answers `{ key, into, commit }`.",
 		parameters: obj({ task: TaskId, message: opt(str({ min: 1, max: 4000 })) }),
 		structuredOutputSchema: obj({ key: str(), into: str(), commit: str() }),
-		execute: async ({ task, message }, _api, context) => {
+		execute: async ({ task, message }, api, context) => {
 			const now = await readTask(task, context);
 			if (now.branch === "" || now.repo === "")
 				throw invalid("args", `${now.key} has no branch and repo to land: dispatch it first`);
+			const approval = (await api.snapshot(Approvals, context))?.tasks[task];
+			if (
+				now.card ||
+				now.status === "waiting" ||
+				now.status === "done" ||
+				now.status === "dropped" ||
+				!approval ||
+				approval.repo !== now.repo ||
+				approval.branch !== now.branch
+			)
+				throw invalid(
+					"args",
+					`${now.key}: need the captain's Merge choice on a decision for this active task in this session`,
+				);
 			const merged = await gitMerge({
+				approvedCommit: approval.commit,
 				repo: await primaryCheckout(fullPath(now.repo, undefined)),
 				branch: now.branch,
 				message: message ?? `Merge ${now.key}: ${now.title}`,
 				worktree: now.worktree,
 			});
 			try {
+				await api.commit(async (tx) => {
+					delete (await tx.doc(Approvals)).tasks[task];
+				}, context);
 				await patchTask(task, { status: "done" }, context);
 			} catch (error) {
 				const said = error instanceof Error ? error.message : String(error);
@@ -703,20 +834,16 @@ function land() {
 
 /** The Infinitary protocol: a section of every conversation's prompt, the main agent's and a crewmate's. */
 export const PROMPT_TEXT = `Infinitary protocol:
-The person is the captain. The main agent is the first mate: it plans, dispatches and decides what the captain sees.
-- Tasks: turn every ask for work into tasks with ${TASK_NAMESPACE}__create. Give each one outcome, a goal that says what
-  done looks like, and the project's short key (WEB gives WEB-12). Answer a plain question directly, without a task.
-- Dispatch: send independent tasks in parallel with infinitary_dispatch. Each crewmate gets a git worktree of its own.
-  Hold back a task that needs another's result. Then end your turn: reports arrive as messages. Never poll.
-- Steer: pass new facts or corrections to a crewmate with infinitary_steer_crew. infinitary_crew_status shows the crew.
-- Cards: only cards reach the captain's deck (${EMIT_CARD}).
-  - A decision has 2 or 3 actions and exactly one default. Each label says what follows from it.
-  - A note has no actions: a finished result the captain should see.
-  - Never raise a card for progress. Decide yourself what the captain does not need to decide.
-- Proof: a crewmate raises its own card, with proof in the body. Do not raise a second card for the same work.
-- Your own decision card holds your turn until the captain answers. Dispatch first, then ask.
-- Settle: a crewmate's report names the captain's choice. On merge use infinitary_land; else set the task to dropped or
-  steer the crewmate. A declined, expired or closed card is never a yes: go on without that choice.
-- Keep each task's status true with ${TASK_NAMESPACE}__update.
-A crewmate (a subagent with a task) follows its brief: it works only in its own working copy and never dispatches.
+The person is the captain. As main agent (first mate), plan and delegate; do not do project work yourself.
+- Answer plain questions directly. For every work request use ${TASK_NAMESPACE}__create: one outcome per task,
+  a clear goal and the project's short key (WEB gives WEB-12).
+- Send independent tasks in parallel with infinitary_dispatch, one crewmate and worktree per task. Hold dependent
+  tasks. Then end your turn: reports arrive as messages. Never poll. Use infinitary_steer_crew for corrections.
+- Bring decisions and results to the captain only through ${EMIT_CARD}. Never send progress cards.
+  Put evidence in the body: why, changes and checks. A note has no actions. A decision has 2 or 3 actions with
+  clear consequences and exactly one default. It parks your call: dispatch independent work first.
+- Crew raise their own cards. Do not duplicate them. Only a clicked action is consent, never a reply or passing tests.
+  Declined, expired or closed means no consent. Use infinitary_land only after the captain clicks Merge on the task's
+  card. Steer for changes. Keep status accurate with ${TASK_NAMESPACE}__update: done for results, dropped for discard.
+As a crewmate follow your brief, work only in your working copy and never dispatch, merge or push.
 `;

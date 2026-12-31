@@ -8,7 +8,7 @@
 import { Button, Chip, Heading, Prose, Stack, Text, TextArea } from "@earendil-works/elanor-react";
 import { ErrorLine, namedContext, plugin, useMessages, usePageSlot } from "@earendil-works/pi-roam/v1/web";
 import { createElement, Fragment, type ReactNode, useContext, useId, useMemo } from "react";
-import type { CardAnswer, CardInput } from "./contract.ts";
+import { type CardAnswer, type CardInput, NOTE_ACTION } from "./contract.ts";
 import styles from "./infinitary.module.css";
 import { infinitaryPlugin } from "./plugin.ts";
 import { webMessages } from "./web-messages.ts";
@@ -21,11 +21,8 @@ const ReplyDraft = webPlugin.pageSlot<string>("reply-draft", { initial: "" });
 /** Whether the deck draws the card: it needs its title there; the Inbox and the transcript draw their own above it. */
 export const InDeck = namedContext<boolean>(infinitaryPlugin.id("in-deck"), false);
 
-/** The most a reply holds (`Card`'s answer, and a decline's reason). */
+/** The most a reply holds (`Card`'s answer). */
 const REPLY_MAX = 4000;
-
-/** The answer a note's one button gives. */
-export const NOTE_ACTION = "ok";
 
 /** What a card draws and does. */
 export type CardFormProps = {
@@ -42,7 +39,7 @@ export type CardFormProps = {
 	readonly settled: string | undefined;
 	readonly openSheet: () => void;
 	readonly onAnswer: (answer: CardAnswer) => void;
-	readonly onDecline: (why?: string) => void;
+	readonly onDecline: () => void;
 };
 
 /** A task's key, as `WEB-12`. */
@@ -110,25 +107,27 @@ function CardActions({ card, input, canAnswer, pending, failed, onAnswer, onDecl
 	const actions = input.actions ?? [];
 	return (
 		<Stack align="stretch" gap="medium">
-			<TextArea
-				aria-label={t("reply")}
-				disabled={!canAnswer && !pending}
-				maxLength={REPLY_MAX}
-				onValueChange={(value) => setText(value)}
-				placeholder={t("replyHint")}
-				rows={2}
-				value={text}
-			/>
+			{actions.length > 0 && (
+				<TextArea
+					aria-label={t("reply")}
+					disabled={disabled}
+					maxLength={REPLY_MAX}
+					onValueChange={(value) => setText(value)}
+					placeholder={t("replyHint")}
+					rows={2}
+					value={text}
+				/>
+			)}
 			{failed && <ErrorLine text={t("sendFailed")} />}
 			<Stack align="center" direction="row" gap="small" wrap="wrap">
 				{actions.length === 0 && (
-					<Button disabled={disabled} hierarchy="primary" onClick={() => answer(NOTE_ACTION)}>
+					<Button disabled={disabled} hierarchy="primary" onClick={() => onAnswer({ action: NOTE_ACTION })}>
 						{t("gotIt")}
 					</Button>
 				)}
-				{actions.map((action) => (
+				{actions.map((action, index) => (
 					<Button
-						aria-describedby={action.detail ? `${details}-${action.id}` : undefined}
+						aria-describedby={action.detail ? `${details}-${index}` : undefined}
 						data-infinitary-action={action.id}
 						disabled={disabled}
 						hierarchy={action.default ? "primary" : action.declines ? "tertiary" : "secondary"}
@@ -139,20 +138,18 @@ function CardActions({ card, input, canAnswer, pending, failed, onAnswer, onDecl
 						{action.label}
 					</Button>
 				))}
-				<Button
-					disabled={disabled}
-					hierarchy="tertiary"
-					onClick={() => (reply === "" ? onDecline() : onDecline(reply))}
-				>
-					{t("decline")}
-				</Button>
+				{actions.length > 0 && (
+					<Button disabled={disabled} hierarchy="tertiary" onClick={onDecline}>
+						{t("decline")}
+					</Button>
+				)}
 			</Stack>
 			{actions.some((action) => action.detail) && (
 				<Stack align="stretch" gap="xxSmall">
 					{actions.map(
-						(action) =>
+						(action, index) =>
 							action.detail && (
-								<Text className={styles.secondary} id={`${details}-${action.id}`} key={action.id}>
+								<Text className={styles.secondary} id={`${details}-${index}`} key={action.id}>
 									{`${action.label}: ${action.detail}`}
 								</Text>
 							),
