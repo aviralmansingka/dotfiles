@@ -24,6 +24,7 @@ import {
 	ThingsList,
 	Workspace,
 	WorkspaceId,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import {
 	chord,
@@ -37,6 +38,7 @@ import {
 import {
 	answered,
 	defineTool,
+	getThing,
 	getThingWith,
 	MAKER_NOTE,
 	makeAsAgents,
@@ -335,6 +337,32 @@ function cardAnswer(result: JsonValue | undefined): CardAnswer {
 	};
 }
 
+/** A task's key, as the store makes it (`WEB-12`); any other `task` of a card is a task's id. */
+const KEY = /^[A-Z0-9]{2,6}-\d+$/;
+
+/**
+ * The key and priority of the task a card names by its key or its id, so the deck orders the card as its task. A key no
+ * task here or above has stays as it is, without a priority (its task may live elsewhere); an id must be reachable.
+ */
+async function cardTask(named: string, ctx: Ctx<PiRoamPrincipal>): Promise<{ task: string; priority?: string }> {
+	const key = named.trim().toUpperCase();
+	if (!KEY.test(key)) {
+		const read = await getThingWith(TaskKind, named.trim() as TaskId, "read", ctx);
+		return { task: read.key.value, priority: read.priority.value };
+	}
+	if (ctx.principal?.kind !== "worker") throw new Error("infinitary: a session worker's call only");
+	const things = await ctx.get(ThingsList, { workspace: ctx.principal.session, kind: TaskKind.name, from: "" });
+	const listed = await things.list.watch(ctx);
+	const { rows } = listed.value;
+	await listed.stop();
+	const tasks = await Promise.all(
+		// The list holds this kind only: its ids are tasks'.
+		rows.map(async ({ thing }) => withTicks(await getThing(TaskKind, thing as TaskId, ctx), "read")),
+	);
+	const found = tasks.find((read) => read?.key.value === key);
+	return found === undefined ? { task: key } : { task: key, priority: found.priority.value };
+}
+
 /**
  * The gate that raises the card and parks a decision until the captain settles it (`RequestSettled`, the type's
  * `notice: false`). A parked call runs its gate again on every wake, also after a restart: the same call raises the same
@@ -359,9 +387,15 @@ export const CARD_GATE = hook(ToolTask, {
 		const invocation = { conversationId: api.conversationId, callId: call.id, taskId: api.taskId };
 		let receipt: Awaited<ReturnType<typeof raiseAsAgents>>;
 		try {
+			const { task } = input;
+			const about = task === undefined ? {} : await chord((ctx) => cardTask(task, ctx), context);
 			receipt = await raiseAsAgents(
 				Card,
-				{ input, why: why ?? "Waiting on the captain" },
+				// The task's priority, unless the call gives one; its key, also when the call gives its id.
+				{
+					input: { ...input, ...about, ...(input.priority === undefined ? {} : { priority: input.priority }) },
+					why: why ?? "Waiting on the captain",
+				},
 				withRequestInvocation(invocation, context),
 			);
 		} catch (error) {
@@ -391,12 +425,12 @@ function emitCard() {
 			"reply? }`, `action` the id of the action, `reply` what they typed (a reply without an action is an instruction). " +
 			"Status declined, expired or closed means no choice was made: go on without it, and never take it as a yes. A note " +
 			"has no actions: a finished result the captain should see; it answers at once with status open. `title` is the " +
-			"ask in one line; `body` is semantic HTML with the evidence; `task` is the task's key (WEB-12). Never raise a card " +
-			"for progress.",
+			"ask in one line; `body` is semantic HTML with the evidence; `task` is the task's key (WEB-12) or " +
+			"id, and gives the card the task's priority unless you give one. Never raise a card for progress.",
 		parameters: obj({
 			title: str({ min: 1, max: 200 }),
 			body: opt(str({ max: 100_000 })),
-			task: opt(str({ max: 32 })),
+			task: opt(str({ min: 1, max: 64 })),
 			priority: opt(Priority),
 			actions: opt(arr(CardAction, { max: 6 })),
 			why: opt(str({ min: 1, max: 400 })),

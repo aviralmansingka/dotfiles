@@ -5,6 +5,7 @@ import { homePath, LayersIcon, useLinkHref, useMessages } from "@earendil-works/
 import type { CodingRailSection } from "@earendil-works/pi-roam/v1/web/coding";
 import { DeckApp } from "./contract.ts";
 import { useWaitingCards } from "./deck-data.ts";
+import styles from "./infinitary.module.css";
 import { infinitaryPlugin } from "./plugin.ts";
 import { webMessages } from "./web-messages.ts";
 
@@ -18,6 +19,7 @@ function CardsSection() {
 			<SideNavigation.List>
 				<SideNavigation.Item>
 					<SideNavigation.Link
+						className={styles.rail}
 						data-infinitary-rail={waiting.cards.length}
 						href={href(homePath([], DeckApp))}
 						iconStart={<LayersIcon />}

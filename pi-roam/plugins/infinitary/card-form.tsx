@@ -48,8 +48,8 @@ export type CardFormProps = {
 /** A task's key, as `WEB-12`. */
 export function TaskKey({ task }: { readonly task: string }) {
 	return (
-		<Chip.Root className={styles.key} data-infinitary-key={task} density="compact" variant="outline">
-			<Chip.Label>{task}</Chip.Label>
+		<Chip.Root data-infinitary-key={task} density="compact" variant="outline">
+			<Chip.Label className={styles.key}>{task}</Chip.Label>
 		</Chip.Root>
 	);
 }
@@ -61,13 +61,13 @@ export function CardForm(props: CardFormProps) {
 	if (compact)
 		return (
 			<Stack align="stretch" gap="xSmall">
-				<Button
-					className={styles.compact}
-					data-infinitary-card-line=""
-					hierarchy="secondary"
-					iconStart={input.task ? <TaskKey task={input.task} /> : undefined}
-					onClick={openSheet}
-				>
+				<Button className={styles.compact} data-infinitary-card-line="" hierarchy="secondary" onClick={openSheet}>
+					{input.task && (
+						<>
+							<span className={styles.key}>{input.task}</span>
+							{" · "}
+						</>
+					)}
 					{input.title}
 				</Button>
 				{settled !== undefined && <Settled text={settled} />}
@@ -147,13 +147,17 @@ function CardActions({ card, input, canAnswer, pending, failed, onAnswer, onDecl
 					{t("decline")}
 				</Button>
 			</Stack>
-			{actions.map(
-				(action) =>
-					action.detail && (
-						<Text className={styles.secondary} id={`${details}-${action.id}`} key={action.id}>
-							{`${action.label}: ${action.detail}`}
-						</Text>
-					),
+			{actions.some((action) => action.detail) && (
+				<Stack align="stretch" gap="xxSmall">
+					{actions.map(
+						(action) =>
+							action.detail && (
+								<Text className={styles.secondary} id={`${details}-${action.id}`} key={action.id}>
+									{`${action.label}: ${action.detail}`}
+								</Text>
+							),
+					)}
+				</Stack>
 			)}
 		</Stack>
 	);

@@ -36,6 +36,11 @@
 	white-space: pre-wrap;
 }
 
+/* Below the card's own title. */
+.body :is(h1, h2, h3, h4, h5, h6) {
+	font: var(--semantic-typography-heading-app-5);
+}
+
 .body pre {
 	overflow-x: auto;
 	padding: var(--semantic-dimension-space-padding-medium);
@@ -117,4 +122,10 @@
 	flex: 1;
 	min-inline-size: 0;
 	overflow-wrap: anywhere;
+}
+
+/* On the grid of the coding rail's own rows, which it gives as variables. */
+.rail {
+	padding-inline-start: var(--rail-row-start, var(--semantic-dimension-space-padding-medium));
+	font: var(--semantic-typography-ui-secondary);
 }

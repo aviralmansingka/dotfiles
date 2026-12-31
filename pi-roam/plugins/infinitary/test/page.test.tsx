@@ -7,7 +7,7 @@ import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { homePath, PageView, usePageView } from "@earendil-works/pi-roam/v1/web";
 import type { RailModel } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor } from "@testing-library/dom";
-import { CardBody } from "../card-form.tsx";
+import { CardBody, CardForm } from "../card-form.tsx";
 import { type CardInput, DeckApp, TaskKind, TaskView } from "../contract.ts";
 import { reseat } from "../deck-data.ts";
 import { CARDS_SECTION } from "../rail.tsx";
@@ -76,6 +76,31 @@ it("draws a card's evidence, and nothing in it that runs or calls out", async ()
 	assert.equal(page.screen.getByText("bad").getAttribute("href"), null);
 	assert.equal(page.screen.getByText("good").getAttribute("href"), "https://example.com");
 	assert.match(body?.textContent ?? "", /kept/);
+});
+
+it("is one line that opens the whole card where it is compact, and offers no action once settled", async () => {
+	const page = await componentPage({});
+	let opened = 0;
+	const card = (compact: boolean, settled?: string) => (
+		<CardForm
+			canAnswer={settled === undefined}
+			card="1"
+			compact={compact}
+			failed={false}
+			input={MERGE}
+			onAnswer={() => {}}
+			onDecline={() => {}}
+			openSheet={() => opened++}
+			pending={false}
+			settled={settled}
+		/>
+	);
+	page.render(card(true));
+	await page.user.click(await page.screen.findByRole("button", { name: "WEB-2 · Merge the login fix?" }));
+	assert.equal(opened, 1);
+	page.render(card(false, "You picked: Merge"));
+	await page.screen.findByText("You picked: Merge");
+	assert.equal(page.screen.queryAllByRole("button").length, 0);
 });
 
 it("keeps the card that shows while others come, and moves on when it goes", () => {

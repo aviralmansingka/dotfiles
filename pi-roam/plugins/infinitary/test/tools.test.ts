@@ -1,32 +1,57 @@
 // The agents' side of the plugin. Alone: names, card rules, dispatch rules, the crewmate's brief, and landing in a
-// temporary repo. With an agent on a faux model (`testHarness`): the task tools, and a card whose call parks until the
-// machine's owner settles it.
+// temporary repo. With an agent (a real server and session worker, a scripted model): the task
+// tools, and a card whose call parks until the machine's owner settles it.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import {
+	cpSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	idOf,
+	type JsonObject,
 	type PiRoamPrincipal,
+	type Reference,
 	Request,
+	type RequestId,
 	RequestInbox,
+	type SessionId,
+	sessionOf,
+	ThingsList,
 	until,
+	uuidv7,
+	type WorkspaceId,
+	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
+import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	callAnswer,
+	ids,
 	owner,
+	type PagePerson,
 	TEST_MODEL_PROVIDER,
-	type TestHarness,
 	type TestServer,
-	testHarness,
+	testModelProvider,
 	testServer,
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
-import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import type { TaskId } from "../contract.ts";
+import type { ConversationView, EntryRecord } from "@earendil-works/pi-roam/v1/web";
+import { type TaskId, TaskKind } from "../contract.ts";
 import {
 	CREW_TOOLS,
 	cardActionsProblem,
@@ -197,30 +222,83 @@ describe("landing", () => {
 });
 
 describe("with an agent", () => {
+	let plugin: string;
 	let t: TestServer;
-	let h: TestHarness;
-	before(async () => {
-		t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
-		h = await testHarness(t, { plugins: [ROOT] }, context);
+	let captain: PagePerson;
+	let pi: WorkspaceId;
+	// A copy without its page, its packages linked: a test's build refuses the API's own files (`/v1/worker/harness`)
+	// while they lie inside the plugin's folder, as an installed `node_modules` does. In Pi they lie outside it.
+	before(() => {
+		plugin = join(realpathSync(mkdtempSync(join(tmpdir(), "infinitary-plugin-"))), "infinitary");
+		const left = new Set(["node_modules", "test"]);
+		cpSync(ROOT, plugin, {
+			recursive: true,
+			filter: (file) => !left.has(basename(file)) && !file.endsWith(".tsx"),
+		});
+		symlinkSync(join(ROOT, "node_modules"), join(plugin, "node_modules"));
 	});
-	after(async () => {
-		try {
-			await h?.close(context);
-		} finally {
-			await t?.close(context);
-		}
+	after(() => rmSync(join(plugin, ".."), { recursive: true, force: true }));
+	beforeEach(async () => {
+		t = await testServer({ plugins: [plugin, TEST_MODEL_PROVIDER] }, context);
+		captain = await owner(t, context);
+		pi = await t.host.root(async (ctx) => (await ctx.get(Things, {})).pi({}, ctx), context);
 	});
+	afterEach(async () => t?.close(context));
 
-	const calling = (tool: string, args: object) => [
-		fauxAssistantMessage([fauxToolCall(tool, args as never)], { stopReason: "toolUse" }),
-		fauxAssistantMessage([fauxText("Done.")]),
-	];
-	const asOwner = async <T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>) =>
-		(await t.client(await owner(t, context), context)).root(fn, context);
+	const asCaptain = async <T>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>) =>
+		(await t.client(captain, context)).root(fn, context);
 
-	/** The card on the owner's deck: waits for it. */
+	/** A session whose model answers `script` in turn, then "Done.". */
+	async function sessionWith(script: readonly string[], workspace = pi): Promise<SessionId> {
+		const args = { workspace, by: captain, script: [...script, "Done."] };
+		const provider = await testModelProvider(t, args, context);
+		const model = { provider, model: ids.model("faux-1"), thinking: "off" } as const;
+		return t.host.root(async (ctx) => {
+			const by = { kind: "person", person: captain.person } as const;
+			const draft = { workspace, name: "Deck", input: { model }, by };
+			const made = await makeWorkspace(await ctx.get(Things, {}), SessionWorkspace, draft, ctx);
+			return sessionOf(made.workspace);
+		}, context);
+	}
+
+	/** The session's main conversation, as the captain holds it. */
+	async function mainOf(session: SessionId, ctx: Ctx<PiRoamPrincipal>) {
+		const things = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+		const [row] = (await until(things.list, ({ rows }) => rows.length > 0, within("the agent", ctx))).rows;
+		const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: idOf(AgentKind, row!)! });
+		const main = (await until(agent.main, (key) => key !== null, within("the main conversation", ctx)))!;
+		return ctx.get(AgentConversation, { session, conversation: main });
+	}
+
+	const send = (session: SessionId) =>
+		asCaptain(async (ctx) => {
+			const feed = withTicks(await mainOf(session, ctx), "send")!;
+			await feed.submit({ parts: ["Go."], whenBusy: "steer", requestId: uuidv7() }, ctx);
+		});
+
+	const textOf = (entry: EntryRecord | undefined) => {
+		const content = entry?.model?.[0]?.content ?? [];
+		return typeof content === "string" ? content : content.map((part) => ("text" in part ? part.text : "")).join("");
+	};
+
+	/** What the session's tools answered, once its agent said "Done.". */
+	const results = (session: SessionId) =>
+		asCaptain(async (ctx) => {
+			const read = withTicks(await mainOf(session, ctx), "read")!;
+			const done = (view: ConversationView | null) =>
+				view?.entries.some((entry) => entry.kind === "pi.assistant" && textOf(entry) === "Done.") ?? false;
+			const view = await until(read.view, (now) => done(now as ConversationView | null), within("the answer", ctx));
+			const entries = (view as ConversationView).entries;
+			assert.ok(
+				!entries.some(({ kind }) => kind === "pi.things.request-status"),
+				"a card starts no turn of its own",
+			);
+			return entries.filter(({ kind }) => kind === "pi.tool-result").map(textOf);
+		});
+
+	/** The card on the captain's deck: waits for it. */
 	const card = () =>
-		asOwner(async (ctx) => {
+		asCaptain(async (ctx) => {
 			const inbox = await ctx.get(RequestInbox, {});
 			const watching = await inbox.revision.watch(ctx);
 			try {
@@ -234,68 +312,156 @@ describe("with an agent", () => {
 				await watching.stop();
 			}
 		});
-	const last = () => h.results().at(-1)!;
-	const DECISION = {
+	const request = <T>(id: RequestId, fn: (held: Reference<typeof Request>, ctx: Ctx<PiRoamPrincipal>) => Promise<T>) =>
+		asCaptain(async (ctx) => fn(await ctx.get(Request, { request: id }), ctx));
+
+	const DECISION: JsonObject & { actions: JsonObject[] } = {
 		title: "Merge WEB-1?",
 		actions: [
 			{ id: "merge", label: "Merge into main", default: true },
 			{ id: "discard", label: "Delete the branch", danger: true },
 		],
 	};
+	const PLAN = callAnswer("codemode", {
+		code:
+			'const { task, key } = await tools.aviral__infinitary__task__create({ title: "Fix login", project: "web", priority: "urgent" }); ' +
+			'await tools.aviral__infinitary__task__update({ task, status: "queued" }); ' +
+			'const all = await tools.aviral__infinitary__task__list({ project: "WEB", status: "queued" }); ' +
+			'const none = await tools.aviral__infinitary__task__list({ status: "done" }); ' +
+			"return { key, all: all.tasks.map((row) => [row.key, row.title, row.status]), none: none.tasks };",
+	});
 
-	it("makes, changes and lists tasks from a script", async () => {
-		h.respond(
-			calling("codemode", {
-				code:
-					'const { task, key } = await tools.aviral__infinitary__task__create({ title: "Fix login", project: "web" }); ' +
-					'await tools.aviral__infinitary__task__update({ task, status: "queued" }); ' +
-					'const all = await tools.aviral__infinitary__task__list({ project: "WEB", status: "queued" }); ' +
-					'const none = await tools.aviral__infinitary__task__list({ status: "done" }); ' +
-					"return { key, all: all.tasks.map((row) => [row.key, row.title, row.status]), none: none.tasks };",
-			}),
-		);
-		assert.equal((await h.ask("Plan it.", context)).status, "done");
-		const { text } = last();
-		assert.deepEqual(JSON.parse(text.slice(text.indexOf("{"))), {
+	it("makes, changes and lists tasks, and a card about one takes its priority unless given", async () => {
+		const session = await sessionWith([
+			PLAN,
+			callAnswer("infinitary_emit_card", { ...DECISION, task: "web-1" }),
+			callAnswer("infinitary_emit_card", { ...DECISION, task: "WEB-1", priority: "low" }),
+		]);
+		await send(session);
+		const asked: unknown[] = [];
+		for (const action of ["merge", "discard"]) {
+			const id = await card();
+			await request(id, async (held, ctx) => {
+				asked.push((await held.read!({}, ctx)).input);
+				await held.answer!({ answer: { action } }, ctx);
+			});
+		}
+		assert.deepEqual(asked, [
+			{ ...DECISION, task: "WEB-1", priority: "urgent" },
+			{ ...DECISION, task: "WEB-1", priority: "low" },
+		]);
+		const [planned, first, second] = await results(session);
+		assert.deepEqual(JSON.parse(planned!.slice(planned!.indexOf("{"))), {
 			key: "WEB-1",
 			all: [["WEB-1", "Fix login", "queued"]],
 			none: [],
 		});
-		assert.match(h.sections().get("infinitary") ?? "", /first mate/);
+		assert.equal(JSON.parse(first!).action, "merge");
+		assert.equal(JSON.parse(second!).action, "discard");
 	});
 
-	it("parks a decision until the captain answers, also across a restart, and answers the choice", async () => {
-		h.respond(calling("infinitary_emit_card", DECISION));
-		const run = h.ask("Ask.", context).catch(() => undefined);
-		const request = await card();
-		await h.restart(context);
-		await run;
-		await asOwner(async (ctx) =>
-			(await ctx.get(Request, { request })).answer!({ answer: { action: "merge", reply: "Go" } }, ctx),
-		);
-		const { durable } = await h.harness(context);
-		const settled = await durable.conversation(1 as never, context);
-		await settled!.waitForIdle(context);
-		assert.equal(last().isError, false);
-		assert.deepEqual(JSON.parse(last().text), { request, status: "resolved", action: "merge", reply: "Go" });
+	it("parks a decision until the captain answers, also across a restart", async () => {
+		const session = await sessionWith([callAnswer("infinitary_emit_card", DECISION)]);
+		await send(session);
+		const id = await card();
+		t = await t.restart(context);
+		await request(id, (held, ctx) => held.answer!({ answer: { action: "merge", reply: "Go" } }, ctx));
+		const [answer] = await results(session);
+		assert.deepEqual(JSON.parse(answer!), { request: id, status: "resolved", action: "merge", reply: "Go" });
 	});
 
 	it("answers a decline as no choice", async () => {
-		h.respond(calling("infinitary_emit_card", DECISION));
-		const run = h.ask("Ask.", context);
-		const request = await card();
-		await asOwner(async (ctx) => (await ctx.get(Request, { request })).decline!({}, ctx));
-		assert.equal((await run).status, "done");
-		assert.deepEqual(JSON.parse(last().text), { request, status: "declined" });
+		const session = await sessionWith([callAnswer("infinitary_emit_card", DECISION)]);
+		await send(session);
+		const id = await card();
+		await request(id, (held, ctx) => held.decline!({}, ctx));
+		assert.deepEqual(JSON.parse((await results(session))[0]!), { request: id, status: "declined" });
 	});
 
 	it("raises a note without waiting, and no card with one action", async () => {
-		h.respond(calling("infinitary_emit_card", { title: "WEB-1 is live" }));
-		assert.equal((await h.ask("Tell.", context)).status, "done");
-		assert.equal(JSON.parse(last().text).status, "open");
-		h.respond(calling("infinitary_emit_card", { ...DECISION, actions: DECISION.actions.slice(0, 1) }));
-		assert.equal((await h.ask("Ask.", context)).status, "done");
-		assert.equal(last().isError, true);
-		assert.match(last().text, /2 or 3 actions/);
+		const session = await sessionWith([
+			callAnswer("infinitary_emit_card", { title: "WEB-1 is live" }),
+			callAnswer("infinitary_emit_card", { ...DECISION, actions: DECISION.actions.slice(0, 1) }),
+		]);
+		await send(session);
+		const [note, refused] = await results(session);
+		assert.deepEqual(JSON.parse(note!), { request: await card(), status: "open" });
+		assert.match(refused!, /2 or 3 actions/);
+	});
+
+	const HELPER = join(homedir(), ".config", "pi", "worktree.mjs");
+	it("sends a crewmate into a worktree of its own, then lands its branch", { skip: !existsSync(HELPER) }, async () => {
+		// The helper puts worktrees under the home folder: this one's is temporary, for the session's worker too.
+		const home = realpathSync(mkdtempSync(join(tmpdir(), "infinitary-home-")));
+		const before = process.env.HOME;
+		const helper = realpathSync(HELPER);
+		try {
+			mkdirSync(join(home, ".config", "pi"), { recursive: true });
+			symlinkSync(helper, join(home, ".config", "pi", "worktree.mjs"));
+			process.env.HOME = home;
+			const repo = join(home, "site");
+			const git = (cwd: string, ...args: string[]) =>
+				execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+			mkdirSync(repo);
+			git(repo, "init", "-b", "main");
+			git(repo, "config", "user.name", "Test");
+			git(repo, "config", "user.email", "test@example.com");
+			git(repo, "commit", "--allow-empty", "-m", "start");
+			const { project, task } = await t.host.root(async (ctx) => {
+				const things = await ctx.get(Things, {});
+				const by = { kind: "person", person: captain.person } as const;
+				const folder = ids.folder(repo);
+				const at = await makeWorkspace(
+					things,
+					Project,
+					{ workspace: pi, name: "Site", input: { folder }, by },
+					ctx,
+				);
+				const input = { project: "WEB", goal: "Login works", repo };
+				const made = await makeThing(
+					things,
+					TaskKind,
+					{ workspace: at.workspace, name: "Fix login", input, by },
+					ctx,
+				);
+				return { project: at.workspace, task: made.thing };
+			}, context);
+
+			const session = await sessionWith([callAnswer("infinitary_dispatch", { task })], project);
+			await send(session);
+			const [sent] = await results(session);
+			const copy = join(home, ".local", "share", "rex", "worktrees", "site", "task-web-1-fix-login");
+			const { tools, ...rest } = JSON.parse(sent!);
+			assert.deepEqual(rest, {
+				task,
+				key: "WEB-1",
+				branch: "task/web-1-fix-login",
+				worktree: copy,
+				crew: "crew-web-1",
+			});
+			for (const tool of CREW_TOOLS) assert.ok(tools.includes(tool), `the crewmate has ${tool}`);
+			assert.equal(git(copy, "branch", "--show-current"), rest.branch);
+
+			writeFileSync(join(copy, "login.ts"), "export {};\n");
+			const early = await sessionWith([callAnswer("infinitary_land", { task })], project);
+			await send(early);
+			assert.match((await results(early))[0]!, /working copy .* has uncommitted changes/);
+			git(copy, "add", ".");
+			git(copy, "commit", "-m", "fix login");
+			const landing = await sessionWith([callAnswer("infinitary_land", { task })], project);
+			await send(landing);
+			const [landed] = await results(landing);
+			assert.equal(JSON.parse(landed!).into, "main");
+			assert.equal(git(repo, "log", "-1", "--format=%s"), "Merge WEB-1: Fix login");
+			assert.ok(existsSync(join(repo, "login.ts")));
+			const status = await asCaptain(async (ctx) => {
+				const held = await ctx.get(TaskKind.contract, { workspace: project, thing: task });
+				return withTicks(held, "read")!.status.value;
+			});
+			assert.equal(status, "done");
+		} finally {
+			process.env.HOME = before;
+			rmSync(home, { recursive: true, force: true });
+		}
 	});
 });
