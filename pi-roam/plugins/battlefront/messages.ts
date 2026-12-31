@@ -1,20 +1,14 @@
-// The plugin's texts people read: its ticks' labels, its kind's and view's titles, its button.
+// The plugin's texts people read: the app's title, the Home tile, and the board's labels.
 
 import { battlefrontPlugin } from "./plugin.ts";
 
 export const messages = battlefrontPlugin.messages({
 	en: {
-		kindTitle: "Counter",
-		view: "Count",
-		tickRead: "Read",
-		tickWrite: "Count",
-		increment: "+1",
-	},
-	de: {
-		kindTitle: "Zähler",
-		view: "Stand",
-		tickRead: "Lesen",
-		tickWrite: "Zählen",
-		increment: "+1",
+		app: "Battlefront",
+		tile: "Battlefront",
+		loading: "Loading the board…",
+		refresh: "Refresh",
+		empty: "No missions here.",
+		done: "Done",
 	},
 });
