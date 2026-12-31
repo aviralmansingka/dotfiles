@@ -1,5 +1,21 @@
 {
   "nodes": {
+    "azure-nixpkgs": {
+      "locked": {
+        "lastModified": 1798525466,
+        "narHash": "sha256-AV/dLwfn0HGrHFC0+CuFF8jTvdygZOooMIMN8dcycwc=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "2b3e32f383b898dd2d63f0133062d3f176925674",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-26.11",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "home-manager": {
       "inputs": {
         "nixpkgs": [
@@ -86,6 +102,7 @@
     },
     "root": {
       "inputs": {
+        "azure-nixpkgs": "azure-nixpkgs",
         "home-manager": "home-manager",
         "nix-index-database": "nix-index-database",
         "nixpkgs": "nixpkgs",
